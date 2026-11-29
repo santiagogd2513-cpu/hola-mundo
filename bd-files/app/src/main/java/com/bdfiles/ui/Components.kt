@@ -36,6 +36,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import com.bdfiles.core.AppInfos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -111,7 +116,17 @@ fun FileRow(
     onMenu: () -> Unit,
 ) {
     val context = LocalContext.current
-    val thumb = rememberThumbnail(context, item, showThumbnails)
+    // Carpeta con nombre de paquete de una app instalada: se enseña su icono y nombre.
+    val appIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
+        AppInfos.cachedIcon(item.name)?.asImageBitmap(), item.name, item.isDir,
+    ) {
+        if (item.isDir && value == null && AppInfos.looksLikePackage(item.name)) {
+            value = withContext(Dispatchers.IO) { AppInfos.icon(context, item.name) }?.asImageBitmap()
+        }
+    }
+    val appLabel = if (item.isDir && appIcon != null) AppInfos.cachedLabel(item.name) else null
+    val fileThumb = rememberThumbnail(context, item, showThumbnails)
+    val thumb = appIcon ?: fileThumb
     val bg by animateColorAsState(
         if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         label = "fila",
@@ -142,7 +157,7 @@ fun FileRow(
                     bitmap = thumb,
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+                    contentScale = if (appIcon != null) ContentScale.Fit else ContentScale.Crop,
                 )
             } else {
                 Text(FileLook.emoji(item), fontSize = if (compact) 19.sp else 22.sp)
@@ -162,7 +177,7 @@ fun FileRow(
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    item.name,
+                    appLabel ?: item.name,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.Medium,
@@ -177,6 +192,17 @@ fun FileRow(
                     Icon(Icons.Filled.Star, "Favorito", tint = BD.Warning, modifier = Modifier.size(13.dp))
                 }
             }
+            if (appLabel != null) {
+                // Debajo, pequeño y en cian: cómo se llama de verdad la carpeta.
+                Text(
+                    item.name,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.sp,
+                    color = BD.Cyan,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
             val subtitle = subtitleOverride ?: buildString {
                 if (item.isDir) append("Carpeta") else append(formatSize(item.size))
                 val d = formatDate(item.lastModified)
@@ -190,6 +216,7 @@ fun FileRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            }
         }
 
         if (!selectionMode) {

@@ -19,6 +19,7 @@ import com.bdfiles.core.CancelledException
 import com.bdfiles.core.Conflict
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileOperations
+import com.bdfiles.core.AppInfos
 import com.bdfiles.core.FileSorting
 import com.bdfiles.core.FallbackSource
 import com.bdfiles.core.FileSource
@@ -380,7 +381,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         tab.error = null
         viewModelScope.launch {
             val list = withContext(Dispatchers.IO) {
-                runCatching { source(tab.sourceId).list(tab.path) }
+                runCatching {
+                    source(tab.sourceId).list(tab.path).also {
+                        // Nombres de las apps, para ordenar por ellos.
+                        AppInfos.preload(getApplication(), it)
+                    }
+                }
             }
             tab.loading = false
             list.onSuccess { items ->
@@ -395,9 +401,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Las carpetas de apps se ordenan por el nombre de la app, no por el del paquete. */
+    private fun appAwareName(item: FileItem): String =
+        if (item.isDir) AppInfos.cachedLabel(item.name) ?: item.name else item.name
+
     private fun visible(items: List<FileItem>): List<FileItem> {
         val filtered = if (prefs.showHidden) items else items.filterNot { it.isHidden }
-        return FileSorting.sort(filtered, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned)
+        return FileSorting.sort(filtered, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned, ::appAwareName)
     }
 
     /** Vuelve a ordenar lo que ya está cargado (al cambiar un ajuste). */
@@ -405,7 +415,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val tab = activeTab ?: return
         val current = tab.items.toList()
         tab.items.clear()
-        tab.items.addAll(FileSorting.sort(current, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned))
+        tab.items.addAll(FileSorting.sort(current, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned, ::appAwareName))
         bump()
     }
 

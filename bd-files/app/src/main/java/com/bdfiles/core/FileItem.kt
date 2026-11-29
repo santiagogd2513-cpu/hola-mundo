@@ -43,10 +43,11 @@ object FileSorting {
         descending: Boolean,
         foldersFirst: Boolean,
         pinned: Set<String>,
+        displayName: (FileItem) -> String = { it.name },
     ): List<FileItem> {
         val base = Comparator<FileItem> { a, b ->
             val r = when (by) {
-                SortBy.NAME -> a.name.compareTo(b.name, ignoreCase = true)
+                SortBy.NAME -> displayName(a).compareTo(displayName(b), ignoreCase = true)
                 SortBy.SIZE -> a.size.compareTo(b.size)
                 SortBy.DATE -> a.lastModified.compareTo(b.lastModified)
                 SortBy.TYPE -> a.extension.compareTo(b.extension).let {
