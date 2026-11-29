@@ -66,6 +66,9 @@ fun CloudScreen(vm: AppViewModel, onBack: () -> Unit) {
     var revision by remember { mutableIntStateOf(0) }
     val servers = remember(revision, vm.uiRevision) { vm.prefs.servers }
     var editing by remember { mutableStateOf<FtpServerConfig?>(null) }
+    // Servidor sobre el que se ha mantenido pulsado: enseña Editar / Eliminar.
+    var optionsFor by remember { mutableStateOf<FtpServerConfig?>(null) }
+    var confirmDelete by remember { mutableStateOf<FtpServerConfig?>(null) }
     var creating by remember { mutableStateOf(false) }
     var urlDialog by remember { mutableStateOf(false) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -101,7 +104,7 @@ fun CloudScreen(vm: AppViewModel, onBack: () -> Unit) {
                     title = s.name,
                     subtitle = "${s.host}:${s.port}  ·  ${s.deviceType.label}",
                     tint = BD.Cyan,
-                    onRemove = { vm.removeServer(s.name); revision++ },
+                    onLongClick = { optionsFor = s },
                 ) { vm.connectServer(s) }
             }
             item {
@@ -112,12 +115,16 @@ fun CloudScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Button(onClick = { creating = true }, shape = RoundedCornerShape(14.dp)) {
                         Text("Añadir servidor")
                     }
-                    if (servers.isNotEmpty()) {
-                        OutlinedButton(
-                            onClick = { editing = servers.first() },
-                            shape = RoundedCornerShape(14.dp),
-                        ) { Text("Editar el primero") }
-                    }
+                }
+            }
+            if (servers.isNotEmpty()) {
+                item {
+                    Text(
+                        "Mantén pulsado un servidor para editarlo o eliminarlo.",
+                        Modifier.padding(horizontal = 18.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BD.TextLow,
+                    )
                 }
             }
 
@@ -163,16 +170,53 @@ fun CloudScreen(vm: AppViewModel, onBack: () -> Unit) {
             onDismiss = { creating = false; editing = null },
             onTest = { cfg, onDone -> vm.testServer(cfg, onDone) },
             onSave = { cfg ->
-                vm.prefs.saveServer(cfg)
+                vm.updateServer(editing?.name, cfg)
                 creating = false
                 editing = null
                 revision++
             },
             onConnect = { cfg ->
+                val old = editing?.name
                 creating = false
                 editing = null
+                vm.updateServer(old, cfg)
                 vm.connectServer(cfg)
             },
+        )
+    }
+
+    optionsFor?.let { srv ->
+        AlertDialog(
+            onDismissRequest = { optionsFor = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(srv.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+            text = { Text("${srv.host}:${srv.port}  ·  ${srv.deviceType.label}") },
+            confirmButton = {
+                Button(
+                    onClick = { editing = srv; optionsFor = null },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text("✏️ Editar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = srv; optionsFor = null }) {
+                    Text("🗑️ Eliminar", color = BD.Danger)
+                }
+            },
+        )
+    }
+
+    confirmDelete?.let { srv ->
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("¿Eliminar “${srv.name}”?") },
+            text = { Text("Se borra de la lista de servidores. No se toca nada del aparato.") },
+            confirmButton = {
+                TextButton(onClick = { vm.removeServer(srv.name); revision++; confirmDelete = null }) {
+                    Text("Eliminar", color = BD.Danger)
+                }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("Cancelar") } },
         )
     }
 

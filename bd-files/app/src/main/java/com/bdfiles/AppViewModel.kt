@@ -1120,6 +1120,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Guarda un servidor editado. Si cambió el nombre se borra el antiguo (para no
+     * duplicarlo) y se olvida la conexión que había abierta, que seguiría usando
+     * la dirección vieja.
+     */
+    fun updateServer(oldName: String?, config: com.bdfiles.net.FtpServerConfig) {
+        if (oldName != null && oldName != config.name) prefs.removeServer(oldName)
+        prefs.saveServer(config)
+        listOfNotNull(oldName, config.name).distinct().forEach { n ->
+            sources.remove("ftp:$n")?.let { runCatching { it.close() } }
+        }
+        bump()
+    }
+
     fun removeServer(name: String) {
         prefs.removeServer(name)
         sources.remove("ftp:$name")?.let { runCatching { it.close() } }
