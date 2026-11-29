@@ -119,6 +119,13 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
                         "Guarda solo el principio en un archivo aparte, para mandarlo",
                     ) { onDismiss(); vm.cutSample(item) }
                 }
+                if (item.size > 25L * 1024 * 1024) {
+                    SheetAction(
+                        "🧩",
+                        "Dividir en partes de 25 MB",
+                        "Para mandar un archivo que no cabe de una vez",
+                    ) { onDismiss(); vm.splitFile(item) }
+                }
                 SheetAction("▶️", "Abrir con otra app") { vm.openExternally(item); onDismiss() }
                 SheetAction("📤", "Compartir") { vm.share(listOf(item)); onDismiss() }
             }

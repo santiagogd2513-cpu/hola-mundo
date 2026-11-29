@@ -964,6 +964,78 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Parte un archivo en trozos de [partMb] MB, en la misma carpeta
+     * ("nombre.parte1.bin", "nombre.parte2.bin"…). Sirve para mandar archivos
+     * que no caben en un solo envío; al juntar los trozos en orden sale el original.
+     */
+    fun splitFile(item: FileItem, partMb: Int = 25) {
+        if (item.isDir) return
+        val src = source(item.sourceId)
+        runTask {
+            val partSize = partMb.toLong() * 1024 * 1024
+            val parent = parentOf(item.path) ?: "/"
+            val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
+            val total = item.size.coerceAtLeast(1)
+            val names = ArrayList<String>()
+            var done = 0L
+            val start = System.currentTimeMillis()
+            src.openRead(item.path).use { input ->
+                val buf = ByteArray(128 * 1024)
+                var part = 1
+                var eof = false
+                while (!eof) {
+                    val name = uniqueName(existing + names, "${item.name}.parte$part.bin")
+                    val path = joinPath(parent, name)
+                    var inPart = 0L
+                    var wroteAny = false
+                    src.openWrite(path, minOf(partSize, (total - done).coerceAtLeast(0))).use { out ->
+                        while (inPart < partSize) {
+                            if (cancelRequested) throw CancelledException()
+                            val n = input.read(buf, 0, minOf(buf.size.toLong(), partSize - inPart).toInt())
+                            if (n < 0) { eof = true; break }
+                            out.write(buf, 0, n)
+                            inPart += n
+                            done += n
+                            wroteAny = true
+                            val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
+                            val speed = done.toDouble() / elapsed
+                            _progress.value = OpProgress(
+                                action = "Dividiendo",
+                                currentName = name,
+                                doneBytes = done,
+                                totalBytes = total,
+                                doneFiles = part - 1,
+                                totalFiles = ((total + partSize - 1) / partSize).toInt(),
+                                bytesPerSecond = speed,
+                                elapsedSeconds = elapsed,
+                                remainingSeconds = if (speed > 1) ((total - done) / speed).toLong() else -1,
+                                fraction = (done.toFloat() / total).coerceIn(0f, 1f),
+                            )
+                        }
+                    }
+                    if (!wroteAny) {
+                        // El archivo acababa justo al final de la parte anterior.
+                        runCatching { src.delete(path) }
+                    } else {
+                        names.add(name)
+                        part++
+                    }
+                }
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult(
+                    "Archivo dividido",
+                    "“${item.name}” se partió en ${names.size} " +
+                        "parte${if (names.size == 1) "" else "s"} de hasta $partMb MB, en la misma carpeta:\n" +
+                        names.joinToString("\n") { "• $it" } +
+                        "\n\nAdjunta todas las partes.",
+                )
+                reload()
+            }
+        }
+    }
+
     // ---------------------------------------------------------- búsqueda
 
     fun startSearch() {
