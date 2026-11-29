@@ -153,6 +153,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var infoItem by mutableStateOf<FileItem?>(null)
     var viewer by mutableStateOf<com.bdfiles.ui.ViewerState?>(null)
     var itemMenu by mutableStateOf<FileItem?>(null)
+    /** Comprimido sobre el que se ha tocado: enseña el menú (ver, extraer, comprobar). */
+    var archiveMenu by mutableStateOf<FileItem?>(null)
     var archiveToBrowse by mutableStateOf<FileItem?>(null)
     var archiveEntries by mutableStateOf<List<com.bdfiles.core.ArchiveEntry>?>(null)
     var archiveError by mutableStateOf<String?>(null)
@@ -472,8 +474,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             navigate(item.path, item.sourceId)
             return
         }
-        if (Archives.isArchive(item.name) && item.sourceId == "local") {
-            browseArchive(item)
+        if (Archives.isArchive(item.name) && (item.sourceId == "local" || item.sourceId.startsWith("vol:"))) {
+            archiveMenu = item
             return
         }
         if (!canBeOpenedByAnotherApp(item)) {
@@ -787,13 +789,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun extractArchive(item: FileItem, intoNewFolder: Boolean) {
-        val tab = activeTab ?: return
         closeArchive()
+        archiveMenu = null
+        val parent = File(item.path).parentFile ?: return
         val base = item.name.substringBeforeLast('.', item.name)
-        val dest = if (intoNewFolder) File(tab.path, base) else File(tab.path)
+            .removeSuffix(".tar") // .tar.gz, .tar.xz…
+        var dest = if (intoNewFolder) File(parent, base) else parent
+        if (intoNewFolder) {
+            var n = 2
+            while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
+        }
+        val finalDest = dest
         runTask {
             val r = Archives.extract(
-                File(item.path), dest, null,
+                File(item.path), finalDest, null,
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    /** Extrae solo lo marcado en la carpeta donde está el comprimido. */
+    fun extractMarked(archive: FileItem, paths: Set<String>) {
+        closeArchive()
+        val parent = File(archive.path).parentFile ?: return
+        runTask {
+            val r = Archives.extract(
+                File(archive.path), parent, paths,
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun copyMoveInArchive(archive: FileItem, paths: Set<String>, destDir: String, move: Boolean) {
+        closeArchive()
+        runTask {
+            val r = Archives.copyWithinZip(
+                File(archive.path), paths, destDir, move,
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun testArchive(item: FileItem) {
+        archiveMenu = null
+        runTask {
+            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
+            val r = Archives.test(
+                File(item.path),
                 report = { _progress.value = it },
                 isCancelled = { cancelRequested },
             )
@@ -814,6 +861,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeArchive() {
+        archiveMenu = null
         archiveToBrowse = null
         archiveEntries = null
         archiveError = null
@@ -837,19 +885,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 report = { _progress.value = it }, isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r }
-        }
-    }
-
-    fun extractOne(archive: FileItem, entryPath: String) {
-        val tab = activeTab ?: return
-        closeArchive()
-        runTask {
-            val target = File(tab.path, entryPath.substringAfterLast('/'))
-            _progress.value = OpProgress("Extrayendo", entryPath, indeterminate = true)
-            Archives.extractSingle(File(archive.path), entryPath, target)
-            withContext(Dispatchers.Main + NonCancellable) {
-                result = OpResult("Extraído", "“${target.name}” sacado a esta carpeta.")
-            }
         }
     }
 

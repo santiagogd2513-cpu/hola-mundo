@@ -35,6 +35,34 @@ class ArchiveEntry(
 
 object Archives {
 
+    /** Traduce los fallos de la librería de RAR a algo que se entienda. */
+    private fun rarProblem(e: Throwable): UserError {
+        val kind = e.javaClass.simpleName
+        val msg = (e.message ?: "").lowercase(Locale.ROOT)
+        return when {
+            kind.contains("V5", true) || msg.contains("rar5") || msg.contains("v5") ->
+                UserError(
+                    "Este RAR es del tipo nuevo (RAR 5), el que crea WinRAR por defecto, y la " +
+                        "librería libre que usa BD Files todavía no lo sabe leer.\n\n" +
+                        "Los RAR antiguos (RAR 4) sí se abren. Si puedes, vuelve a crearlo como ZIP o 7z, " +
+                        "o como RAR 4.",
+                )
+            kind.contains("Encrypted", true) || msg.contains("password") || msg.contains("encrypt") ->
+                UserError("Este RAR tiene contraseña y BD Files todavía no sabe abrirlos.")
+            kind.contains("Crc", true) -> UserError("El RAR está dañado (falla la comprobación CRC).")
+            else -> UserError("No se pudo leer el RAR: ${e.message ?: kind}")
+        }
+    }
+
+    private fun openRar(file: File): RarArchive =
+        try {
+            RarArchive(file)
+        } catch (e: UserError) {
+            throw e
+        } catch (e: Exception) {
+            throw rarProblem(e)
+        }
+
     /** Extensiones que tratamos como comprimidos (los .jar y .apk también son ZIP). */
     private val ZIP_LIKE = setOf("zip", "jar", "apk", "xapk", "apks", "epub", "cbz")
 
@@ -68,7 +96,7 @@ object Archives {
                     ArchiveEntry(it.name.trimEnd('/'), it.isDirectory, it.size, it.lastModifiedDate?.time ?: 0)
                 }
             }
-            ArchiveFormat.RAR -> RarArchive(file).use { rar ->
+            ArchiveFormat.RAR -> openRar(file).use { rar ->
                 rar.fileHeaders.map {
                     val name = it.fileName.replace('\\', '/').trimEnd('/')
                     ArchiveEntry(name, it.isDirectory, it.fullUnpackSize, it.mTime?.time ?: 0)
@@ -109,7 +137,9 @@ object Archives {
     ): OpResult {
         val format = formatOf(file.name) ?: throw UserError("No se reconoce el tipo de comprimido")
         destDir.mkdirs()
-        val entries = listEntries(file).filter { !it.isDir && (only == null || it.path in only) }
+        val entries = listEntries(file).filter { e ->
+            !e.isDir && (only == null || only.any { e.path == it || e.path.startsWith("$it/") })
+        }
         val total = entries.sumOf { it.size }.coerceAtLeast(1)
         val errors = ArrayList<String>()
         var done = 0L
@@ -193,7 +223,7 @@ object Archives {
                     writeEntry(name, sevenZStream(sz), e.size)
                 }
             }
-            ArchiveFormat.RAR -> RarArchive(file).use { rar ->
+            ArchiveFormat.RAR -> openRar(file).use { rar ->
                 for (h in rar.fileHeaders) {
                     if (isCancelled()) throw CancelledException()
                     val name = h.fileName.replace('\\', '/').trimEnd('/')
@@ -208,7 +238,13 @@ object Archives {
                         continue
                     }
                     target.parentFile?.mkdirs()
-                    BufferedOutputStream(target.outputStream(), 128 * 1024).use { rar.extractFile(h, it) }
+                    BufferedOutputStream(target.outputStream(), 128 * 1024).use { out ->
+                        try {
+                            rar.extractFile(h, out)
+                        } catch (e: Exception) {
+                            throw rarProblem(e)
+                        }
+                    }
                     done += h.fullUnpackSize
                     count++
                     progress(name.substringAfterLast('/'), 0)
@@ -416,6 +452,222 @@ object Archives {
         return OpResult("Borrado del comprimido", "$removed elemento${if (removed == 1) "" else "s"} quitados.")
     }
 
+
+    /**
+     * Copia o mueve cosas de un ZIP a otra carpeta del mismo ZIP.
+     * [destDir] vacío = la raíz del comprimido.
+     */
+    fun copyWithinZip(
+        zipFile: File,
+        paths: Set<String>,
+        destDir: String,
+        move: Boolean,
+        report: (OpProgress) -> Unit,
+        isCancelled: () -> Boolean,
+    ): OpResult {
+        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
+            throw UserError("Solo se puede copiar o mover dentro de comprimidos ZIP.")
+        }
+        val dest = destDir.trim('/').let { if (it.isEmpty()) "" else "$it/" }
+        val roots = paths.map { it.trim('/') }
+        for (r in roots) {
+            if (dest.trimEnd('/') == r || dest.startsWith("$r/")) {
+                throw UserError("No se puede meter “${r.substringAfterLast('/')}” dentro de sí misma.")
+            }
+        }
+        fun rootOf(name: String): String? =
+            roots.filter { name == it || name.startsWith("$it/") }.maxByOrNull { it.length }
+        fun newName(name: String, root: String): String =
+            dest + root.substringAfterLast('/') + name.removePrefix(root)
+
+        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
+        var done = 0
+        val errors = ArrayList<String>()
+        try {
+            ZipFile.builder().setFile(zipFile).get().use { zip ->
+                val existing = zip.entries.asSequence().map { it.name }.toHashSet()
+                ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
+                    for (e in zip.entries) {
+                        if (isCancelled()) throw CancelledException()
+                        val root = rootOf(e.name.trimEnd('/'))
+                        report(OpProgress(if (move) "Moviendo dentro del comprimido" else "Copiando dentro del comprimido", e.name, indeterminate = true))
+                        val target = root?.let { newName(e.name, it) }
+                        val sameSpot = target == e.name
+                        val keepOriginal = root == null || !move || sameSpot
+                        if (keepOriginal) {
+                            out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
+                            if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                        if (root != null && !sameSpot && target != null) {
+                            if (target in existing) {
+                                errors.add("${target.trimEnd('/')}: ya existe en esa carpeta, se omitió")
+                                if (move) {
+                                    // No se pierde el original si no se pudo mover.
+                                    out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
+                                    if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
+                                    out.closeEntry()
+                                }
+                            } else {
+                                out.putNextEntry(ZipEntry(target).also { it.time = e.time })
+                                if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
+                                out.closeEntry()
+                                if (!e.isDirectory) done++
+                            }
+                        }
+                    }
+                }
+            }
+            if (!zipFile.delete() || !temp.renameTo(zipFile)) {
+                throw UserError("No se pudo sustituir el comprimido original")
+            }
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
+        val verb = if (move) "movidos" else "copiados"
+        return OpResult(
+            if (move) "Movido" else "Copiado",
+            "$done archivo${if (done == 1) "" else "s"} $verb dentro de “${zipFile.name}”.",
+            errors,
+        )
+    }
+
+    /**
+     * Comprueba que el comprimido no está dañado: lee todo lo que hay dentro y
+     * verifica las sumas de control (CRC) que guarda cada formato.
+     */
+    fun test(
+        file: File,
+        report: (OpProgress) -> Unit,
+        isCancelled: () -> Boolean,
+    ): OpResult {
+        val format = formatOf(file.name) ?: throw UserError("No se reconoce el tipo de comprimido")
+        val entries = listEntries(file).filter { !it.isDir }
+        val total = entries.sumOf { it.size }.coerceAtLeast(1)
+        val errors = ArrayList<String>()
+        var done = 0L
+        var count = 0
+        val start = System.currentTimeMillis()
+        val buf = ByteArray(128 * 1024)
+
+        fun progress(name: String, extra: Long) {
+            val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
+            val d = done + extra
+            val speed = d.toDouble() / elapsed
+            report(
+                OpProgress(
+                    action = "Comprobando",
+                    currentName = name,
+                    doneBytes = d,
+                    totalBytes = total,
+                    doneFiles = count,
+                    totalFiles = entries.size,
+                    bytesPerSecond = speed,
+                    elapsedSeconds = elapsed,
+                    remainingSeconds = if (speed > 1) ((total - d) / speed).toLong() else -1,
+                    fraction = (d.toFloat() / total).coerceIn(0f, 1f),
+                ),
+            )
+        }
+
+        when (format) {
+            ArchiveFormat.ZIP -> ZipFile.builder().setFile(file).get().use { zip ->
+                for (e in zip.entries) {
+                    if (isCancelled()) throw CancelledException()
+                    if (e.isDirectory) continue
+                    val crc = java.util.zip.CRC32()
+                    var read = 0L
+                    try {
+                        zip.getInputStream(e).use { input ->
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                crc.update(buf, 0, n)
+                                read += n
+                                progress(e.name.substringAfterLast('/'), read)
+                            }
+                        }
+                        when {
+                            e.size >= 0 && read != e.size -> errors.add("${e.name}: tamaño incorrecto")
+                            e.crc != -1L && crc.value != e.crc -> errors.add("${e.name}: la suma de control no coincide")
+                        }
+                    } catch (ex: Exception) {
+                        errors.add("${e.name}: ${ex.message ?: "no se pudo leer"}")
+                    }
+                    done += e.size.coerceAtLeast(0)
+                    count++
+                }
+            }
+            ArchiveFormat.SEVEN_Z -> SevenZFile.builder().setFile(file).get().use { sz ->
+                while (true) {
+                    if (isCancelled()) throw CancelledException()
+                    val e = sz.nextEntry ?: break
+                    if (e.isDirectory) continue
+                    var read = 0L
+                    try {
+                        while (true) {
+                            val n = sz.read(buf)
+                            if (n < 0) break
+                            read += n
+                            progress(e.name.substringAfterLast('/'), read)
+                        }
+                    } catch (ex: Exception) {
+                        errors.add("${e.name}: ${ex.message ?: "no se pudo leer"}")
+                    }
+                    done += e.size.coerceAtLeast(0)
+                    count++
+                }
+            }
+            ArchiveFormat.RAR -> openRar(file).use { rar ->
+                val sink = object : java.io.OutputStream() {
+                    override fun write(b: Int) {}
+                    override fun write(b: ByteArray, off: Int, len: Int) {}
+                }
+                for (h in rar.fileHeaders) {
+                    if (isCancelled()) throw CancelledException()
+                    if (h.isDirectory) continue
+                    val name = h.fileName.replace('\\', '/')
+                    progress(name.substringAfterLast('/'), 0)
+                    try {
+                        rar.extractFile(h, sink)
+                    } catch (ex: Exception) {
+                        errors.add("$name: ${rarProblem(ex).message?.lineSequence()?.firstOrNull() ?: "dañado"}")
+                    }
+                    done += h.fullUnpackSize
+                    count++
+                }
+            }
+            else -> tarStream(file, format).use { tar ->
+                try {
+                    while (true) {
+                        if (isCancelled()) throw CancelledException()
+                        val e = tar.nextEntry ?: break
+                        if (e.isDirectory) continue
+                        var read = 0L
+                        while (true) {
+                            val n = tar.read(buf)
+                            if (n < 0) break
+                            read += n
+                            progress(e.name.substringAfterLast('/'), read)
+                        }
+                        done += e.size
+                        count++
+                    }
+                } catch (ex: CancelledException) {
+                    throw ex
+                } catch (ex: Exception) {
+                    errors.add("El comprimido está dañado o cortado: ${ex.message ?: "error de lectura"}")
+                }
+            }
+        }
+        return if (errors.isEmpty()) {
+            OpResult("Comprimido en buen estado", "$count archivo${if (count == 1) "" else "s"} comprobados, sin ningún fallo.")
+        } else {
+            OpResult("Se encontraron problemas", "Se comprobaron $count archivos y hubo fallos:", errors)
+        }
+    }
+
     /** Saca un archivo concreto del comprimido a un destino (para abrirlo o verlo). */
     fun extractSingle(archive: File, entryPath: String, target: File) {
         val format = formatOf(archive.name) ?: throw UserError("Comprimido no reconocido")
@@ -425,11 +677,17 @@ object Archives {
                 val e = zip.getEntry(entryPath) ?: throw UserError("No está “$entryPath” dentro")
                 zip.getInputStream(e).use { input -> target.outputStream().use { input.copyTo(it) } }
             }
-            ArchiveFormat.RAR -> RarArchive(archive).use { rar ->
+            ArchiveFormat.RAR -> openRar(archive).use { rar ->
                 val h = rar.fileHeaders.firstOrNull {
                     it.fileName.replace('\\', '/').trimEnd('/') == entryPath
                 } ?: throw UserError("No está “$entryPath” dentro")
-                target.outputStream().use { rar.extractFile(h, it) }
+                target.outputStream().use { out ->
+                    try {
+                        rar.extractFile(h, out)
+                    } catch (e: Exception) {
+                        throw rarProblem(e)
+                    }
+                }
             }
             ArchiveFormat.SEVEN_Z -> SevenZFile.builder().setFile(archive).get().use { sz ->
                 while (true) {

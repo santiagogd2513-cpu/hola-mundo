@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.StorageVolumes
 import com.bdfiles.ui.AppPermissionsScreen
+import com.bdfiles.ui.ArchiveMenuSheet
 import com.bdfiles.ui.ArchiveSheet
 import com.bdfiles.ui.BrowserScreen
 import com.bdfiles.ui.CloudScreen
@@ -126,6 +127,7 @@ private fun AppRoot(vm: AppViewModel) {
     BackHandler(enabled = true) {
         when {
             vm.viewer != null -> vm.viewer = null
+            vm.archiveMenu != null -> vm.archiveMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
             vm.screen == Screen.BROWSER -> vm.goUp()
@@ -149,6 +151,19 @@ private fun AppRoot(vm: AppViewModel) {
         ItemMenuSheet(vm, item) { vm.itemMenu = null }
     }
 
+    vm.archiveMenu?.let { item ->
+        ArchiveMenuSheet(
+            item = item,
+            formatLabel = Archives.formatOf(item.name)?.label ?: "Comprimido",
+            canEdit = Archives.formatOf(item.name)?.canWrite == true,
+            onDismiss = { vm.archiveMenu = null },
+            onView = { vm.archiveMenu = null; vm.browseArchive(item) },
+            onExtractHere = { vm.extractArchive(item, false) },
+            onExtractNewFolder = { vm.extractArchive(item, true) },
+            onTest = { vm.testArchive(item) },
+        )
+    }
+
     vm.archiveToBrowse?.let { item ->
         ArchiveSheet(
             item = item,
@@ -157,8 +172,9 @@ private fun AppRoot(vm: AppViewModel) {
             canEdit = Archives.formatOf(item.name)?.canWrite == true,
             onDismiss = { vm.closeArchive() },
             onExtractAll = { newFolder -> vm.extractArchive(item, newFolder) },
-            onExtractOne = { path -> vm.extractOne(item, path) },
+            onExtractMarked = { paths -> vm.extractMarked(item, paths) },
             onRemove = { paths -> vm.removeFromArchive(item, paths) },
+            onCopyMove = { paths, dest, move -> vm.copyMoveInArchive(item, paths, dest, move) },
         )
     }
 

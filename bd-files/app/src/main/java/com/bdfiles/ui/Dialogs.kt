@@ -382,7 +382,7 @@ fun ResultDialog(r: OpResult, onDismiss: () -> Unit) {
                 Text(r.detail)
                 if (r.errors.isNotEmpty()) {
                     Spacer(Modifier.height(12.dp))
-                    Text("No se pudo con:", color = BD.Danger, fontWeight = FontWeight.SemiBold)
+                    Text("Detalles:", color = BD.Danger, fontWeight = FontWeight.SemiBold)
                     r.errors.take(20).forEach {
                         Text("• $it", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
                     }
@@ -470,7 +470,46 @@ fun ConfirmDialog(
     )
 }
 
-/** Lista del contenido de un comprimido, para verlo y sacar cosas sueltas. */
+/** Menú que sale al tocar un comprimido: ver, extraer o comprobar. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ArchiveMenuSheet(
+    item: FileItem,
+    formatLabel: String,
+    canEdit: Boolean,
+    onDismiss: () -> Unit,
+    onView: () -> Unit,
+    onExtractHere: () -> Unit,
+    onExtractNewFolder: () -> Unit,
+    onTest: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+            Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🗜️", fontSize = 26.sp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("$formatLabel · ${formatSize(item.size)}", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = BD.Outline)
+            SheetAction(
+                "👁️", "Ver",
+                if (canEdit) "Mirar dentro y editarlo: borrar, copiar y mover cosas" else "Mirar lo que hay dentro y sacar cosas sueltas",
+            ) { onView() }
+            SheetAction("📤", "Extraer aquí", "Deja todo el contenido en esta carpeta") { onExtractHere() }
+            SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del comprimido, sin la extensión") {
+                onExtractNewFolder()
+            }
+            SheetAction("✅", "Comprobar", "Revisa que el comprimido y sus archivos no están dañados") { onTest() }
+        }
+    }
+}
+
+/** Lista del contenido de un comprimido, para verlo, sacar cosas y (en ZIP) editarlo. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArchiveSheet(
@@ -480,11 +519,35 @@ fun ArchiveSheet(
     canEdit: Boolean,
     onDismiss: () -> Unit,
     onExtractAll: (newFolder: Boolean) -> Unit,
-    onExtractOne: (String) -> Unit,
+    onExtractMarked: (Set<String>) -> Unit,
     onRemove: (Set<String>) -> Unit,
+    onCopyMove: (paths: Set<String>, destDir: String, move: Boolean) -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val marked = remember { mutableStateOf(setOf<String>()) }
+    // null = no se está eligiendo destino; true = mover; false = copiar
+    val choosingDest = remember { mutableStateOf<Boolean?>(null) }
+
+    // Lista con carpetas y archivos, incluidas las carpetas que solo existen
+    // porque otros archivos cuelgan de ellas.
+    val rows = remember(entries) {
+        if (entries == null) emptyList()
+        else {
+            val dirs = HashSet<String>()
+            entries.forEach { e ->
+                if (e.isDir) dirs.add(e.path)
+                var p = e.path.substringBeforeLast('/', "")
+                while (p.isNotEmpty()) {
+                    dirs.add(p)
+                    p = p.substringBeforeLast('/', "")
+                }
+            }
+            val all = entries.filter { !it.isDir }.map { it.path to false } + dirs.map { it to true }
+            all.sortedBy { it.first.lowercase() }
+        }
+    }
+    val sizes = remember(entries) { entries?.associate { it.path to it.size } ?: emptyMap() }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
         Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
             Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -510,15 +573,21 @@ fun ArchiveSheet(
                 Text(error, Modifier.padding(22.dp), color = BD.Danger)
             }
 
-            SheetAction("📂", "Extraer en una carpeta nueva", "Se crea una carpeta con el nombre del comprimido") {
-                onExtractAll(true)
-            }
-            SheetAction("📤", "Extraer aquí mismo", "Deja el contenido en esta carpeta") { onExtractAll(false) }
-            if (marked.value.isNotEmpty()) {
-                SheetAction("⬇️", "Extraer lo marcado (${marked.value.size})") {
-                    marked.value.forEach { onExtractOne(it) }
+            if (marked.value.isEmpty()) {
+                Text(
+                    if (canEdit) "Toca lo que quieras para marcarlo y aparecerán las opciones: extraer, copiar, mover o quitar."
+                    else "Toca lo que quieras para marcarlo y poder extraerlo.",
+                    Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BD.TextLow,
+                )
+            } else {
+                SheetAction("⬇️", "Extraer lo marcado (${marked.value.size})", "Lo deja en la carpeta donde está el comprimido") {
+                    onExtractMarked(marked.value)
                 }
                 if (canEdit) {
+                    SheetAction("📋", "Copiar a otra carpeta del comprimido…") { choosingDest.value = false }
+                    SheetAction("✂️", "Mover a otra carpeta del comprimido…") { choosingDest.value = true }
                     SheetAction("🗑️", "Quitar lo marcado del comprimido", danger = true) {
                         onRemove(marked.value)
                     }
@@ -528,28 +597,29 @@ fun ArchiveSheet(
 
             if (entries != null) {
                 LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                    items(entries.filter { !it.isDir }.sortedBy { it.path }) { e ->
-                        val isMarked = e.path in marked.value
+                    items(rows, key = { it.first + it.second }) { (path, isDir) ->
+                        val isMarked = path in marked.value
                         Row(
                             Modifier
                                 .fillMaxWidth()
                                 .clickable {
-                                    marked.value = if (isMarked) marked.value - e.path else marked.value + e.path
+                                    marked.value = if (isMarked) marked.value - path else marked.value + path
                                 }
                                 .background(if (isMarked) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                                 .padding(horizontal = 22.dp, vertical = 9.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(if (isMarked) "☑" else "☐", Modifier.width(28.dp), fontSize = 16.sp)
+                            Text(if (isDir) "📁" else "📄", Modifier.width(30.dp), fontSize = 16.sp)
                             Column(Modifier.weight(1f)) {
                                 Text(
-                                    e.path.substringAfterLast('/'),
+                                    path.substringAfterLast('/'),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                                 Text(
-                                    "${e.path}  ·  ${formatSize(e.size)}",
+                                    if (isDir) path else "$path  ·  ${formatSize(sizes[path] ?: 0)}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = BD.TextLow,
                                     maxLines = 1,
@@ -561,5 +631,36 @@ fun ArchiveSheet(
                 }
             }
         }
+    }
+
+    // Elegir a qué carpeta del comprimido va lo copiado o movido.
+    choosingDest.value?.let { move ->
+        val roots = marked.value.map { it.trim('/') }
+        val options = listOf("" to "📦 Raíz del comprimido") + rows.filter { it.second }
+            .filter { (d, _) -> roots.none { r -> d == r || d.startsWith("$r/") } }
+            .map { (d, _) -> d to "📁 $d" }
+        AlertDialog(
+            onDismissRequest = { choosingDest.value = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text(if (move) "Mover a…" else "Copiar a…") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(options) { (dir, label) ->
+                        Text(
+                            label,
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    choosingDest.value = null
+                                    onCopyMove(marked.value, dir, move)
+                                }
+                                .padding(vertical = 12.dp, horizontal = 4.dp),
+                        )
+                        HorizontalDivider(color = BD.Outline.copy(alpha = 0.4f))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosingDest.value = null }) { Text("Cancelar") } },
+        )
     }
 }
