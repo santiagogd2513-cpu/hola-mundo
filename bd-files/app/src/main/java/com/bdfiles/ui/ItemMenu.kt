@@ -112,6 +112,13 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
                     "Ver por dentro",
                     "Texto o hexadecimal, sirve para cualquier archivo",
                 ) { onDismiss(); vm.viewFile(item) }
+                if (item.size > 2L * 1024 * 1024) {
+                    SheetAction(
+                        "✂️",
+                        "Cortar muestra (primeros 2 MB)",
+                        "Guarda solo el principio en un archivo aparte, para mandarlo",
+                    ) { onDismiss(); vm.cutSample(item) }
+                }
                 SheetAction("▶️", "Abrir con otra app") { vm.openExternally(item); onDismiss() }
                 SheetAction("📤", "Compartir") { vm.share(listOf(item)); onDismiss() }
             }

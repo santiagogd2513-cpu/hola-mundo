@@ -34,6 +34,8 @@ import com.bdfiles.core.UserError
 import com.bdfiles.core.joinPath
 import com.bdfiles.core.nameOf
 import com.bdfiles.core.parentOf
+import com.bdfiles.core.formatSize
+import com.bdfiles.core.uniqueName
 import com.bdfiles.data.Prefs
 import com.bdfiles.data.Shortcut
 import com.bdfiles.net.FtpServerConfig
@@ -918,6 +920,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     truncated = truncated,
                     looksText = com.bdfiles.ui.looksLikeText(bytes),
                 )
+            }
+        }
+    }
+
+    /**
+     * Corta el principio de un archivo grande y lo guarda aparte, en la misma carpeta.
+     * Sirve para mandar una muestra pequeña (cabecera y lista de archivos) de algo
+     * que pesa cientos de MB, sin tener que subirlo entero.
+     */
+    fun cutSample(item: FileItem, megabytes: Int = 2) {
+        if (item.isDir) return
+        val src = source(item.sourceId)
+        runTask {
+            _progress.value = OpProgress("Cortando muestra", item.name, indeterminate = true)
+            val limit = megabytes.toLong() * 1024 * 1024
+            val parent = parentOf(item.path) ?: "/"
+            val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
+            val outName = uniqueName(existing, "${item.name}.muestra.bin")
+            val outPath = joinPath(parent, outName)
+            val want = minOf(limit, if (item.size > 0) item.size else limit)
+            var copied = 0L
+            src.openRead(item.path).use { input ->
+                src.openWrite(outPath, want).use { out ->
+                    val buf = ByteArray(128 * 1024)
+                    while (copied < want) {
+                        if (cancelRequested) throw CancelledException()
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), want - copied).toInt())
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        copied += n
+                    }
+                }
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult(
+                    "Muestra creada",
+                    "Se guardaron los primeros ${formatSize(copied)} de “${item.name}” como “$outName” " +
+                        "en la misma carpeta. Ese es el archivo que hay que adjuntar.",
+                )
+                reload()
             }
         }
     }
