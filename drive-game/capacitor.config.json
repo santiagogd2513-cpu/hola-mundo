@@ -1,0 +1,7 @@
+{
+  "appId": "com.forja.openroadsim",
+  "appName": "Open Road Sim",
+  "webDir": "dist",
+  "backgroundColor": "#000000",
+  "android": { "allowMixedContent": false }
+}

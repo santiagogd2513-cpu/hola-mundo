@@ -21,3 +21,7 @@ Requiere Java 17.
 ## Nota
 
 Se subieron los archivos de configuración y la mayoría del código fuente. Los archivos grandes del motor acústico (`AcousticRaytracer.java` y `SoundPhysicsHandler.java`) + iconos se pueden añadir manualmente desde el ZIP original para completar el build.
+
+## Open Road Sim (juego de conducción para Android)
+
+En `drive-game/` hay un simulador de conducción de mundo abierto para móvil. La APK la compila el workflow `.github/workflows/drive-game-apk.yml`; ver `drive-game/README.md`.

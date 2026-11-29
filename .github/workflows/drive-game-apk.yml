@@ -1,0 +1,94 @@
+name: Build Open Road Sim APK
+
+on:
+  push:
+    paths:
+      - 'drive-game/**'
+      - '.github/workflows/drive-game-apk.yml'
+  pull_request:
+    paths:
+      - 'drive-game/**'
+      - '.github/workflows/drive-game-apk.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write   # necesario para publicar la APK en "Releases"
+
+concurrency:
+  group: drive-game-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: drive-game
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: drive-game/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Prueba de física (no bloquea la APK)
+        continue-on-error: true
+        run: npm run test:physics
+
+      - name: Compilar el juego (Vite)
+        run: npm run build
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Gradle (caché)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Crear proyecto Android (Capacitor)
+        run: |
+          npx cap add android
+          node scripts/patch-android.mjs
+          npx cap sync android
+
+      - name: Compilar APK
+        working-directory: drive-game/android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Renombrar APK
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/debug/app-debug.apk out/OpenRoadSim.apk
+          ls -lh out
+
+      - name: Subir APK como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenRoadSim-apk
+          path: drive-game/out/OpenRoadSim.apk
+          if-no-files-found: error
+
+      - name: Publicar en Releases (descarga directa desde el móvil)
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: drive-latest
+          name: Open Road Sim – última versión
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          files: drive-game/out/OpenRoadSim.apk
+          body: |
+            APK de depuración firmada automáticamente (se instala directamente en Android).
+            Compilada desde el commit ${{ github.sha }}.
+
+            Instalación: descarga `OpenRoadSim.apk`, ábrela y permite "instalar apps desconocidas" para tu navegador.
