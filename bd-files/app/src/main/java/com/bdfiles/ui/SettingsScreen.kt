@@ -63,6 +63,7 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
     // Un contador para redibujar cuando cambia un ajuste guardado.
     var revision by remember { mutableIntStateOf(0) }
     var tabCountDialog by remember { mutableStateOf(false) }
+    var shizukuReport by remember { mutableStateOf<String?>(null) }
     fun changed() { revision++ }
 
     Scaffold(
@@ -250,6 +251,13 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             }) {
                 Text("›", fontSize = 22.sp, color = BD.TextLow)
             }
+            SettingRow(
+                "Comprobar Shizuku",
+                "Mira a qué carpetas se puede llegar, incluidas Android/data y Android/obb",
+                onClick = { vm.shizukuSelfTest { shizukuReport = it } },
+            ) {
+                Text("🔎", fontSize = 19.sp)
+            }
 
             // ---------------------------------------------- almacenamiento
             SectionHeader("Almacenamiento", "💾")
@@ -333,6 +341,23 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(36.dp))
         }
+    }
+
+    shizukuReport?.let { report ->
+        AlertDialog(
+            onDismissRequest = { shizukuReport = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("Shizuku") },
+            text = {
+                Text(
+                    report,
+                    Modifier.verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                )
+            },
+            confirmButton = { TextButton(onClick = { shizukuReport = null }) { Text("Cerrar") } },
+        )
     }
 
     if (tabCountDialog) {

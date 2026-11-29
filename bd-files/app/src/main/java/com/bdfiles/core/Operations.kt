@@ -54,6 +54,8 @@ class FileOperations(
     private var totalFiles = 0
     private var doneFiles = 0
     private var lastReport = 0L
+    private var lastReportBytes = 0L
+    private var sizeOnlyChecks = 0
     private val errors = ArrayList<String>()
 
     private fun checkCancelled() {
@@ -62,10 +64,13 @@ class FileOperations(
 
     private fun emit(action: String, name: String, extraBytes: Long = 0, force: Boolean = false, indeterminate: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!force && now - lastReport < 100) return
-        lastReport = now
-        val elapsedMs = (now - startTime).coerceAtLeast(1)
         val done = doneBytes + extraBytes
+        // Se avisa cada poco tiempo, pero también cada vez que se avanza un buen
+        // trozo: así en las copias rápidas tampoco se queda la barra parada.
+        if (!force && now - lastReport < 100 && done - lastReportBytes < 64 * 1024) return
+        lastReport = now
+        lastReportBytes = done
+        val elapsedMs = (now - startTime).coerceAtLeast(1)
         val speed = done * 1000.0 / elapsedMs
         val remaining = if (speed > 1 && totalBytes > 0 && done <= totalBytes) {
             ((totalBytes - done) / speed).toLong()
@@ -165,8 +170,14 @@ class FileOperations(
         return OpResult(
             title = if (move) "Movido" else "Copiado",
             detail = buildString {
-                append("$what (${formatSize(bytes)})")
-                if (verify) append(", verificado")
+                append("$what (${formatSize(doneBytes)})")
+                when {
+                    !verify -> Unit
+                    sizeOnlyChecks > 0 && sizeOnlyChecks == count ->
+                        append(", comprobado por tamaño (en red no se vuelve a descargar)")
+                    sizeOnlyChecks > 0 -> append(", verificado (parte solo por tamaño)")
+                    else -> append(", verificado")
+                }
                 append('.')
             },
             errors = errors.toList(),
@@ -224,7 +235,7 @@ class FileOperations(
         try {
             val crcSource = transfer(from, item, to, targetPath, action)
             if (verify) {
-                val crcDest = verifyCopy(to, targetPath, item.size, item.name)
+                val crcDest = verifyCopy(to, targetPath, item.size, item.name, crcSource)
                 if (crcDest != crcSource) {
                     runCatching { to.delete(targetPath) }
                     errors.add("${item.name}: la copia no coincide con el original, se descartó")
@@ -258,31 +269,38 @@ class FileOperations(
         action: String,
     ): Long {
         val crc = CRC32()
-        val buf = ByteArray(256 * 1024)
-        var written = 0L
         from.openRead(item.path).use { input ->
-            to.openWrite(targetPath, item.size).use { output ->
-                while (true) {
-                    checkCancelled()
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    output.write(buf, 0, n)
-                    crc.update(buf, 0, n)
-                    written += n
-                    emit(action, item.name, extraBytes = written)
-                }
-                output.flush()
-            }
+            // El flujo va calculando la huella según se lee, así sirve igual
+            // cuando el destino escribe por su cuenta (por ejemplo, subiendo por FTP).
+            val counted = CrcInputStream(input, crc)
+            to.writeFrom(
+                path = targetPath,
+                input = counted,
+                size = item.size,
+                onProgress = { written -> emit(action, item.name, extraBytes = written) },
+                checkCancelled = { checkCancelled() },
+            )
         }
         return crc.value
     }
 
-    /** Vuelve a leer el archivo ya escrito y devuelve su huella. */
-    private fun verifyCopy(to: FileSource, path: String, expectedSize: Long, name: String): Long {
+    /**
+     * Vuelve a leer el archivo escrito y devuelve su huella, para compararla
+     * con la del original.
+     *
+     * Si el destino está en la red solo se compara el tamaño: volver a bajar
+     * el archivo entero por FTP tardaría lo mismo que la propia copia.
+     */
+    private fun verifyCopy(to: FileSource, path: String, expectedSize: Long, name: String, sourceCrc: Long): Long {
         emit("Verificando", name, force = true, indeterminate = true)
         val stat = to.stat(path)
         if (stat != null && expectedSize > 0 && stat.size != expectedSize && stat.size > 0) {
             return -1 // tamaño distinto: seguro que no coincide
+        }
+        if (to.isRemote) {
+            // Solo se pudo comprobar el tamaño; se da por bueno si cuadra.
+            sizeOnlyChecks++
+            return sourceCrc
         }
         val crc = CRC32()
         val buf = ByteArray(256 * 1024)
@@ -332,6 +350,26 @@ class FileOperations(
         val result = copy(source, items, source, trashDir, move = true, conflict = Conflict.KEEP_BOTH)
         return OpResult("En la papelera", result.detail + "\nPuedes recuperarlo desde la papelera.", result.errors)
     }
+}
+
+/** Flujo que va calculando la huella CRC32 de todo lo que pasa por él. */
+private class CrcInputStream(
+    private val inner: InputStream,
+    private val crc: CRC32,
+) : InputStream() {
+    override fun read(): Int {
+        val b = inner.read()
+        if (b >= 0) crc.update(b)
+        return b
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val n = inner.read(b, off, len)
+        if (n > 0) crc.update(b, off, n)
+        return n
+    }
+
+    override fun close() = inner.close()
 }
 
 /** Copia un flujo a otro avisando del avance. Devuelve los bytes copiados. */

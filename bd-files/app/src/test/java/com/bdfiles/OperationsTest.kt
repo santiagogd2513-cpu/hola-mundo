@@ -240,6 +240,43 @@ class ProgressTest {
         override val isRemote: Boolean get() = true
     }
 
+    /**
+     * Un destino que imita a un servidor FTP: solo sabe subir el archivo entero
+     * desde un flujo, avisando del avance, igual que hace FtpSource.
+     */
+    private class RemoteDestination(root: File) : LocalSource("destinoRed", "Red", root.absolutePath) {
+        override val isRemote: Boolean get() = true
+        var writeFromCalls = 0
+        var openWriteCalls = 0
+
+        override fun openWrite(path: String, size: Long): java.io.OutputStream {
+            openWriteCalls++
+            return super.openWrite(path, size)
+        }
+
+        override fun writeFrom(
+            path: String,
+            input: java.io.InputStream,
+            size: Long,
+            onProgress: (Long) -> Unit,
+            checkCancelled: () -> Unit,
+        ) {
+            writeFromCalls++
+            super.openWrite(path, size).use { out ->
+                val buf = ByteArray(8 * 1024)
+                var total = 0L
+                while (true) {
+                    checkCancelled()
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                    onProgress(total)
+                }
+            }
+        }
+    }
+
     private fun item(f: File) = FileItem(f.name, f.absolutePath, f.isDirectory, f.length(), f.lastModified())
 
     @Test
@@ -280,6 +317,47 @@ class ProgressTest {
         assertTrue(
             "Debe avisar del recuento mientras mide",
             pasos.any { it.currentName.startsWith("Calculando tamaño") },
+        )
+    }
+
+    @Test
+    fun alSubirAUnServidorElAvanceEsDeVerdad() {
+        val datos = Random(11).nextBytes(900_000)
+        File(src, "subir.bin").writeBytes(datos)
+        val destino = RemoteDestination(dst)
+        val ops = FileOperations({ pasos.add(it) }, { false }, verify = true)
+        val r = ops.copy(
+            LocalSource("local", "Local", src.absolutePath), listOf(item(File(src, "subir.bin"))),
+            destino, dst.absolutePath, move = false,
+        )
+        assertTrue(r.errors.toString(), r.ok)
+        assertArrayEquals(datos, File(dst, "subir.bin").readBytes())
+
+        // Debe subir en directo, no guardando el archivo entero en memoria.
+        assertEquals("Debe usar la escritura en directo", 1, destino.writeFromCalls)
+        assertEquals("No debe abrir un flujo normal para copiar", 0, destino.openWriteCalls)
+
+        // Y tiene que haber avisado del avance por el camino, no solo al final.
+        val avances = pasos.filter { it.action == "Copiando" && it.doneBytes > 0 }
+            .map { it.doneBytes }.distinct()
+        assertTrue("Debe avisar varias veces durante la subida, no solo al acabar", avances.size >= 3)
+        assertTrue("El avance debe crecer", avances.last() >= avances.first())
+        assertTrue("Debe dar velocidad", pasos.any { it.bytesPerSecond > 0 })
+    }
+
+    @Test
+    fun verificarPorRedNoVuelveADescargarElArchivo() {
+        File(src, "dato.bin").writeBytes(Random(12).nextBytes(90_000))
+        val destino = RemoteDestination(dst)
+        val ops = FileOperations({ pasos.add(it) }, { false }, verify = true)
+        val r = ops.copy(
+            LocalSource("local", "Local", src.absolutePath), listOf(item(File(src, "dato.bin"))),
+            destino, dst.absolutePath, move = false,
+        )
+        assertTrue(r.ok)
+        assertTrue(
+            "Debe decir que la comprobación fue solo por tamaño",
+            r.detail.contains("tamaño"),
         )
     }
 

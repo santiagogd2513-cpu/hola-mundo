@@ -30,6 +30,24 @@ data class FtpServerConfig(
         get() = if (deviceType.connectionsLocked) 1 else connections.coerceIn(1, 4)
 }
 
+/** Flujo que deja cancelar la subida a mitad. */
+private class CancellableStream(
+    private val inner: InputStream,
+    private val checkCancelled: () -> Unit,
+) : InputStream() {
+    override fun read(): Int {
+        checkCancelled()
+        return inner.read()
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        checkCancelled()
+        return inner.read(b, off, len)
+    }
+
+    override fun close() = inner.close()
+}
+
 /** Un servidor FTP visto como si fuera una carpeta más. */
 class FtpSource(val config: FtpServerConfig) : FileSource {
     override val id: String get() = config.id
@@ -129,6 +147,26 @@ class FtpSource(val config: FtpServerConfig) : FileSource {
             } catch (e: Exception) {
                 throw ftpError(e)
             }
+        }
+    }
+
+    /**
+     * Sube leyendo del flujo según va, sin guardar nada en memoria, y avisando
+     * del avance. Es lo que usa copiar y mover.
+     */
+    override fun writeFrom(
+        path: String,
+        input: InputStream,
+        size: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ) {
+        try {
+            oneAtATime {
+                client.upload(path, CancellableStream(input, checkCancelled), onProgress)
+            }
+        } catch (e: Exception) {
+            throw ftpError(e)
         }
     }
 

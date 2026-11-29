@@ -39,6 +39,33 @@ interface FileSource : Closeable {
     /** Abre para escribir, creando o vaciando el archivo. [size] ayuda a algunos orígenes (FTP). */
     fun openWrite(path: String, size: Long = -1): OutputStream
 
+    /**
+     * Escribe lo que venga de [input] en [path], avisando de los bytes que lleva.
+     * Los orígenes de red lo sustituyen para subir según leen, en vez de guardar
+     * el archivo entero en memoria.
+     */
+    fun writeFrom(
+        path: String,
+        input: InputStream,
+        size: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ) {
+        openWrite(path, size).use { out ->
+            val buf = ByteArray(256 * 1024)
+            var total = 0L
+            while (true) {
+                checkCancelled()
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                total += n
+                onProgress(total)
+            }
+            out.flush()
+        }
+    }
+
     fun mkdirs(path: String)
 
     fun createFile(path: String)

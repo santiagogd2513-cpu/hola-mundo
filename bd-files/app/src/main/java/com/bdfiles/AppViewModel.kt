@@ -20,6 +20,7 @@ import com.bdfiles.core.Conflict
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileOperations
 import com.bdfiles.core.FileSorting
+import com.bdfiles.core.FallbackSource
 import com.bdfiles.core.FileSource
 import com.bdfiles.core.LocalSource
 import com.bdfiles.core.OpProgress
@@ -103,12 +104,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun source(id: String): FileSource = sources.getOrPut(id) {
         when {
-            id == "local" -> LocalSource("local", "Almacenamiento interno", internalRoot)
+            id == "local" -> FallbackSource(
+                LocalSource("local", "Almacenamiento interno", internalRoot),
+            ) { shizukuHelper() }
             id == "shizuku" -> ShizukuSource()
             id.startsWith("vol:") -> {
                 val path = id.removePrefix("vol:")
                 val v = volumes.firstOrNull { it.path == path }
-                LocalSource(id, v?.title ?: nameOf(path), path)
+                FallbackSource(LocalSource(id, v?.title ?: nameOf(path), path)) { shizukuHelper() }
             }
             id.startsWith("saf:") -> {
                 val uri = Uri.parse(id.removePrefix("saf:"))
@@ -249,7 +252,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refreshShizuku() {
+        val was = shizukuReady
         shizukuReady = ShizukuBridge.isReady
+        if (was != shizukuReady) {
+            // Al encender o apagar Shizuku cambia a qué se puede entrar.
+            sharedShizuku = if (shizukuReady) ShizukuSource() else null
+            bump()
+        }
+    }
+
+    /** El acceso por Shizuku, solo si está listo. */
+    private var sharedShizuku: ShizukuSource? = null
+
+    private fun shizukuHelper(): ShizukuSource? {
+        if (!ShizukuBridge.isReady) return null
+        return sharedShizuku ?: ShizukuSource().also { sharedShizuku = it }
+    }
+
+    /** Comprueba Shizuku y devuelve un informe para enseñárselo al usuario. */
+    fun shizukuSelfTest(onDone: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = runCatching { ShizukuSource().selfTest() }
+                .getOrElse { "No se pudo comprobar: ${it.message}" }
+            withContext(Dispatchers.Main) { onDone(text) }
+        }
     }
 
     private fun bump() {
