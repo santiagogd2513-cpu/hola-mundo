@@ -1,9 +1,11 @@
 package com.bdfiles.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,10 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,15 +61,12 @@ class ViewerState(
  * Sirve para mirar por dentro cualquier cosa, incluidos los .rpf y demás
  * formatos que ninguna app del móvil sabe abrir.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FileViewerDialog(state: ViewerState, onClose: () -> Unit) {
     var hexMode by remember(state.item.path) { mutableStateOf(!state.looksText) }
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-
-    val textLines = remember(state.bytes, hexMode) {
-        if (hexMode) hexLines(state.bytes) else textLines(state.bytes)
-    }
 
     Dialog(
         onDismissRequest = onClose,
@@ -114,24 +112,25 @@ fun FileViewerDialog(state: ViewerState, onClose: () -> Unit) {
                 }
 
                 // Modo texto / hexadecimal
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                // FlowRow: con la letra grande el botón baja a otra línea en vez
+                // de quedar aplastado letra a letra.
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     FilterChip(
                         selected = !hexMode,
                         onClick = { hexMode = false },
-                        label = { Text("Texto") },
+                        label = { Text("Texto", maxLines = 1) },
                         shape = RoundedCornerShape(50),
                     )
                     FilterChip(
                         selected = hexMode,
                         onClick = { hexMode = true },
-                        label = { Text("Hexadecimal") },
+                        label = { Text("Hexadecimal", maxLines = 1) },
                         shape = RoundedCornerShape(50),
                     )
-                    Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
                         // Se copia el principio, que es lo que suele hacer falta
                         // para saber qué formato es un archivo.
@@ -140,23 +139,37 @@ fun FileViewerDialog(state: ViewerState, onClose: () -> Unit) {
                         clipboard.setText(AnnotatedString("${state.item.name}\n$header"))
                         copied = true
                     }) {
-                        Text(if (copied) "¡Copiado!" else "Copiar cabecera", color = BD.Cyan)
+                        Text(if (copied) "¡Copiado!" else "Copiar cabecera", color = BD.Cyan, maxLines = 1)
                     }
                 }
                 HorizontalDivider(color = BD.Outline)
 
-                // Contenido
-                val hScroll = rememberScrollState()
-                LazyColumn(Modifier.fillMaxSize()) {
-                    items(textLines.size) { i ->
+                // Contenido. En hexadecimal la letra se ajusta al ancho de la
+                // pantalla (sin depender del tamaño de letra del móvil) y, si aun
+                // así quedaría diminuta, se pasa a 8 bytes por fila.
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                  val density = LocalDensity.current
+                  val availablePx = with(density) { (maxWidth - 20.dp).toPx() }
+                  // En una letra monoespaciada cada carácter ocupa ~0,61 de su tamaño.
+                  fun fitPx(chars: Int) = availablePx / (chars * 0.61f)
+                  val minReadablePx = with(density) { 9.dp.toPx() }
+                  val perRow = if (fitPx(hexLineLength(16)) >= minReadablePx) 16 else 8
+                  val hexPx = fitPx(hexLineLength(perRow)).coerceAtMost(with(density) { 14.dp.toPx() })
+                  val hexSize = with(density) { (hexPx / fontScale).toSp() }
+
+                  val lines = remember(state.bytes, hexMode, perRow) {
+                      if (hexMode) hexLines(state.bytes, perRow) else textLines(state.bytes)
+                  }
+
+                  LazyColumn(Modifier.fillMaxSize()) {
+                    items(lines.size) { i ->
                         Text(
-                            textLines[i],
-                            Modifier
-                                .horizontalScroll(hScroll)
-                                .padding(horizontal = 10.dp, vertical = 1.dp),
+                            lines[i],
+                            Modifier.padding(horizontal = 10.dp, vertical = 1.dp),
                             fontFamily = FontFamily.Monospace,
-                            fontSize = if (hexMode) 11.sp else 13.sp,
-                            softWrap = false,
+                            fontSize = if (hexMode) hexSize else 13.sp,
+                            softWrap = !hexMode,
+                            maxLines = if (hexMode) 1 else Int.MAX_VALUE,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
@@ -173,6 +186,7 @@ fun FileViewerDialog(state: ViewerState, onClose: () -> Unit) {
                         }
                     }
                     item { Spacer(Modifier.height(20.dp)) }
+                  }
                 }
             }
         }
@@ -183,31 +197,34 @@ fun FileViewerDialog(state: ViewerState, onClose: () -> Unit) {
 private fun textLines(bytes: ByteArray): List<String> =
     String(bytes, Charsets.UTF_8).lines().map { if (it.length > 4000) it.take(4000) + "…" else it }
 
-/** Vuelca los bytes en el formato de siempre: posición, 16 bytes y letras. */
-fun hexLines(bytes: ByteArray): List<String> {
-    val out = ArrayList<String>((bytes.size / 16) + 1)
+/** Letras que ocupa una fila hexadecimal con [perRow] bytes. */
+fun hexLineLength(perRow: Int): Int = 10 + perRow * 3 + (if (perRow > 8) 1 else 0) + 2 + perRow + 1
+
+/** Vuelca los bytes en el formato de siempre: posición, bytes y letras. */
+fun hexLines(bytes: ByteArray, perRow: Int = 16): List<String> {
+    val out = ArrayList<String>((bytes.size / perRow) + 1)
     var i = 0
     val sb = StringBuilder(80)
     while (i < bytes.size) {
         sb.setLength(0)
         sb.append(String.format("%08X  ", i))
-        for (j in 0 until 16) {
+        for (j in 0 until perRow) {
             if (i + j < bytes.size) {
                 sb.append(String.format("%02X ", bytes[i + j]))
             } else {
                 sb.append("   ")
             }
-            if (j == 7) sb.append(' ')
+            if (j == 7 && perRow > 8) sb.append(' ')
         }
         sb.append(" |")
-        for (j in 0 until 16) {
+        for (j in 0 until perRow) {
             if (i + j >= bytes.size) break
             val c = bytes[i + j].toInt() and 0xFF
             sb.append(if (c in 32..126) c.toChar() else '.')
         }
         sb.append('|')
         out.add(sb.toString())
-        i += 16
+        i += perRow
     }
     if (out.isEmpty()) out.add("(archivo vacío)")
     return out

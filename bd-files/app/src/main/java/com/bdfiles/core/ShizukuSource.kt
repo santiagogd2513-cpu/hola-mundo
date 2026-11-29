@@ -303,7 +303,8 @@ class ShizukuSource(
             append("\nActiva Shizuku y dale permiso a BD Files para poder usarlo.")
             return@buildString
         }
-        val who = runCatching { ShizukuBridge.run("id -un", 8000).out.trim() }.getOrDefault("?")
+        val who = runCatching { ShizukuBridge.run("id -un", 8000).out.trim() }
+            .getOrElse { "error (${it.message})" }
         append("Funcionando como: ").append(who.ifBlank { "desconocido" }).append('\n')
         val version = runCatching { ShizukuBridge.serverVersion() }.getOrDefault(-1)
         append("Versión del servidor: ").append(if (version > 0) "$version" else "desconocida").append("\n\n")
@@ -314,11 +315,15 @@ class ShizukuSource(
             "/data/data",
             "/",
         )) {
-            val ok = runCatching { list(probe).size }.getOrNull()
+            val res = runCatching { list(probe).size }
+            val ok = res.getOrNull()
             append(if (ok != null) "✅" else "❌").append(' ')
             append(probe)
             append(if (ok != null) "  ($ok elementos)" else "  (no se pudo leer)")
             append('\n')
+            res.exceptionOrNull()?.let { e ->
+                append("    → ").append((e.message ?: e.javaClass.simpleName).take(200)).append('\n')
+            }
         }
         append("\nForma de listar que funciona en este móvil: ")
         append(

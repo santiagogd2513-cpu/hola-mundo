@@ -73,22 +73,42 @@ object ShizukuBridge {
         } catch (e: UserError) {
             throw e
         } catch (e: Exception) {
-            throw UserError("Shizuku falló: ${e.message ?: e.javaClass.simpleName}")
+            val why = "${e.javaClass.simpleName}: ${e.message ?: ""}"
+            lastError = why
+            throw UserError("Shizuku falló: $why")
         }
     }
 
+    /**
+     * Espera a que termine el proceso, con límite de tiempo.
+     *
+     * Ojo: el proceso de Shizuku vive en otro proceso y, cuando aún no ha
+     * terminado, `exitValue()` no lanza IllegalThreadStateException sino
+     * IllegalArgumentException (así llega el error a través de Binder). Antes
+     * solo se esperaba la primera, así que cualquier orden que no terminase al
+     * instante daba "Shizuku falló". Por eso ahora se espera en un hilo aparte.
+     */
     private fun waitFor(p: Process, timeoutMs: Long): Boolean {
-        val end = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < end) {
-            try {
-                p.exitValue()
-                return true
-            } catch (_: IllegalThreadStateException) {
-                Thread.sleep(25)
+        var done = false
+        val t = Thread {
+            runCatching {
+                p.waitFor()
+                done = true
             }
         }
-        return false
+        t.isDaemon = true
+        t.start()
+        t.join(timeoutMs)
+        if (done) return true
+        // Último intento por si waitFor no está disponible en este Shizuku.
+        return runCatching {
+            p.exitValue()
+            true
+        }.getOrDefault(false)
     }
+
+    /** Último error de Shizuku, para enseñarlo en el informe. */
+    @Volatile var lastError: String? = null
 
     private fun readerThread(stream: InputStream, into: StringBuilder): Thread =
         Thread {
