@@ -1,0 +1,46 @@
+{
+ "type": "minecraft:block",
+ "pools": [
+  {
+   "rolls": 1,
+   "entries": [
+    {
+     "type": "minecraft:alternatives",
+     "children": [
+      {
+       "type": "minecraft:item",
+       "name": "beautifuldecor:sign_stop",
+       "conditions": [
+        {
+         "condition": "minecraft:block_state_property",
+         "block": "beautifuldecor:sign_stop",
+         "properties": {
+          "part": "0"
+         }
+        }
+       ]
+      },
+      {
+       "type": "minecraft:item",
+       "name": "beautifuldecor:sign_stop",
+       "conditions": [
+        {
+         "condition": "minecraft:block_state_property",
+         "block": "beautifuldecor:sign_stop",
+         "properties": {
+          "part": "3"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "conditions": [
+    {
+     "condition": "minecraft:survives_explosion"
+    }
+   ]
+  }
+ ]
+}

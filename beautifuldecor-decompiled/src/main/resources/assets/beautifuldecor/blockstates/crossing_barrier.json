@@ -1,0 +1,544 @@
+{
+ "variants": {
+  "facing=east,level=0,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_0_0"
+  },
+  "facing=east,level=1,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower"
+  },
+  "facing=east,level=2,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower"
+  },
+  "facing=east,level=0,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=1,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=1,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_1_0"
+  },
+  "facing=east,level=1,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=1,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=1,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_0"
+  },
+  "facing=east,level=1,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_1"
+  },
+  "facing=east,level=1,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_2"
+  },
+  "facing=east,level=1,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0"
+  },
+  "facing=east,level=1,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0"
+  },
+  "facing=east,level=1,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=0,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_2"
+  },
+  "facing=east,level=1,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=east,level=2,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty"
+  },
+  "facing=south,level=0,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_0_0",
+   "y": 90
+  },
+  "facing=south,level=1,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 90
+  },
+  "facing=south,level=2,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 90
+  },
+  "facing=south,level=0,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=1,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=1,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_1_0",
+   "y": 90
+  },
+  "facing=south,level=1,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=1,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=1,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_0",
+   "y": 90
+  },
+  "facing=south,level=1,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_1",
+   "y": 90
+  },
+  "facing=south,level=1,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_2",
+   "y": 90
+  },
+  "facing=south,level=1,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 90
+  },
+  "facing=south,level=1,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 90
+  },
+  "facing=south,level=1,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=0,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_2",
+   "y": 90
+  },
+  "facing=south,level=1,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=south,level=2,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 90
+  },
+  "facing=west,level=0,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_0_0",
+   "y": 180
+  },
+  "facing=west,level=1,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 180
+  },
+  "facing=west,level=2,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 180
+  },
+  "facing=west,level=0,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=1,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=1,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_1_0",
+   "y": 180
+  },
+  "facing=west,level=1,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=1,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=1,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_0",
+   "y": 180
+  },
+  "facing=west,level=1,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_1",
+   "y": 180
+  },
+  "facing=west,level=1,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_2",
+   "y": 180
+  },
+  "facing=west,level=1,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 180
+  },
+  "facing=west,level=1,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 180
+  },
+  "facing=west,level=1,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=0,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_2",
+   "y": 180
+  },
+  "facing=west,level=1,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=west,level=2,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 180
+  },
+  "facing=north,level=0,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_0_0",
+   "y": 270
+  },
+  "facing=north,level=1,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 270
+  },
+  "facing=north,level=2,part=0,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_tower",
+   "y": 270
+  },
+  "facing=north,level=0,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=1,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=1,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=1,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=2,arm=0": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_1_0",
+   "y": 270
+  },
+  "facing=north,level=1,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=0,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=1,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=1,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=1,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=2,arm=1": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_0",
+   "y": 270
+  },
+  "facing=north,level=1,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=0,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_1",
+   "y": 270
+  },
+  "facing=north,level=1,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=1,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_2_2",
+   "y": 270
+  },
+  "facing=north,level=1,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=2,arm=2": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 270
+  },
+  "facing=north,level=1,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=0,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_0",
+   "y": 270
+  },
+  "facing=north,level=1,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=1,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=0,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_3_2",
+   "y": 270
+  },
+  "facing=north,level=1,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  },
+  "facing=north,level=2,part=2,arm=3": {
+   "model": "beautifuldecor:block/crossing_arm_empty",
+   "y": 270
+  }
+ }
+}

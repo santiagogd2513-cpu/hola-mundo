@@ -1,0 +1,33 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "ingredients": [
+  {
+   "item": "minecraft:iron_ingot"
+  },
+  {
+   "item": "minecraft:iron_ingot"
+  },
+  {
+   "item": "minecraft:iron_ingot"
+  },
+  {
+   "item": "minecraft:iron_ingot"
+  },
+  {
+   "item": "minecraft:iron_ingot"
+  },
+  {
+   "item": "minecraft:glowstone"
+  },
+  {
+   "item": "minecraft:glowstone"
+  },
+  {
+   "item": "minecraft:orange_dye"
+  }
+ ],
+ "result": {
+  "item": "beautifuldecor:tall_lamp_amber_2",
+  "count": 1
+ }
+}

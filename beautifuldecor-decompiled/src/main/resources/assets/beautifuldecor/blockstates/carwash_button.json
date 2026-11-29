@@ -1,0 +1,12 @@
+{
+ "variants": {
+  "facing=north,running=false": { "model": "beautifuldecor:block/carwash_button" },
+  "facing=east,running=false": { "model": "beautifuldecor:block/carwash_button", "y": 90 },
+  "facing=south,running=false": { "model": "beautifuldecor:block/carwash_button", "y": 180 },
+  "facing=west,running=false": { "model": "beautifuldecor:block/carwash_button", "y": 270 },
+  "facing=north,running=true": { "model": "beautifuldecor:block/carwash_button" },
+  "facing=east,running=true": { "model": "beautifuldecor:block/carwash_button", "y": 90 },
+  "facing=south,running=true": { "model": "beautifuldecor:block/carwash_button", "y": 180 },
+  "facing=west,running=true": { "model": "beautifuldecor:block/carwash_button", "y": 270 }
+ }
+}

@@ -1,0 +1,92 @@
+package com.example.beautifuldecor.network;
+
+import com.example.beautifuldecor.elevator.ElevatorShaft;
+import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.network.NetworkEvent.Context;
+
+public class ElevatorSavePacket {
+   private final BlockPos pos;
+   private final Direction facing;
+   private final int width;
+   private final int depth;
+   private final int height;
+   private final int offX;
+   private final int offY;
+   private final int offZ;
+   private final float speed;
+   private final String name;
+
+   public ElevatorSavePacket(BlockPos pos, Direction facing, int width, int depth, int height, int offX, int offY, int offZ, float speed, String name) {
+      this.pos = pos;
+      this.facing = facing;
+      this.width = width;
+      this.depth = depth;
+      this.height = height;
+      this.offX = offX;
+      this.offY = offY;
+      this.offZ = offZ;
+      this.speed = speed;
+      this.name = name;
+   }
+
+   public static ElevatorSavePacket decode(FriendlyByteBuf buf) {
+      BlockPos pos = buf.m_130135_();
+      Direction facing = Direction.m_122407_(buf.readByte());
+      int width = buf.m_130242_();
+      int depth = buf.m_130242_();
+      int height = buf.m_130242_();
+      int offX = buf.readByte();
+      int offY = buf.readByte();
+      int offZ = buf.readByte();
+      float speed = buf.readFloat();
+      String name = buf.m_130136_(64);
+      return new ElevatorSavePacket(pos, facing, width, depth, height, offX, offY, offZ, speed, name);
+   }
+
+   public void encode(FriendlyByteBuf buf) {
+      buf.m_130064_(this.pos);
+      buf.writeByte(this.facing.m_122416_());
+      buf.m_130130_(this.width);
+      buf.m_130130_(this.depth);
+      buf.m_130130_(this.height);
+      buf.writeByte(this.offX);
+      buf.writeByte(this.offY);
+      buf.writeByte(this.offZ);
+      buf.writeFloat(this.speed);
+      buf.m_130072_(this.name, 64);
+   }
+
+   public static void handle(ElevatorSavePacket packet, Supplier<Context> supplier) {
+      Context context = supplier.get();
+      context.enqueueWork(
+         () -> {
+            ServerPlayer player = context.getSender();
+            if (player != null && player.m_9236_() instanceof ServerLevel level) {
+               if (level.m_46749_(packet.pos)
+                  && !(player.m_20275_(packet.pos.m_123341_() + 0.5, packet.pos.m_123342_() + 0.5, packet.pos.m_123343_() + 0.5) > 100.0)) {
+                  ElevatorShaft.applySettings(
+                     level,
+                     packet.pos,
+                     packet.facing,
+                     packet.width,
+                     packet.depth,
+                     packet.height,
+                     packet.offX,
+                     packet.offY,
+                     packet.offZ,
+                     packet.speed,
+                     packet.name,
+                     player
+                  );
+               }
+            }
+         }
+      );
+      context.setPacketHandled(true);
+   }
+}

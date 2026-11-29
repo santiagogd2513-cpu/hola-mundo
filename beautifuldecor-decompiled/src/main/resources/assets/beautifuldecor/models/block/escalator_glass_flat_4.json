@@ -1,0 +1,73 @@
+{
+ "render_type": "minecraft:translucent",
+ "textures": {
+  "ad": "beautifuldecor:block/escalator_ad_xbocs360",
+  "particle": "beautifuldecor:block/escalator_ad_xbocs360"
+ },
+ "elements": [
+  {
+   "from": [
+    0.6,
+    4,
+    0
+   ],
+   "to": [
+    1.4,
+    16,
+    16
+   ],
+   "faces": {
+    "west": {
+     "texture": "#ad",
+     "uv": [
+      0,
+      0,
+      16,
+      12
+     ]
+    },
+    "east": {
+     "texture": "#ad",
+     "uv": [
+      0,
+      0,
+      16,
+      12
+     ]
+    }
+   }
+  },
+  {
+   "from": [
+    14.6,
+    4,
+    0
+   ],
+   "to": [
+    15.4,
+    16,
+    16
+   ],
+   "faces": {
+    "west": {
+     "texture": "#ad",
+     "uv": [
+      0,
+      0,
+      16,
+      12
+     ]
+    },
+    "east": {
+     "texture": "#ad",
+     "uv": [
+      0,
+      0,
+      16,
+      12
+     ]
+    }
+   }
+  }
+ ]
+}

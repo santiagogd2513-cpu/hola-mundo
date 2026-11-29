@@ -1,0 +1,46 @@
+{
+ "type": "minecraft:block",
+ "pools": [
+  {
+   "rolls": 1,
+   "entries": [
+    {
+     "type": "minecraft:alternatives",
+     "children": [
+      {
+       "type": "minecraft:item",
+       "name": "beautifuldecor:escalator_steps_black",
+       "conditions": [
+        {
+         "condition": "minecraft:block_state_property",
+         "block": "beautifuldecor:escalator_steps_black",
+         "properties": {
+          "side": "single"
+         }
+        }
+       ]
+      },
+      {
+       "type": "minecraft:item",
+       "name": "beautifuldecor:escalator_steps_black",
+       "conditions": [
+        {
+         "condition": "minecraft:block_state_property",
+         "block": "beautifuldecor:escalator_steps_black",
+         "properties": {
+          "side": "left"
+         }
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "conditions": [
+    {
+     "condition": "minecraft:survives_explosion"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "pattern": [
+  "GRG",
+  "III",
+  "IDI"
+ ],
+ "key": {
+  "G": {
+   "item": "minecraft:glass_pane"
+  },
+  "R": {
+   "item": "minecraft:redstone"
+  },
+  "I": {
+   "item": "minecraft:iron_ingot"
+  },
+  "D": {
+   "item": "minecraft:white_dye"
+  }
+ },
+ "result": {
+  "item": "beautifuldecor:escalator_steps_white",
+  "count": 2
+ }
+}

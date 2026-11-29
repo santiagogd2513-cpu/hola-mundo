@@ -1,0 +1,41 @@
+{
+ "parent": "block/block",
+ "textures": {
+  "particle": "beautifuldecor:block/fixture_dark_metal",
+  "m": "beautifuldecor:block/fixture_dark_metal"
+ },
+ "elements": [
+  {
+   "from": [
+    7,
+    13.5,
+    0
+   ],
+   "to": [
+    9,
+    15,
+    16
+   ],
+   "faces": {
+    "north": {
+     "texture": "#m"
+    },
+    "south": {
+     "texture": "#m"
+    },
+    "east": {
+     "texture": "#m"
+    },
+    "west": {
+     "texture": "#m"
+    },
+    "up": {
+     "texture": "#m"
+    },
+    "down": {
+     "texture": "#m"
+    }
+   }
+  }
+ ]
+}

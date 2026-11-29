@@ -1,0 +1,9 @@
+Manifest-Version: 1.0
+Specification-Title: beautifuldecor
+Specification-Vendor: Santiago
+Specification-Version: 1
+Implementation-Title: beautifuldecor
+Implementation-Version: 7.55.0
+Implementation-Vendor: Santiago
+Implementation-Timestamp: 2026-11-23T18:49:56-0500
+

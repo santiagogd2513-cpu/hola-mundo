@@ -1,0 +1,5320 @@
+{
+ "multipart": [
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "single",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "left",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_l"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "north",
+    "side": "right",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_r"
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "single",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "left",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_l",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "east",
+    "side": "right",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_r",
+    "y": 90
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "single",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "left",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_l",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "south",
+    "side": "right",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_r",
+    "y": 180
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "single",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "left",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_l",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_u5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_flat_d5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_0_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_6_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "flat",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_flat_7_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "false",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_u5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "reverse": "true",
+    "speed": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_steps_black_up_d5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "0"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_0_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "1"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_1_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "2"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_2_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "3"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_3_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "4"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_4_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "5"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_5_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "6"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_6_r",
+    "y": 270
+   }
+  },
+  {
+   "when": {
+    "facing": "west",
+    "side": "right",
+    "shape": "up",
+    "ad": "7"
+   },
+   "apply": {
+    "model": "beautifuldecor:block/escalator_glass_up_7_r",
+    "y": 270
+   }
+  }
+ ]
+}

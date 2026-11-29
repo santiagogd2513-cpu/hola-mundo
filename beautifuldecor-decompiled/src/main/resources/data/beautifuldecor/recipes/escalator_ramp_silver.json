@@ -1,0 +1,29 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "pattern": [
+  "GRG",
+  "ISI",
+  "IDI"
+ ],
+ "key": {
+  "G": {
+   "item": "minecraft:glass_pane"
+  },
+  "R": {
+   "item": "minecraft:redstone"
+  },
+  "I": {
+   "item": "minecraft:iron_ingot"
+  },
+  "S": {
+   "item": "minecraft:stone_slab"
+  },
+  "D": {
+   "item": "minecraft:light_gray_dye"
+  }
+ },
+ "result": {
+  "item": "beautifuldecor:escalator_ramp_silver",
+  "count": 2
+ }
+}

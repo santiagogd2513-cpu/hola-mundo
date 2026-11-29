@@ -1,0 +1,34 @@
+{
+ "variants": {
+  "facing=north,half=lower": {
+   "model": "beautifuldecor:block/vending_azulon_lower"
+  },
+  "facing=east,half=lower": {
+   "model": "beautifuldecor:block/vending_azulon_lower",
+   "y": 90
+  },
+  "facing=south,half=lower": {
+   "model": "beautifuldecor:block/vending_azulon_lower",
+   "y": 180
+  },
+  "facing=west,half=lower": {
+   "model": "beautifuldecor:block/vending_azulon_lower",
+   "y": 270
+  },
+  "facing=north,half=upper": {
+   "model": "beautifuldecor:block/vending_azulon_upper"
+  },
+  "facing=east,half=upper": {
+   "model": "beautifuldecor:block/vending_azulon_upper",
+   "y": 90
+  },
+  "facing=south,half=upper": {
+   "model": "beautifuldecor:block/vending_azulon_upper",
+   "y": 180
+  },
+  "facing=west,half=upper": {
+   "model": "beautifuldecor:block/vending_azulon_upper",
+   "y": 270
+  }
+ }
+}

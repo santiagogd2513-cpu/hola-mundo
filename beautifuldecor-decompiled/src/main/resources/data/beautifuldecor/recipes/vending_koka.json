@@ -1,0 +1,23 @@
+{
+ "type": "minecraft:crafting_shaped",
+ "pattern": [
+  "III",
+  "IGI",
+  "IDI"
+ ],
+ "key": {
+  "I": {
+   "item": "minecraft:iron_ingot"
+  },
+  "G": {
+   "item": "minecraft:glass_pane"
+  },
+  "D": {
+   "item": "minecraft:red_dye"
+  }
+ },
+ "result": {
+  "item": "beautifuldecor:vending_koka",
+  "count": 1
+ }
+}

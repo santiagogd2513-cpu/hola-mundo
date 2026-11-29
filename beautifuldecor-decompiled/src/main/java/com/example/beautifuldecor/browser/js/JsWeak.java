@@ -1,0 +1,19 @@
+package com.example.beautifuldecor.browser.js;
+
+import java.util.WeakHashMap;
+
+final class JsWeak extends JsObject {
+   final String kind;
+   final WeakHashMap<Object, Object> map = new WeakHashMap<>();
+   Object target;
+
+   JsWeak(JsObject proto, String kind) {
+      super(proto);
+      this.kind = kind;
+   }
+
+   @Override
+   public String className() {
+      return this.kind;
+   }
+}

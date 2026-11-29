@@ -1,0 +1,8 @@
+{
+ "parent": "beautifuldecor:block/escalator_body_steps_flat_l",
+ "textures": {
+  "tread": "beautifuldecor:block/escalator_steps_black_u4",
+  "skirt": "beautifuldecor:block/escalator_skirt_black",
+  "rail": "beautifuldecor:block/escalator_rail"
+ }
+}

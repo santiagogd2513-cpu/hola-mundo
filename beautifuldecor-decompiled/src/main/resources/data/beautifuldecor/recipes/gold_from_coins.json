@@ -1,0 +1,36 @@
+{
+ "type": "minecraft:crafting_shapeless",
+ "ingredients": [
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  },
+  {
+   "item": "beautifuldecor:coin"
+  }
+ ],
+ "result": {
+  "item": "minecraft:gold_ingot",
+  "count": 1
+ }
+}
