@@ -107,6 +107,11 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
                 }
             }
             if (!item.isDir) {
+                SheetAction(
+                    "👁️",
+                    "Ver por dentro",
+                    "Texto o hexadecimal, sirve para cualquier archivo",
+                ) { onDismiss(); vm.viewFile(item) }
                 SheetAction("▶️", "Abrir con otra app") { vm.openExternally(item); onDismiss() }
                 SheetAction("📤", "Compartir") { vm.share(listOf(item)); onDismiss() }
             }

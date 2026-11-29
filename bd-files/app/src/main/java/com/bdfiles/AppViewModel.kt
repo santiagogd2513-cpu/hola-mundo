@@ -150,6 +150,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var deleteRequest by mutableStateOf<DeleteRequest?>(null)
     var nameRequest by mutableStateOf<NameRequest?>(null)
     var infoItem by mutableStateOf<FileItem?>(null)
+    var viewer by mutableStateOf<com.bdfiles.ui.ViewerState?>(null)
     var itemMenu by mutableStateOf<FileItem?>(null)
     var archiveToBrowse by mutableStateOf<FileItem?>(null)
     var archiveEntries by mutableStateOf<List<com.bdfiles.core.ArchiveEntry>?>(null)
@@ -809,6 +810,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Archives.extractSingle(File(archive.path), entryPath, target)
             withContext(Dispatchers.Main + NonCancellable) {
                 result = OpResult("Extraído", "“${target.name}” sacado a esta carpeta.")
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- ver por dentro
+
+    /**
+     * Carga el principio de un archivo para enseñarlo en el visor.
+     * Funciona con cualquier cosa, también con los formatos que ninguna app
+     * del móvil sabe abrir (.rpf, .dat, partidas guardadas...).
+     */
+    fun viewFile(item: FileItem, limit: Int = 512 * 1024) {
+        if (item.isDir) return
+        runTask {
+            _progress.value = OpProgress("Leyendo", item.name, indeterminate = true)
+            val want = if (item.size in 1..limit.toLong()) item.size.toInt() else limit
+            val buf = ByteArray(want.coerceAtLeast(1))
+            var read = 0
+            source(item.sourceId).openRead(item.path).use { input ->
+                while (read < want) {
+                    val n = input.read(buf, read, want - read)
+                    if (n < 0) break
+                    read += n
+                }
+            }
+            val bytes = buf.copyOf(read)
+            val truncated = item.size > read
+            withContext(Dispatchers.Main + NonCancellable) {
+                viewer = com.bdfiles.ui.ViewerState(
+                    item = item,
+                    bytes = bytes,
+                    truncated = truncated,
+                    looksText = com.bdfiles.ui.looksLikeText(bytes),
+                )
             }
         }
     }

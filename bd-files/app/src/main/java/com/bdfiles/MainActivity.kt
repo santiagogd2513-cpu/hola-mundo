@@ -39,6 +39,7 @@ import com.bdfiles.ui.CloudScreen
 import com.bdfiles.ui.HomeScreen
 import com.bdfiles.ui.ConfirmDialog
 import com.bdfiles.ui.DeleteDialog
+import com.bdfiles.ui.FileViewerDialog
 import com.bdfiles.ui.InfoDialog
 import com.bdfiles.ui.ItemMenuSheet
 import com.bdfiles.ui.MessageDialog
@@ -124,6 +125,7 @@ private fun AppRoot(vm: AppViewModel) {
 
     BackHandler(enabled = true) {
         when {
+            vm.viewer != null -> vm.viewer = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
             vm.screen == Screen.BROWSER -> vm.goUp()
@@ -212,6 +214,8 @@ private fun AppRoot(vm: AppViewModel) {
         }
         InfoDialog(item, extra) { vm.infoItem = null }
     }
+
+    vm.viewer?.let { v -> FileViewerDialog(v) { vm.viewer = null } }
 
     vm.result?.let { r -> ResultDialog(r) { vm.result = null } }
     vm.message?.let { m ->
