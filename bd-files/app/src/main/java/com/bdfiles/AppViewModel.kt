@@ -451,6 +451,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    /**
+     * Qué pasa al tocar algo: entrar en la carpeta, abrir el comprimido o,
+     * si es un archivo, abrirlo con la app que toque. Cuando no hay ninguna app
+     * capaz (un .rpf, una partida guardada...), se enseña en el visor en vez de
+     * soltar una lista de aplicaciones que no sirven.
+     */
     fun open(item: FileItem) {
         if (item.isDir) {
             navigate(item.path, item.sourceId)
@@ -460,7 +466,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             browseArchive(item)
             return
         }
+        if (!canBeOpenedByAnotherApp(item)) {
+            viewFile(item)
+            return
+        }
         openExternally(item)
+    }
+
+    /** Extensiones que no tiene sentido mandar a otra app: se ven mejor en el visor. */
+    private val viewerExtensions = setOf(
+        "rpf", "awc", "ymt", "ymf", "ydr", "ydd", "yft", "ytd", "ybn", "ycd",
+        "xtd", "xft", "xdr", "xsc", "csc", "cft", "ctd", "img", "dat", "bin",
+        "sav", "save", "nfo", "ini", "cfg", "meta", "rel", "gxt", "wbn", "wdr",
+    )
+
+    /** true si hay alguna app instalada que sepa abrir este archivo. */
+    private fun canBeOpenedByAnotherApp(item: FileItem): Boolean {
+        if (item.extension in viewerExtensions) return false
+        if (item.sourceId != "local" && !item.sourceId.startsWith("vol:")) return false
+        val mime = mimeOf(item.extension)
+        if (mime == "*/*") return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse("file:///x"), mime) }
+            ctx.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+        }.getOrDefault(true)
     }
 
     fun openExternally(item: FileItem) {

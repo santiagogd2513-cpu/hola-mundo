@@ -1,6 +1,5 @@
 package com.bdfiles.core
 
-import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -33,15 +32,25 @@ class FallbackSource(
 
     private fun helper(): ShizukuSource? = shizuku()
 
-    /** Ejecuta con el acceso normal y, si falla, lo intenta con Shizuku. */
+    /**
+     * Ejecuta con el acceso normal y, si falla, lo intenta con Shizuku.
+     *
+     * En las carpetas que Android cierra se va directo a Shizuku: el sistema
+     * las deja "abrir" pero las enseña vacías, así que fiarse de que no dé error
+     * llevaba a mostrar una carpeta vacía en vez de su contenido.
+     */
     private inline fun <T> withFallback(path: String, block: (FileSource) -> T): T {
-        val useShizukuFirst = path in needsShizuku ||
-            (isBlockedByAndroid(path) && !canReadDirectly(path))
-        if (useShizukuFirst) {
+        if (isBlockedByAndroid(path) || path in needsShizuku) {
             val s = helper()
             if (s != null) {
-                needsShizuku.add(path)
-                return block(s)
+                return try {
+                    val result = block(s)
+                    needsShizuku.add(path)
+                    result
+                } catch (e: Exception) {
+                    // Si Shizuku tampoco puede, se prueba por las malas.
+                    runCatching { block(primary) }.getOrElse { throw explain(path, e) }
+                }
             }
         }
         return try {
@@ -58,9 +67,6 @@ class FallbackSource(
         }
     }
 
-    private fun canReadDirectly(path: String): Boolean =
-        runCatching { File(path).listFiles() != null }.getOrDefault(false)
-
     /** Mensaje que explica por qué no se pudo y qué hacer. */
     private fun explain(path: String, cause: Exception): UserError {
         if (isBlockedByAndroid(path)) {
@@ -73,12 +79,26 @@ class FallbackSource(
         return if (cause is UserError) cause else UserError(cause.message ?: "No se pudo abrir la carpeta")
     }
 
-    override fun list(path: String): List<FileItem> =
-        withFallback(path) { it.list(path) }.map {
+    override fun list(path: String): List<FileItem> {
+        val items = withFallback(path) { it.list(path) }
+        // Android devuelve estas carpetas vacías en vez de dar error: si Shizuku
+        // puede ver algo más, se enseña lo suyo.
+        if (items.isEmpty() && isBlockedByAndroid(path)) {
+            val s = helper()
+            if (s != null) {
+                val viaShizuku = runCatching { s.list(path) }.getOrDefault(emptyList())
+                if (viaShizuku.isNotEmpty()) {
+                    needsShizuku.add(path)
+                    return viaShizuku.map { it.copy(sourceId = id) }
+                }
+            }
+        }
+        return items.map {
             // Las entradas siempre se presentan como de este almacenamiento,
             // para que la navegación y la selección sigan funcionando igual.
             if (it.sourceId == id) it else it.copy(sourceId = id)
         }
+    }
 
     override fun stat(path: String): FileItem? =
         runCatching { withFallback(path) { it.stat(path) } }.getOrNull()?.let {

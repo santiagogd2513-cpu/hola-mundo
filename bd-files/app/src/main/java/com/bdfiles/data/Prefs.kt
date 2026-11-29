@@ -159,6 +159,8 @@ class Prefs(context: Context) {
             Shortcut("Música", "$root/Music", icon = "🎵"),
             Shortcut("Vídeos", "$root/Movies", icon = "🎬"),
             Shortcut("Documentos", "$root/Documents", icon = "📄"),
+            Shortcut("Android/data", "$root/Android/data", icon = "🔒"),
+            Shortcut("Android/obb", "$root/Android/obb", icon = "🎮"),
         )
     }
 

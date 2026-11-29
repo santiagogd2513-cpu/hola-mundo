@@ -24,7 +24,58 @@ class ShizukuSource(
     /** Qué forma de listar funcionó en este móvil, para no volver a probarlas todas. */
     @Volatile private var listMode = 0
 
+    /** Qué nombre de la carpeta del usuario ve el shell, que no siempre es el mismo. */
+    @Volatile private var storageAlias: String? = null
+
+    /**
+     * El shell no siempre ve la memoria con el mismo nombre que las apps.
+     * Devuelve las rutas equivalentes a probar, de la más probable a la menos.
+     */
+    private fun pathVariants(path: String): List<String> {
+        val emulated = "/storage/emulated/0"
+        val relative = when {
+            path.startsWith(emulated) -> path.removePrefix(emulated)
+            path.startsWith("/sdcard") -> path.removePrefix("/sdcard")
+            path.startsWith("/data/media/0") -> path.removePrefix("/data/media/0")
+            else -> return listOf(path)
+        }
+        val bases = listOfNotNull(storageAlias, emulated, "/sdcard", "/data/media/0").distinct()
+        return bases.map { base -> if (relative.isEmpty()) base else base + relative }
+    }
+
     override fun list(path: String): List<FileItem> {
+        val variants = pathVariants(path)
+        if (variants.size > 1) {
+            var lastProblem: Exception? = null
+            for (variant in variants) {
+                val result = runCatching { listDirect(variant) }.getOrElse {
+                    lastProblem = it as? Exception
+                    null
+                }
+                if (!result.isNullOrEmpty()) {
+                    // Se recuerda qué nombre funcionó para no repetir la prueba.
+                    storageAlias = variantBase(variant)
+                    return result.map { it.copy(path = path.trimEnd('/') + "/" + it.name) }
+                }
+            }
+            // Ninguna dio contenido: puede ser una carpeta de verdad vacía.
+            runCatching { return listDirect(variants.first()) }
+            lastProblem?.let { throw it }
+        }
+        return listDirect(path)
+    }
+
+    /** Traduce una ruta al nombre que el shell entiende en este móvil. */
+    private fun resolve(path: String): String = pathVariants(path).firstOrNull() ?: path
+
+    private fun variantBase(variant: String): String = when {
+        variant.startsWith("/storage/emulated/0") -> "/storage/emulated/0"
+        variant.startsWith("/sdcard") -> "/sdcard"
+        variant.startsWith("/data/media/0") -> "/data/media/0"
+        else -> variant
+    }
+
+    private fun listDirect(path: String): List<FileItem> {
         val modes = if (listMode == 0) listOf(1, 2, 3) else listOf(listMode, 1, 2, 3).distinct()
         var lastError = ""
         for (mode in modes) {
@@ -200,7 +251,7 @@ class ShizukuSource(
 
     override fun stat(path: String): FileItem? {
         val r = runCatching {
-            ShizukuBridge.run("stat -c '%F|%s|%Y' ${q(path)} 2>/dev/null", 8000)
+            ShizukuBridge.run("stat -c '%F|%s|%Y' ${q(resolve(path))} 2>/dev/null", 8000)
         }.getOrNull() ?: return null
         val parts = r.out.trim().split('|')
         if (parts.size < 3) return null
@@ -215,34 +266,34 @@ class ShizukuSource(
         )
     }
 
-    override fun openRead(path: String): InputStream = ShizukuBridge.openRead("cat ${q(path)}")
+    override fun openRead(path: String): InputStream = ShizukuBridge.openRead("cat ${q(resolve(path))}")
 
     override fun openWrite(path: String, size: Long): OutputStream =
-        ShizukuBridge.openWrite("cat > ${q(path)}")
+        ShizukuBridge.openWrite("cat > ${q(resolve(path))}")
 
     override fun mkdirs(path: String) {
-        val r = ShizukuBridge.run("mkdir -p ${q(path)} 2>&1")
+        val r = ShizukuBridge.run("mkdir -p ${q(resolve(path))} 2>&1")
         if (!r.ok) throw UserError("No se pudo crear la carpeta:\n${r.text}")
     }
 
     override fun createFile(path: String) {
-        val r = ShizukuBridge.run("touch ${q(path)} 2>&1")
+        val r = ShizukuBridge.run("touch ${q(resolve(path))} 2>&1")
         if (!r.ok) throw UserError("No se pudo crear el archivo:\n${r.text}")
     }
 
     override fun delete(path: String) {
-        val r = ShizukuBridge.run("rm -rf ${q(path)} 2>&1", timeoutMs = 120_000)
+        val r = ShizukuBridge.run("rm -rf ${q(resolve(path))} 2>&1", timeoutMs = 120_000)
         if (!r.ok) throw UserError("No se pudo borrar:\n${r.text}")
     }
 
     override fun rename(path: String, newName: String) {
         val target = joinPath(parentOf(path) ?: "/", newName)
-        val r = ShizukuBridge.run("mv ${q(path)} ${q(target)} 2>&1")
+        val r = ShizukuBridge.run("mv ${q(resolve(path))} ${q(resolve(target))} 2>&1")
         if (!r.ok) throw UserError("No se pudo renombrar:\n${r.text}")
     }
 
     override fun moveWithin(from: String, to: String): Boolean =
-        runCatching { ShizukuBridge.run("mv ${q(from)} ${q(to)} 2>&1", 120_000).ok }.getOrDefault(false)
+        runCatching { ShizukuBridge.run("mv ${q(resolve(from))} ${q(resolve(to))} 2>&1", 120_000).ok }.getOrDefault(false)
 
     /** Comprueba que Shizuku funciona de verdad y dice qué pudo hacer. */
     fun selfTest(): String = buildString {
