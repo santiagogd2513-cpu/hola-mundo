@@ -34,6 +34,7 @@ import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.StorageVolumes
 import com.bdfiles.ui.AppPermissionsScreen
 import com.bdfiles.ui.ArchiveMenuSheet
+import com.bdfiles.ui.BigFileMenuSheet
 import com.bdfiles.ui.ArchiveSheet
 import com.bdfiles.ui.BrowserScreen
 import com.bdfiles.ui.CloudScreen
@@ -128,6 +129,7 @@ private fun AppRoot(vm: AppViewModel) {
         when {
             vm.viewer != null -> vm.viewer = null
             vm.archiveMenu != null -> vm.archiveMenu = null
+            vm.bigFileMenu != null -> vm.bigFileMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
             vm.screen == Screen.BROWSER -> vm.goUp()
@@ -161,6 +163,18 @@ private fun AppRoot(vm: AppViewModel) {
             onExtractHere = { vm.extractArchive(item, false) },
             onExtractNewFolder = { vm.extractArchive(item, true) },
             onTest = { vm.testArchive(item) },
+            onSplit = { vm.archiveMenu = null; vm.splitFile(item) },
+        )
+    }
+
+    vm.bigFileMenu?.let { item ->
+        BigFileMenuSheet(
+            item = item,
+            onDismiss = { vm.bigFileMenu = null },
+            onView = { vm.bigFileMenu = null; vm.viewFile(item) },
+            onSplit = { vm.bigFileMenu = null; vm.splitFile(item) },
+            onSample = { vm.bigFileMenu = null; vm.cutSample(item) },
+            onOpenWith = { vm.bigFileMenu = null; vm.openExternally(item) },
         )
     }
 

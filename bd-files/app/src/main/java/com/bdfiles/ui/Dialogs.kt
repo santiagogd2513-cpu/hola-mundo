@@ -482,6 +482,7 @@ fun ArchiveMenuSheet(
     onExtractHere: () -> Unit,
     onExtractNewFolder: () -> Unit,
     onTest: () -> Unit,
+    onSplit: () -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
@@ -505,6 +506,41 @@ fun ArchiveMenuSheet(
                 onExtractNewFolder()
             }
             SheetAction("✅", "Comprobar", "Revisa que el comprimido y sus archivos no están dañados") { onTest() }
+            if (item.size > 25L * 1024 * 1024) {
+                SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+            }
+        }
+    }
+}
+
+/** Menú que sale al tocar un archivo pesado (un .rpf, un paquete…). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BigFileMenuSheet(
+    item: FileItem,
+    onDismiss: () -> Unit,
+    onView: () -> Unit,
+    onSplit: () -> Unit,
+    onSample: () -> Unit,
+    onOpenWith: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+            Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("📦", fontSize = 26.sp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Archivo pesado · ${formatSize(item.size)}", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = BD.Outline)
+            SheetAction("👁️", "Ver", "Texto o hexadecimal, sirve para cualquier archivo") { onView() }
+            SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+            SheetAction("✂️", "Cortar muestra (primeros 2 MB)", "Guarda solo el principio en un archivo aparte") { onSample() }
+            SheetAction("▶️", "Abrir con otra app") { onOpenWith() }
         }
     }
 }

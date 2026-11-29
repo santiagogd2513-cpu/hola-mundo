@@ -157,6 +157,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var itemMenu by mutableStateOf<FileItem?>(null)
     /** Comprimido sobre el que se ha tocado: enseña el menú (ver, extraer, comprobar). */
     var archiveMenu by mutableStateOf<FileItem?>(null)
+
+    /** Archivo pesado sobre el que se ha tocado: enseña ver, dividir, etc. */
+    var bigFileMenu by mutableStateOf<FileItem?>(null)
     var archiveToBrowse by mutableStateOf<FileItem?>(null)
     var archiveEntries by mutableStateOf<List<com.bdfiles.core.ArchiveEntry>?>(null)
     var archiveError by mutableStateOf<String?>(null)
@@ -480,12 +483,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             archiveMenu = item
             return
         }
+        if (item.size > BIG_FILE_BYTES) {
+            bigFileMenu = item
+            return
+        }
         if (!canBeOpenedByAnotherApp(item)) {
             viewFile(item)
             return
         }
         openExternally(item)
     }
+
+    /** A partir de este peso, al tocar un archivo sale un menú en vez de abrirlo directamente. */
+    private val BIG_FILE_BYTES = 25L * 1024 * 1024
 
     /** Extensiones que no tiene sentido mandar a otra app: se ven mejor en el visor. */
     private val viewerExtensions = setOf(
@@ -864,6 +874,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeArchive() {
         archiveMenu = null
+        bigFileMenu = null
         archiveToBrowse = null
         archiveEntries = null
         archiveError = null
