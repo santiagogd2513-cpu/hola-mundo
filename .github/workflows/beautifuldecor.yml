@@ -1,0 +1,42 @@
+name: Build Beautiful Decor
+
+on:
+  push:
+    paths:
+      - 'beautifuldecor/**'
+      - '.github/workflows/beautifuldecor.yml'
+  pull_request:
+    paths:
+      - 'beautifuldecor/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: beautifuldecor
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build with Gradle
+        run: |
+          chmod +x gradlew
+          ./gradlew build --no-daemon --stacktrace
+
+      - name: Upload mod JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: beautifuldecor
+          path: beautifuldecor/build/libs/*.jar
+          if-no-files-found: error
