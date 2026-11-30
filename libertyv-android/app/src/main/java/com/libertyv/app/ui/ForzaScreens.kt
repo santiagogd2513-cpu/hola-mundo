@@ -211,3 +211,37 @@ fun FsbChoiceDialog(vm: AppViewModel, c: FsbChoice) {
         dismissButton = { TextButton(onClick = { vm.cancelFsbChoice() }) { Text("Cancelar") } },
     )
 }
+
+/** Elegir peso y frecuencia para convertir un audio a XMA fuera de un RPF. */
+@Composable
+fun ConvertDialog(name: String, onCancel: () -> Unit, onConfirm: (kbps: Int, rate: Int) -> Unit) {
+    var kbps by remember { mutableIntStateOf(56) }
+    var rate by remember { mutableIntStateOf(24000) }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("Convertir a XMA") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(name, style = MaterialTheme.typography.bodyMedium)
+                Text("Se guarda como .xma (XMA2 mono, el formato de la Xbox 360).", style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                Text("Peso máximo (el del juego ronda 56 kbps)", fontWeight = FontWeight.Medium)
+                for (k in listOf(41, 56, 80, 128)) {
+                    Row(Modifier.fillMaxWidth().selectable(selected = kbps == k, onClick = { kbps = k }), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = kbps == k, onClick = { kbps = k })
+                        Text("$k kbps")
+                    }
+                }
+                Text("Frecuencia", fontWeight = FontWeight.Medium)
+                for (r in listOf(24000, 32000, 44100, 48000)) {
+                    Row(Modifier.fillMaxWidth().selectable(selected = rate == r, onClick = { rate = r }), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = rate == r, onClick = { rate = r })
+                        Text("$r Hz" + if (r == 24000) " · la habitual del juego" else "")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(kbps, rate) }) { Text("Convertir y guardar…") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } },
+    )
+}

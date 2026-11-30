@@ -131,6 +131,9 @@ fun AppRoot(vm: AppViewModel) {
     val pickFsb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (vm.awcPendingTrack != null) vm.fsbPickedForTrack(uri) else vm.openFsb(uri)
     }
+    val pickAudioConvert = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.audioPickedForConvert(uri) }
+    val pickAwcFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.openAwcFile(uri) }
+    val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveAs(uri)
     }
@@ -175,6 +178,8 @@ fun AppRoot(vm: AppViewModel) {
             onOpenRpf = { openRpf.launch(arrayOf("*/*")) },
             onLoadKey = { openKey.launch(arrayOf("*/*")) },
             onOpenForza = { vm.awcPendingTrack = null; pickFsb.launch(arrayOf("*/*")) },
+            onConvertAudio = { pickAudioConvert.launch(arrayOf("audio/*", "application/ogg")) },
+            onOpenAwcFile = { pickAwcFile.launch(arrayOf("*/*")) },
         )
     } else {
         BrowserScreen(vm, actions)
@@ -198,6 +203,11 @@ fun AppRoot(vm: AppViewModel) {
         )
     }
     vm.fsbChoice?.let { FsbChoiceDialog(vm, it) }
+    vm.convertAsk?.let { r ->
+        ConvertDialog(r.name, onCancel = { vm.cancelConvert() }) { kbps, rate ->
+            vm.confirmConvert(kbps, rate)?.let { createXma.launch(it) }
+        }
+    }
     vm.forza?.let { st ->
         ForzaDialog(vm, st, onExportAll = { folderPick = FolderPick.FSB; pickFolder.launch(null) })
     }
@@ -276,7 +286,14 @@ class BrowserActions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () -> Unit, onOpenForza: () -> Unit) {
+private fun HomeScreen(
+    vm: AppViewModel,
+    onOpenRpf: () -> Unit,
+    onLoadKey: () -> Unit,
+    onOpenForza: () -> Unit,
+    onConvertAudio: () -> Unit,
+    onOpenAwcFile: () -> Unit,
+) {
     Scaffold(topBar = { TopAppBar(title = { Text("LibertyV") }) }) { pad ->
         Column(
             Modifier
@@ -388,6 +405,25 @@ private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () ->
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Convertir", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Para convertir audio sin abrir ningún RPF.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    FilledTonalButton(onClick = onConvertAudio, modifier = Modifier.fillMaxWidth()) {
+                        Text("Audio del móvil → XMA (.xma)")
+                    }
+                    FilledTonalButton(onClick = onOpenAwcFile, modifier = Modifier.fillMaxWidth()) {
+                        Text("AWC suelto → WAV")
+                    }
+                    FilledTonalButton(onClick = onOpenForza, modifier = Modifier.fillMaxWidth()) {
+                        Text("FSB de Forza → WAV")
+                    }
+                }
             }
         }
     }
@@ -710,7 +746,7 @@ private fun InfoLine(label: String, value: String) {
 private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit) {
     AlertDialog(
         onDismissRequest = { vm.closeAwc() },
-        title = { Text(st.entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        title = { Text(st.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             LazyColumn {
                 item {
@@ -731,7 +767,7 @@ private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportA
                         } else {
                             TextButton(onClick = { vm.playTrack(t) }) { Text("▶ Escuchar") }
                         }
-                        TextButton(onClick = { onReplace(t) }) { Text("Reemplazar") }
+                        if (st.entry != null) TextButton(onClick = { onReplace(t) }) { Text("Reemplazar") }
                     }
                 }
             }

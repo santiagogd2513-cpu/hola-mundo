@@ -85,7 +85,7 @@ class ForzaState(val name: String, val fsb: FsbFile, val source: DataSource, val
 /** Sonidos de un FSB entre los que elegir para reemplazar una pista. */
 class FsbChoice(val track: AwcTrack, val name: String, val fsb: FsbFile, val source: DataSource, val tempFile: File)
 
-class AwcState(val entry: RpfFileEntry, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File)
+class AwcState(val entry: RpfFileEntry?, val name: String, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File)
 
 /** Un archivo elegido para importar. */
 class ImportItem(
@@ -850,7 +850,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val src = fileDataSource(tmp)
             try {
                 val awc = AwcFile(src, a.platform)
-                withContext(Dispatchers.Main) { awcState = AwcState(entry, awc, a.platform, src, tmp) }
+                withContext(Dispatchers.Main) { awcState = AwcState(entry, entry.name, awc, a.platform, src, tmp) }
             } catch (e: Throwable) {
                 src.close()
                 throw UserMessage("No se pudo leer el AWC: ${e.message}")
@@ -977,15 +977,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun finishReplace(track: AwcTrack, xma: XmaStream, detail: String) {
         val st = awcState ?: throw UserMessage("El AWC se cerró antes de terminar")
         val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
-        val dir = st.entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
+        val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: solo se puede escuchar y exportar.")
+        val dir = entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
         val rw = AwcRewriter(st.tempFile.readBytes())
         rw.replaceTrack(track.id, xma)
         val out = File.createTempFile("awc_new", ".awc", importDir)
         out.writeBytes(rw.build())
         withContext(Dispatchers.Main) {
             try {
-                val compress = (st.entry as? RpfRegularFile)?.isCompressed
-                a.putFile(dir, st.entry.name, FileSource(out), compress)
+                val compress = (entry as? RpfRegularFile)?.isCompressed
+                a.putFile(dir, entry.name, FileSource(out), compress)
                 closeAwc()
                 changed()
                 message = "Pista ${track.id} reemplazada: %.1f s, %s. Recuerda guardar el RPF.\n\n".format(
@@ -995,6 +996,70 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 out.delete()
                 message = e.message
+            }
+        }
+    }
+
+    // ---------- convertir fuera del RPF ----------
+
+    class ConvertRequest(val uri: Uri, val name: String)
+
+    var convertAsk by mutableStateOf<ConvertRequest?>(null)
+    private var convertPending: Triple<ConvertRequest, Int, Int>? = null
+
+    fun audioPickedForConvert(uri: Uri?) {
+        if (uri != null) convertAsk = ConvertRequest(uri, ctx.contentResolver.displayName(uri))
+    }
+
+    fun cancelConvert() { convertAsk = null }
+
+    /** El usuario eligió peso y frecuencia: falta que elija dónde guardar el .xma. */
+    fun confirmConvert(kbps: Int, rate: Int): String? {
+        val r = convertAsk ?: return null
+        convertAsk = null
+        convertPending = Triple(r, kbps, rate)
+        return r.name.substringBeforeLast('.') + ".xma"
+    }
+
+    fun convertAudioToXma(out: Uri?) {
+        val (req, kbps, rate) = convertPending ?: return
+        convertPending = null
+        if (out == null) return
+        runTask("Convirtiendo audio") {
+            val scope = coroutineContext
+            progress("Leyendo audio", req.name, null)
+            val pcm = AudioFileDecoder.decode(ctx, req.uri) { scope.ensureActive() }
+            if (pcm.samples.isEmpty()) throw UserMessage("El archivo no tiene audio.")
+            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope)
+            val bytes = com.libertyv.core.audio.XmaRiff.wrap(xma)
+            ctx.contentResolver.openOutputStream(out)?.use { it.write(bytes) } ?: throw UserMessage("No se pudo escribir el archivo")
+            withContext(Dispatchers.Main) {
+                message = "Listo: %.1f s, %d Hz, %.0f kbps (%s).\n\nEs un XMA2 mono dentro de un archivo .xma, el formato de audio de la Xbox 360.".format(
+                    xma.frames * 512.0 / rate, rate, xma.kbps, formatSize(bytes.size.toLong()),
+                )
+            }
+        }
+    }
+
+    /** Abre un .awc suelto (fuera de un RPF) para escucharlo y exportarlo a WAV. */
+    fun openAwcFile(uri: Uri?) {
+        if (uri == null) return
+        runTask("Abriendo audio") {
+            val name = ctx.contentResolver.displayName(uri)
+            val tmp = File(ctx.cacheDir, "audio.awc")
+            withContext(Dispatchers.Main) { closeAwc() }
+            ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                ?: throw UserMessage("No se pudo leer el archivo")
+            val head = ByteArray(4)
+            tmp.inputStream().use { it.read(head) }
+            val platform = if (String(head, Charsets.ISO_8859_1) == "TADA") ConsolePlatform.XBOX360 else ConsolePlatform.PS3
+            val src = fileDataSource(tmp)
+            try {
+                val awc = AwcFile(src, platform)
+                withContext(Dispatchers.Main) { awcState = AwcState(null, name, awc, platform, src, tmp) }
+            } catch (e: Throwable) {
+                src.close()
+                throw UserMessage("No se pudo leer el AWC: ${e.message}")
             }
         }
     }
@@ -1124,7 +1189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runTask("Exportando WAV") {
             val target = DocumentTreeTarget(ctx, treeUri)
             for (t in st.awc.tracks) {
-                val name = "${st.entry.name}.${t.id}.wav"
+                val name = "${st.name}.${t.id}.wav"
                 BufferedOutputStream(target.create(name), 256 * 1024).use { decodeToWav(st, t, it, "Exportando $name") }
             }
             withContext(Dispatchers.Main) { message = "Exportadas ${st.awc.tracks.size} pistas WAV." }

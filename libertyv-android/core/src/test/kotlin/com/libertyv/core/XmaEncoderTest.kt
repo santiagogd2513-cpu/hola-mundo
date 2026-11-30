@@ -105,3 +105,23 @@ class XmaEncoderTest {
         assertArrayEquals(out, again.build()) // y vuelve a salir idéntico
     }
 }
+
+class XmaRiffTest {
+    @Test
+    fun elContenedorTieneLasMedidasCorrectas() {
+        val xma = com.libertyv.core.audio.XmaStream(ByteArray(4096) { 1 }, 20, 24000, 56.0)
+        val b = java.nio.ByteBuffer.wrap(com.libertyv.core.audio.XmaRiff.wrap(xma)).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        assertEquals("RIFF", String(b.array(), 0, 4))
+        assertEquals(b.array().size - 8, b.getInt(4))
+        assertEquals("WAVE", String(b.array(), 8, 4))
+        assertEquals("fmt ", String(b.array(), 12, 4))
+        assertEquals(52, b.getInt(16))
+        assertEquals(0x166, b.getShort(20).toInt())
+        assertEquals(24000, b.getInt(24))
+        assertEquals(34, b.getShort(36).toInt())          // cbSize
+        assertEquals(20 * 512, b.getInt(38 + 2 + 4))      // SamplesEncoded
+        assertEquals(2, b.getShort(38 + 32).toInt())      // BlockCount
+        assertEquals("data", String(b.array(), 12 + 8 + 52, 4))
+        assertEquals(4096, b.getInt(12 + 8 + 52 + 4))
+    }
+}
