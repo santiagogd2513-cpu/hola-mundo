@@ -233,7 +233,7 @@ private fun AppRoot(vm: AppViewModel) {
             onExtractHere = { vm.extractArchive(item, false) },
             onExtractNewFolder = { vm.extractArchive(item, true) },
             onTest = { vm.testArchive(item) },
-            onSplit = { vm.archiveMenu = null; vm.splitFile(item) },
+            onSplit = { vm.archiveMenu = null; vm.askSplit(item) },
         )
     }
 
@@ -246,7 +246,15 @@ private fun AppRoot(vm: AppViewModel) {
             onExtractHere = { vm.extractStfs(item, false) },
             onExtractNewFolder = { vm.extractStfs(item, true) },
             onTest = { vm.testStfs(item) },
-            onSplit = { vm.stfsMenu = null; vm.splitFile(item) },
+            onSplit = { vm.stfsMenu = null; vm.askSplit(item) },
+        )
+    }
+
+    vm.splitAsk?.let { item ->
+        com.bdfiles.ui.SplitSizeDialog(
+            item = item,
+            onDismiss = { vm.splitAsk = null },
+            onChoose = { mb -> vm.splitAsk = null; vm.splitFile(item, mb) },
         )
     }
 
@@ -255,7 +263,7 @@ private fun AppRoot(vm: AppViewModel) {
             item = item,
             onDismiss = { vm.bigFileMenu = null },
             onView = { vm.bigFileMenu = null; vm.viewFile(item) },
-            onSplit = { vm.bigFileMenu = null; vm.splitFile(item) },
+            onSplit = { vm.bigFileMenu = null; vm.askSplit(item) },
             onSample = { vm.bigFileMenu = null; vm.cutSample(item) },
             onOpenWith = { vm.bigFileMenu = null; vm.openExternally(item) },
         )

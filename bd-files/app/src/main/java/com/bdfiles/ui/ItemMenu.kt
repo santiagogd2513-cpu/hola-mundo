@@ -138,8 +138,8 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
                     onDismiss(); if (isPackage) vm.testStfs(item) else vm.testArchive(item)
                 }
                 if (item.size > 25L * 1024 * 1024) {
-                    SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") {
-                        onDismiss(); vm.splitFile(item)
+                    SheetAction("🧩", "Dividir en partes…", "Eliges el tamaño de cada parte (25 MB, 256 MB, 1 GB…)") {
+                        onDismiss(); vm.askSplit(item)
                     }
                 }
             }
@@ -159,9 +159,9 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
                 if (item.size > 25L * 1024 * 1024) {
                     SheetAction(
                         "🧩",
-                        "Dividir en partes de 25 MB",
-                        "Para mandar un archivo que no cabe de una vez",
-                    ) { onDismiss(); vm.splitFile(item) }
+                        "Dividir en partes…",
+                        "Eliges el tamaño de cada parte (25 MB, 256 MB, 1 GB…)",
+                    ) { onDismiss(); vm.askSplit(item) }
                 }
                 SheetAction("▶️", "Abrir con otra app") { vm.openExternally(item); onDismiss() }
                 SheetAction("📤", "Compartir") { vm.share(listOf(item)); onDismiss() }

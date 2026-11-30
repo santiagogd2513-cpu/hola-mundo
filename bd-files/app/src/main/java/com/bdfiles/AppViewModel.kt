@@ -1339,6 +1339,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * ("nombre.parte1.bin", "nombre.parte2.bin"…). Sirve para mandar archivos
      * que no caben en un solo envío; al juntar los trozos en orden sale el original.
      */
+    /** Archivo para el que se está eligiendo el tamaño de las partes. */
+    var splitAsk by mutableStateOf<FileItem?>(null)
+
+    fun askSplit(item: FileItem) {
+        if (!item.isDir) splitAsk = item
+    }
+
     fun splitFile(item: FileItem, partMb: Int = 25) {
         if (item.isDir) return
         val src = source(item.sourceId)

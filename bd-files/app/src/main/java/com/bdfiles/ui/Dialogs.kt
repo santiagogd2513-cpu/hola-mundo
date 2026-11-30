@@ -515,7 +515,7 @@ fun ArchiveMenuSheet(
             }
             SheetAction("✅", "Comprobar", "Revisa que el comprimido y sus archivos no están dañados") { onTest() }
             if (item.size > 25L * 1024 * 1024) {
-                SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+                SheetAction("🧩", "Dividir en partes…", "Eliges el tamaño de cada parte (25 MB, 256 MB, 1 GB…)") { onSplit() }
             }
         }
     }
@@ -574,7 +574,7 @@ fun StfsMenuSheet(
                     if (info.canRewrite) "Mirar lo que hay dentro, sacar archivos o cambiar uno" else "Mirar lo que hay dentro y sacar archivos",
                 ) { onView() }
                 if (item.size > 25L * 1024 * 1024) {
-                    SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+                    SheetAction("🧩", "Dividir en partes…", "Eliges el tamaño de cada parte (25 MB, 256 MB, 1 GB…)") { onSplit() }
                 }
                 SheetAction("📤", "Extraer todo aquí", "Deja el contenido en esta carpeta") { onExtractHere() }
                 SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del paquete") { onExtractNewFolder() }
@@ -609,7 +609,7 @@ fun BigFileMenuSheet(
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = BD.Outline)
             SheetAction("👁️", "Ver", "Texto o hexadecimal, sirve para cualquier archivo") { onView() }
-            SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+            SheetAction("🧩", "Dividir en partes…", "Eliges el tamaño de cada parte (25 MB, 256 MB, 1 GB…)") { onSplit() }
             SheetAction("✂️", "Cortar muestra (primeros 2 MB)", "Guarda solo el principio en un archivo aparte") { onSample() }
             SheetAction("▶️", "Abrir con otra app") { onOpenWith() }
         }
@@ -781,4 +781,54 @@ fun ArchiveSheet(
             confirmButton = { TextButton(onClick = { choosingDest.value = null }) { Text("Cancelar") } },
         )
     }
+}
+
+
+/** Elegir de cuántos MB será cada parte al dividir un archivo. */
+@Composable
+fun SplitSizeDialog(item: FileItem, onDismiss: () -> Unit, onChoose: (Int) -> Unit) {
+    val sizes = listOf(25, 50, 100, 256, 512, 1024, 2048, 4000)
+    var custom by remember { mutableStateOf("") }
+    fun parts(mb: Int): Long {
+        val part = mb.toLong() * 1024 * 1024
+        return (item.size + part - 1) / part
+    }
+    val customMb = custom.toIntOrNull()?.takeIf { it in 1..100_000 }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = BD.SurfaceCard,
+        title = { Text("Dividir en partes") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "${item.name} · ${formatSize(item.size)}\nElige el tamaño de cada parte:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = BD.TextLow,
+                )
+                Spacer(Modifier.height(8.dp))
+                sizes.filter { it.toLong() * 1024 * 1024 < item.size }.forEach { mb ->
+                    val label = if (mb >= 1024) "${if (mb == 4000) "4000 MB" else "${mb / 1024} GB"}" else "$mb MB"
+                    val n = parts(mb)
+                    SheetAction("🧩", label, "Saldrán $n ${if (n == 1L) "parte" else "partes"}") { onChoose(mb) }
+                }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = custom,
+                    onValueChange = { custom = it.filter(Char::isDigit).take(6) },
+                    label = { Text("Otro tamaño (MB)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (customMb != null) {
+                    val n = parts(customMb)
+                    Text("Saldrán $n ${if (n == 1L) "parte" else "partes"}", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { customMb?.let(onChoose) }, enabled = customMb != null) { Text("Dividir con ese tamaño") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
 }
