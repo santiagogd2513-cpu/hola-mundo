@@ -195,6 +195,14 @@ class ArchiveSource(
     private fun commit(path: String, tmp: File) {
         val entryPath = clean(path)
         if (isPackage) {
+            if (index().nodes[normal(path)] == null) {
+                val where = entryPath.substringBeforeLast('/', "").ifEmpty { "la raíz del paquete" }
+                throw UserError(
+                    "“${nameOf(path)}” no existe en $where. En un paquete solo se pueden reemplazar archivos que " +
+                        "ya están dentro. Entra primero en la carpeta donde está el archivo (por ejemplo disc001 " +
+                        "o disc002) y pega ahí.",
+                )
+            }
             StfsOps.replace(archiveFile, entryPath, tmp, {}, { false }, backupOnce = true)
         } else {
             val inside = entryPath.substringBeforeLast('/', "")
@@ -208,7 +216,12 @@ class ArchiveSource(
         val p = normal(path)
         if (isPackage) {
             if (p != "/" && index().nodes[p]?.isDir != true) {
-                throw UserError("En un paquete de Xbox 360 no se pueden crear carpetas nuevas, solo reemplazar archivos que ya existen.")
+                throw UserError(
+                    "No se puede pegar la carpeta “${nameOf(p)}” en un paquete de Xbox 360: ahí solo se pueden " +
+                        "reemplazar archivos que ya existen, no crear carpetas.\n\n" +
+                        "Copia el archivo suelto (por ejemplo, el update.rpf editado), entra en la carpeta " +
+                        "disc001 o disc002 del paquete y pégalo ahí.",
+                )
             }
         }
         // En un ZIP las carpetas existen en cuanto hay archivos dentro.

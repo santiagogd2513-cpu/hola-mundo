@@ -129,7 +129,37 @@ class ArchiveSourceTest {
     fun enUnPaqueteNoSePuedenCrearCarpetasNiArchivosNuevos() {
         val s = ArchiveSource(makePackage(tmpDir()), "local")
         try { s.mkdirs("/nueva"); fail() } catch (e: UserError) { assertNotNull(e.message) }
-        try { s.writeFrom("/disc001/nuevo.bin", data(10, 1).inputStream(), 10, {}, {}); fail() } catch (e: UserError) { assertTrue(e.message!!.contains("ya existen")) }
+        try { s.writeFrom("/disc001/nuevo.bin", data(10, 1).inputStream(), 10, {}, {}); fail() } catch (e: UserError) { assertTrue(e.message!!, e.message!!.contains("ya están dentro")) }
+        try { s.writeFrom("/update.rpf", data(10, 1).inputStream(), 10, {}, {}); fail() } catch (e: UserError) { assertTrue(e.message!!, e.message!!.contains("raíz del paquete")) }
+    }
+
+    @Test
+    fun pegarUnaCarpetaNuevaEnUnPaqueteNoRompeNadaYExplicaElMotivo() {
+        val dir = tmpDir()
+        val s = ArchiveSource(makePackage(dir), "local")
+        val carpeta = File(dir, "mi carpeta").apply { mkdirs() }
+        File(carpeta, "update.rpf").writeBytes(data(10, 1))
+        val local = com.bdfiles.core.LocalSource("local", "Móvil", "/")
+        val ops = com.bdfiles.core.FileOperations(report = {}, isCancelled = { false }, verify = false)
+        val r = ops.copy(local, listOf(com.bdfiles.core.FileItem(carpeta.name, carpeta.absolutePath, true)), s, "/", false, com.bdfiles.core.Conflict.OVERWRITE)
+        assertFalse(r.ok)
+        assertTrue(r.errors.toString(), r.errors.single().contains("disc001"))
+        StfsPackage.open(File(dir, "tu")).use { assertTrue(it.verify().isEmpty()) }
+    }
+
+    @Test
+    fun pegarUnaCarpetaQueYaExisteSiFunciona() {
+        val dir = tmpDir()
+        val s = ArchiveSource(makePackage(dir), "local")
+        val raiz = File(dir, "x").apply { mkdirs() }
+        val d1 = File(raiz, "disc001").apply { mkdirs() }
+        val nuevo = data(5000, 8)
+        File(d1, "update.rpf").writeBytes(nuevo)
+        val local = com.bdfiles.core.LocalSource("local", "Móvil", "/")
+        val ops = com.bdfiles.core.FileOperations(report = {}, isCancelled = { false }, verify = false)
+        val r = ops.copy(local, listOf(com.bdfiles.core.FileItem("disc001", d1.absolutePath, true)), s, "/", false, com.bdfiles.core.Conflict.OVERWRITE)
+        assertTrue(r.errors.toString(), r.ok)
+        assertArrayEquals(nuevo, s.openRead("/disc001/update.rpf").readBytes())
     }
 
     @Test

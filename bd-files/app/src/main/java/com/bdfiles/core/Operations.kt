@@ -208,7 +208,15 @@ class FileOperations(
         val targetPath = joinPath(destDir, targetName)
 
         if (item.isDir) {
-            to.mkdirs(targetPath)
+            try {
+                to.mkdirs(targetPath)
+            } catch (e: CancelledException) {
+                throw e
+            } catch (e: Exception) {
+                // No se puede crear la carpeta aquí: se cuenta como fallo y se sigue con lo demás.
+                errors.add(e.message ?: "No se pudo crear la carpeta “${item.name}”")
+                return
+            }
             emit(action, "Leyendo ${item.name}…", force = true, indeterminate = true)
             val children = runCatching { from.list(item.path) }.getOrElse {
                 errors.add("${item.path}: no se pudo leer (${it.message})")
