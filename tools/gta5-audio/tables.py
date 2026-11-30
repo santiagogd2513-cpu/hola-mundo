@@ -29,3 +29,17 @@ if __name__=='__main__':
     print(len(SF),len(VEC4),len(VEC2),len(VEC1),len(crit))
     print('sf0',SF.get(0),'vec4 sym(-1 = escape)',VEC4.get(-1),'vec4 0x0000',VEC4.get(0),'vec1 0',VEC1.get(0))
     print(crit[:10])
+
+# --- codificación run-level de coeficientes (como el codificador de Microsoft cuando aparecen ceros) ---
+def _fl(name): 
+    return [float(x) for x in re.findall(r'-?\d+\.?\d*(?:[eE][-+]?\d+)?',arr(name))]
+c0l=ints('coef0_lens'); c0s=ints('coef0_syms'); COEF0=build(c0l,c0s,0)
+c1=ints('coef1_table',True); COEF1=build([b for a,b in c1],[a for a,b in c1],0)
+RUN0=ints('coef0_run'); LVL0=[int(round(v)) for v in _fl('coef0_level')]
+RUN1=ints('coef1_run'); LVL1=[int(round(v)) for v in _fl('coef1_level')]
+def _lookup(run,lvl,coefd):
+    d={}
+    for s in range(len(run)):
+        if s>1 and s in coefd: d[(run[s],lvl[s])]=s
+    return d
+LOOK0=_lookup(RUN0,LVL0,COEF0); LOOK1=_lookup(RUN1,LVL1,COEF1)

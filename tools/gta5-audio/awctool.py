@@ -4,7 +4,7 @@
   cortar archivo.awc salida.awc ID inicio_seg fin_seg
   repetir archivo.awc salida.awc ID veces
   copiar-de origen.awc ID_origen destino.awc ID_destino salida.awc   (pone el audio de uno en el otro)
-  poner  archivo.awc salida.awc ID audio.wav [frecuencia=24000] [grosor=0]   (codifica TU audio a XMA y lo pone en ese ID)
+  poner  archivo.awc salida.awc ID audio.wav [frecuencia=24000] [grosor=0 | kbps=56k]   (codifica TU audio a XMA y lo pone en ese ID)
 Cada operación recorta o une frames de XMA enteros y actualiza el nº de muestras (frames*512).
 Límite: los frames de XMA dependen del anterior, así que el inicio del corte se ajusta a un punto que ffmpeg decodifique entero.
 Cortar el final, unir audios completos, repetir y copiar audios enteros no tiene ese problema."""
@@ -70,8 +70,9 @@ def main(v):
         save(a,v[5])
     elif c=='poner':
         import wav2xma
-        a=load(v[1]); i=stream(a,int(v[3])); rate=int(v[5]) if len(v)>5 else 24000; coarse=int(v[6]) if len(v)>6 else 0
-        data,n,x=wav2xma.to_stream(v[4],rate,coarse)
+        a=load(v[1]); i=stream(a,int(v[3])); rate=int(v[5]) if len(v)>5 else 24000; arg=v[6] if len(v)>6 else '0'
+        kb=int(arg[:-1]) if arg.endswith('k') else None
+        data,n,x=wav2xma.to_stream(v[4],rate,0 if kb else int(arg),kb)
         d=a.get(i,awc.TAG_DATA); d['data']=data
         f=a.get(i,awc.TAG_FMT); fm=bytearray(f['data']); fm[0:4]=struct.pack('>I',n*FR); fm[8:10]=struct.pack('>H',rate); f['data']=bytes(fm)
         st,errs,_=xma.walk(data); assert not errs,errs
