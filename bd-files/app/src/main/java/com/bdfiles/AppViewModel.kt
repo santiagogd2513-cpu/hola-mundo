@@ -221,6 +221,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** true cuando otra app nos ha pedido un archivo (selector de archivos). */
     var pickMode by mutableStateOf(false)
+    var treePickMode by mutableStateOf(false)
+    var treePickHandler: ((Uri) -> Unit)? = null
     var pickHandler: ((File) -> Unit)? = null
     var pickCancel: (() -> Unit)? = null
 
@@ -661,7 +663,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
                 navigate(dl, sourceIdForPath(dl))
             }
-            Intent.ACTION_VIEW -> intent.data?.let { openFromUri(it) }
+            Intent.ACTION_VIEW, "android.provider.action.BROWSE" -> intent.data?.let { openFromUri(it) }
         }
     }
 

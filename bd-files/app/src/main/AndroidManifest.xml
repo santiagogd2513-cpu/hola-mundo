@@ -81,6 +81,27 @@
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:mimeType="*/*" />
             </intent-filter>
+
+            <!-- El selector moderno de Android (el que usan casi todas las apps al adjuntar un archivo) -->
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
+            <!-- Elegir una carpeta para otra app (emuladores y demás) -->
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- "Abrir esta carpeta" desde otras apps (Android 11 en adelante) -->
+            <intent-filter>
+                <action android:name="android.provider.action.BROWSE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" android:mimeType="vnd.android.document/directory" />
+            </intent-filter>
         </activity>
 
         <!-- Mantiene las copias y las conexiones FTP vivas con la app en segundo plano -->

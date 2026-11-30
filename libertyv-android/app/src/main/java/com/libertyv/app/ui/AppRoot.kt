@@ -88,10 +88,10 @@ private enum class FolderPick { EXPORT, AWC, IMPORT, FSB }
 fun AppRoot(vm: AppViewModel) {
     var folderPick by remember { mutableStateOf(FolderPick.EXPORT) }
 
-    val openRpf = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val openRpf = rememberLauncherForActivityResult(PickDocument()) { uri ->
         if (uri != null) vm.openRpf(uri)
     }
-    val openKey = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val openKey = rememberLauncherForActivityResult(PickDocument()) { uri ->
         if (uri != null) vm.loadKey(uri)
     }
     val createFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -99,7 +99,7 @@ fun AppRoot(vm: AppViewModel) {
         vm.pendingExport = null
         if (uri != null && e is RpfFileEntry) vm.exportFileTo(e, uri)
     }
-    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    val pickFolder = rememberLauncherForActivityResult(PickTree()) { uri ->
         when (folderPick) {
             FolderPick.AWC -> if (uri != null) vm.exportAwcToFolder(uri)
             FolderPick.FSB -> if (uri != null) vm.exportFsbToFolder(uri)
@@ -117,22 +117,22 @@ fun AppRoot(vm: AppViewModel) {
             }
         }
     }
-    val importFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+    val importFiles = rememberLauncherForActivityResult(PickDocuments()) { uris ->
         vm.importFiles(uris)
     }
-    val replaceWith = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val replaceWith = rememberLauncherForActivityResult(PickDocument()) { uri ->
         val e = vm.pendingReplace
         vm.pendingReplace = null
         if (uri != null && e != null) vm.replaceFile(e, uri)
     }
-    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickAudio = rememberLauncherForActivityResult(PickDocument()) { uri ->
         vm.audioPickedForTrack(uri)
     }
-    val pickFsb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    val pickFsb = rememberLauncherForActivityResult(PickDocument()) { uri ->
         if (vm.awcPendingTrack != null) vm.fsbPickedForTrack(uri) else vm.openFsb(uri)
     }
-    val pickAudioConvert = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.audioPickedForConvert(uri) }
-    val pickAwcFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.openAwcFile(uri) }
+    val pickAudioConvert = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.audioPickedForConvert(uri) }
+    val pickAwcFile = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri) }
     val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
     val createListing = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> vm.writeListing(uri) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -408,6 +408,27 @@ private fun HomeScreen(
                     modifier = Modifier.padding(16.dp),
                     style = MaterialTheme.typography.bodySmall,
                 )
+            }
+
+            val pickerCtx = androidx.compose.ui.platform.LocalContext.current
+            var useBd by remember { mutableStateOf(BdPicker.enabled(pickerCtx)) }
+            val bdInstalled = remember { BdPicker.installed(pickerCtx) }
+            Card(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Elegir archivos con BD Files", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (bdInstalled) "Si el selector de archivos de Android se cuelga o se cae, LibertyV se lo pide a BD Files. " +
+                                "Para elegir carpetas usa las que BD Files ya tenga con permiso."
+                            else "BD Files no está instalado en este móvil.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = useBd && bdInstalled, enabled = bdInstalled,
+                        onCheckedChange = { useBd = it; BdPicker.setEnabled(pickerCtx, it) },
+                    )
+                }
             }
 
             Card(Modifier.fillMaxWidth()) {

@@ -121,10 +121,30 @@ class MainActivity : ComponentActivity() {
                         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
                         setResult(
                             RESULT_OK,
-                            Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                            Intent().setData(uri).setClipData(android.content.ClipData.newRawUri(file.name, uri))
+                                // Lectura y escritura: así LibertyV puede guardar encima del archivo que eligió.
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
                         )
                         finish()
                     }.onFailure { vm.message = "No se pudo mandar el archivo: ${it.message}" }
+                }
+                vm.pickCancel = {
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }
+            }
+            Intent.ACTION_OPEN_DOCUMENT_TREE -> {
+                // Una app (un emulador, por ejemplo) pide una carpeta: se le ofrece una de las que BD Files ya tiene
+                vm.treePickMode = true
+                vm.treePickHandler = { treeUri ->
+                    setResult(
+                        RESULT_OK,
+                        Intent().setData(treeUri).addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
+                        ),
+                    )
+                    finish()
                 }
                 vm.pickCancel = {
                     setResult(RESULT_CANCELED)
@@ -353,6 +373,14 @@ private fun AppRoot(vm: AppViewModel) {
             }
         }
         InfoDialog(item, extra) { vm.infoItem = null }
+    }
+
+    if (vm.treePickMode) {
+        com.bdfiles.ui.TreePickDialog(
+            vm,
+            onPick = { vm.treePickHandler?.invoke(it) },
+            onCancel = { vm.pickCancel?.invoke() },
+        )
     }
 
     vm.viewer?.let { v -> FileViewerDialog(v) { vm.viewer = null } }
