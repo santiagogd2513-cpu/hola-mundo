@@ -577,6 +577,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (openMedia(item)) return
+        if (openTextEditor(item, sniff = false)) return
         if (isArchiveFile(item)) {
             // Primero el menú: ver (como carpeta), extraer, comprobar, dividir… y instalar si es un APK.
             archiveMenu = item
@@ -592,10 +593,34 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (!canBeOpenedByAnotherApp(item)) {
+            if (openTextEditor(item, sniff = true)) return
             viewFile(item)
             return
         }
         openExternally(item)
+    }
+
+    /** Archivo que se está editando en el editor de texto y código. */
+    var editing by mutableStateOf<FileItem?>(null)
+
+    /** Texto y código: se editan en el propio gestor. Con [sniff], también los de extensión desconocida que parezcan texto. */
+    private fun openTextEditor(item: FileItem, sniff: Boolean): Boolean {
+        if (!isLocalFile(item)) return false
+        val known = item.extension.lowercase() in com.bdfiles.core.Languages.textExtensions
+        if (!known && !sniff) return false
+        if (item.size > com.bdfiles.core.TextFiles.MAX_EDIT_BYTES) return false
+        if (!known) {
+            val looksText = runCatching {
+                File(item.path).inputStream().use { i ->
+                    val b = ByteArray(4096)
+                    val n = i.read(b)
+                    n <= 0 || com.bdfiles.core.TextFiles.looksText(b, n)
+                }
+            }.getOrDefault(false)
+            if (!looksText) return false
+        }
+        editing = item
+        return true
     }
 
     /** Imágenes, vídeos y audios: se abren en el reproductor del propio gestor, con un solo toque. */

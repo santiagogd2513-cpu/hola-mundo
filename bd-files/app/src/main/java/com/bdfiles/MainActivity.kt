@@ -343,6 +343,16 @@ private fun AppRoot(vm: AppViewModel) {
 
     vm.viewer?.let { v -> FileViewerDialog(v) { vm.viewer = null } }
 
+    vm.editing?.let { f ->
+        com.bdfiles.ui.TextEditorDialog(
+            item = f,
+            onClose = { vm.editing = null },
+            onSaved = { vm.reload() },
+            onOpenWith = { vm.editing = null; vm.openExternally(f) },
+            onShare = { vm.share(listOf(f)) },
+        )
+    }
+
     vm.media?.let { m ->
         com.bdfiles.ui.MediaViewerDialog(
             state = m,
