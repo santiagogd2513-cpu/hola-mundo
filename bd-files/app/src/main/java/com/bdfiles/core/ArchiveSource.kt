@@ -22,6 +22,9 @@ class ArchiveSource(
 ) : FileSource {
 
     private val isPackage = !Archives.isArchive(archiveFile.name)
+
+    /** true si es un paquete de Xbox 360 (TU, juego instalado…), no un comprimido normal. */
+    val isXboxPackage: Boolean get() = isPackage
     private val format = Archives.formatOf(archiveFile.name)
 
     override val id: String = idFor(archiveFile)

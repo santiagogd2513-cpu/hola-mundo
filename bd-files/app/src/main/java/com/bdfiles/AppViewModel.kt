@@ -875,11 +875,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun copySelection(move: Boolean) {
         val tab = activeTab ?: return
         if (selected.isEmpty()) return
-        clipboard = Clipboard(tab.sourceId, selected.toList(), move)
-        message = if (move) {
-            "${selected.size} elemento(s) cortados. Entra en la carpeta de destino y pulsa «Pegar»."
-        } else {
-            "${selected.size} elemento(s) copiados. Entra en la carpeta de destino y pulsa «Pegar»."
+        // Sacar algo de un paquete de Xbox 360 "moviéndolo" lo borraría del paquete, y un paquete
+        // no deja volver a meter lo que se quita: se copia y listo.
+        val fromPackage = (source(tab.sourceId) as? ArchiveSource)?.isXboxPackage == true
+        val realMove = move && !fromPackage
+        clipboard = Clipboard(tab.sourceId, selected.toList(), realMove)
+        message = when {
+            move && fromPackage ->
+                "Dentro de un paquete de Xbox 360 no se puede mover (se borraría del paquete y no se puede volver " +
+                    "a meter). Se han copiado ${selected.size} elemento(s) y el paquete queda intacto."
+            move -> "${selected.size} elemento(s) cortados. Entra en la carpeta de destino y pulsa «Pegar»."
+            else -> "${selected.size} elemento(s) copiados. Entra en la carpeta de destino y pulsa «Pegar»."
         }
         selected.clear()
     }
@@ -913,6 +919,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun askDelete(items: List<FileItem>) {
         if (items.isEmpty()) return
+        // Borrar algo de un paquete de Xbox 360 puede dejarlo sin archivos que el juego necesita.
+        if ((source(items.first().sourceId) as? ArchiveSource)?.isXboxPackage == true) {
+            confirm = ConfirmRequest(
+                title = "¿Borrar del paquete?",
+                text = "Vas a quitar ${if (items.size == 1) "“${items[0].name}”" else "${items.size} elementos"} " +
+                    "de un paquete de Xbox 360. Un paquete no deja volver a meter lo que se quita, y la consola puede " +
+                    "no arrancarlo si le falta algo. Se guarda una copia del original con la terminación .copia.",
+                confirmLabel = "Borrar",
+                danger = true,
+                onConfirm = { deleteRequest = DeleteRequest(items, canUseTrash = false) },
+            )
+            return
+        }
         val local = items.all { it.sourceId == "local" || it.sourceId.startsWith("vol:") }
         deleteRequest = DeleteRequest(items, canUseTrash = local && prefs.useTrash)
     }
