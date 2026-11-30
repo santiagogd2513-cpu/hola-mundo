@@ -87,6 +87,14 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 
+    // Reproductor de vídeo y audio (con velocidad) y servicio para seguir sonando en segundo plano
+    val media3 = "1.5.1"
+    implementation("androidx.media3:media3-exoplayer:$media3")
+    implementation("androidx.media3:media3-ui:$media3")
+    implementation("androidx.media3:media3-session:$media3")
+    // Imágenes SVG
+    implementation("com.caverock:androidsvg-aar:1.4")
+
     // Archivos comprimidos: 7z, rar (lectura), tar...
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("com.github.junrar:junrar:7.5.5")

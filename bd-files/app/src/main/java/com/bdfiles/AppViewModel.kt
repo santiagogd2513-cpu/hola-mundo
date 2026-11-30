@@ -576,6 +576,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewFile(item)
             return
         }
+        if (openMedia(item)) return
         if (isArchiveFile(item)) {
             // Primero el menú: ver (como carpeta), extraer, comprobar, dividir… y instalar si es un APK.
             archiveMenu = item
@@ -595,6 +596,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         openExternally(item)
+    }
+
+    /** Imágenes, vídeos y audios: se abren en el reproductor del propio gestor, con un solo toque. */
+    var media by mutableStateOf<com.bdfiles.ui.MediaState?>(null)
+
+    private fun openMedia(item: FileItem): Boolean {
+        val kind = com.bdfiles.media.MediaTypes.kindOf(item.extension) ?: return false
+        if (!isLocalFile(item)) return false
+        val siblings = activeTab?.items?.filter {
+            !it.isDir && it.sourceId == item.sourceId && com.bdfiles.media.MediaTypes.kindOf(it.extension) == kind
+        }.orEmpty()
+        val list = if (siblings.any { it.path == item.path }) siblings else listOf(item)
+        media = com.bdfiles.ui.MediaState(list, list.indexOfFirst { it.path == item.path }.coerceAtLeast(0), kind)
+        return true
     }
 
     /** A partir de este peso, al tocar un archivo sale un menú en vez de abrirlo directamente. */

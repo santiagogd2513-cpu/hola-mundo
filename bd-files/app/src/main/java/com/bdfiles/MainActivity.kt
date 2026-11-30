@@ -343,6 +343,14 @@ private fun AppRoot(vm: AppViewModel) {
 
     vm.viewer?.let { v -> FileViewerDialog(v) { vm.viewer = null } }
 
+    vm.media?.let { m ->
+        com.bdfiles.ui.MediaViewerDialog(
+            state = m,
+            onClose = { vm.media = null },
+            onOpenWith = { item -> vm.media = null; vm.openExternally(item) },
+        )
+    }
+
     vm.result?.let { r -> ResultDialog(r) { vm.result = null } }
     vm.message?.let { m ->
         MessageDialog(m, details = vm.lastFtpLog) {
