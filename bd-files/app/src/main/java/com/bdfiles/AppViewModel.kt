@@ -577,7 +577,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         if (isArchiveFile(item)) {
-            openArchiveFolder(item)
+            // Primero el menú: ver (como carpeta), extraer, comprobar, dividir… y instalar si es un APK.
+            archiveMenu = item
             return
         }
         if (isPackageFile(item)) {

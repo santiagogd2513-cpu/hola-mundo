@@ -225,7 +225,11 @@ private fun AppRoot(vm: AppViewModel) {
             formatLabel = Archives.formatOf(item.name)?.label ?: "Comprimido",
             canEdit = Archives.formatOf(item.name)?.canWrite == true,
             onDismiss = { vm.archiveMenu = null },
-            onView = { vm.archiveMenu = null; vm.browseArchive(item) },
+            onView = { vm.archiveMenu = null; vm.openArchiveFolder(item) },
+            onInstall = if (item.extension == "apk") ({ vm.archiveMenu = null; vm.openExternally(item) }) else null,
+            onOpenWith = if (item.extension in setOf("apk", "xapk", "apks", "jar", "epub", "cbz")) {
+                { vm.archiveMenu = null; vm.openExternally(item) }
+            } else null,
             onExtractHere = { vm.extractArchive(item, false) },
             onExtractNewFolder = { vm.extractArchive(item, true) },
             onTest = { vm.testArchive(item) },

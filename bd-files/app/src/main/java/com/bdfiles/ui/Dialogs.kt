@@ -483,12 +483,14 @@ fun ArchiveMenuSheet(
     onExtractNewFolder: () -> Unit,
     onTest: () -> Unit,
     onSplit: () -> Unit,
+    onInstall: (() -> Unit)? = null,
+    onOpenWith: (() -> Unit)? = null,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp)) {
             Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("🗜️", fontSize = 26.sp)
+                Text(if (onInstall != null) "📦" else "🗜️", fontSize = 26.sp)
                 Spacer(Modifier.width(10.dp))
                 Column {
                     Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -497,10 +499,16 @@ fun ArchiveMenuSheet(
             }
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = BD.Outline)
+            if (onInstall != null) {
+                SheetAction("⬇️", "Instalar", "Abre el instalador de Android para esta aplicación") { onInstall() }
+            }
             SheetAction(
                 "👁️", "Ver",
                 if (canEdit) "Mirar dentro y editarlo: borrar, copiar y mover cosas" else "Mirar lo que hay dentro y sacar cosas sueltas",
             ) { onView() }
+            if (onOpenWith != null && onInstall == null) {
+                SheetAction("↗️", "Abrir con otra app", "Elegir una app que sepa abrir este archivo") { onOpenWith() }
+            }
             SheetAction("📤", "Extraer aquí", "Deja todo el contenido en esta carpeta") { onExtractHere() }
             SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del comprimido, sin la extensión") {
                 onExtractNewFolder()
