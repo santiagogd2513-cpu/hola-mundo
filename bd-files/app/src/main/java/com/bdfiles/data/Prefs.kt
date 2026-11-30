@@ -85,6 +85,15 @@ class Prefs(context: Context) {
 
     // ---------------------------------------------------------- verificaciones
 
+    /** Mantener las copias y las conexiones FTP vivas con la app en segundo plano (con notificación). */
+    var backgroundMode: Boolean
+        get() = sp.getBoolean("backgroundMode", true)
+        set(v) = sp.edit().putBoolean("backgroundMode", v).apply()
+
+    var askedNotifications: Boolean
+        get() = sp.getBoolean("askedNotifications", false)
+        set(v) = sp.edit().putBoolean("askedNotifications", v).apply()
+
     var verifyCopies: Boolean
         get() = sp.getBoolean("verifyCopies", true)
         set(v) = sp.edit().putBoolean("verifyCopies", v).apply()

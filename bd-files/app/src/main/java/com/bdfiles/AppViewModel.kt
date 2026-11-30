@@ -255,6 +255,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         volumes = runCatching { StorageVolumes.list(ctx) }.getOrDefault(emptyList())
         restoreTabs()
         refreshShizuku()
+        startBackgroundWatch()
     }
 
     /** Lo que hay que hacer para abrir un almacenamiento. */
@@ -877,6 +878,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun isPinned(item: FileItem) = item.key in prefs.pinned
 
     // ---------------------------------------------------------- tareas
+
+    // ---------------------------------------------------------- segundo plano
+
+    private var bgSeenSince = 0L
+
+    /** Pone la notificación de segundo plano según lo que haya en marcha: una operación, o conexiones FTP abiertas. */
+    private fun updateBackground(p: OpProgress?) {
+        if (!prefs.backgroundMode) { BackgroundService.stop(ctx); return }
+        if (p != null) {
+            val now = System.currentTimeMillis()
+            if (bgSeenSince == 0L) bgSeenSince = now
+            if (now - bgSeenSince < 1500) return // las tareas cortas no merecen notificación
+            val t = com.bdfiles.core.BackgroundText.describe(p)
+            BackgroundService.show(ctx, t.title, t.text, t.fraction, cancellable = true, disconnect = false)
+            return
+        }
+        bgSeenSince = 0L
+        val ftp = sources.values.filterIsInstance<com.bdfiles.net.FtpSource>()
+        if (ftp.isEmpty()) BackgroundService.stop(ctx)
+        else BackgroundService.show(
+            ctx,
+            if (ftp.size == 1) "Conectado a ${ftp[0].config.name}" else "${ftp.size} conexiones FTP activas",
+            "BD Files mantiene la conexión viva mientras haces otras cosas.",
+            null, cancellable = false, disconnect = true,
+        )
+    }
+
+    /** Vuelve a comprobar si hace falta el segundo plano (al cambiar el ajuste o cerrar una conexión). */
+    fun refreshBackground() = updateBackground(_progress.value)
+
+    private fun disconnectAllFtp() {
+        viewModelScope.launch(Dispatchers.Main) {
+            val ids = sources.keys.filter { it.startsWith("ftp:") }
+            for (id in ids) sources.remove(id)?.let { runCatching { it.close() } }
+            refreshBackground()
+            reload()
+        }
+    }
+
+    private fun startBackgroundWatch() {
+        BackgroundBridge.onCancel = { cancelTask() }
+        BackgroundBridge.onDisconnect = { disconnectAllFtp() }
+        viewModelScope.launch(Dispatchers.Main) { _progress.collect { updateBackground(it) } }
+        // Cada 25 s se manda un NOOP a los servidores FTP libres para que no cierren la conexión por inactividad.
+        viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(25_000)
+                if (job?.isActive != true) {
+                    sources.values.filterIsInstance<com.bdfiles.net.FtpSource>().forEach { runCatching { it.keepAlive() } }
+                }
+                withContext(Dispatchers.Main) { refreshBackground() }
+            }
+        }
+    }
 
     private fun runTask(block: suspend CoroutineScope.() -> Unit) {
         if (job?.isActive == true) {
@@ -1573,6 +1628,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 newTab(config.id, config.startPath)
                 screen = Screen.BROWSER
                 message = info
+                refreshBackground()
             }
         }
     }
@@ -1652,6 +1708,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        BackgroundBridge.onCancel = null
+        BackgroundBridge.onDisconnect = null
+        BackgroundService.stop(ctx)
         sources.values.forEach { runCatching { it.close() } }
         super.onCleared()
     }

@@ -207,6 +207,13 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             ) {
                 Switch(checked = prefs.verifyCopies, onCheckedChange = { prefs.verifyCopies = it; changed() })
             }
+            SettingRow(
+                "Seguir en segundo plano",
+                "Las copias y las conexiones FTP siguen a buen ritmo aunque salgas de BD Files. " +
+                    "Muestra una notificación con el progreso y un botón para cancelar.",
+            ) {
+                Switch(checked = prefs.backgroundMode, onCheckedChange = { prefs.backgroundMode = it; changed(); vm.refreshBackground() })
+            }
             SettingRow("Usar papelera", "Al borrar se puede mandar a la papelera en vez de borrar del todo") {
                 Switch(checked = prefs.useTrash, onCheckedChange = { prefs.useTrash = it; changed() })
             }

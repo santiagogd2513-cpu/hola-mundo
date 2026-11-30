@@ -136,3 +136,26 @@ class EditorCoreTest {
         assertFalse(TextFiles.looksText(byteArrayOf(0, 1, 2, 3, 0, 0)))
     }
 }
+
+class BackgroundTextTest {
+    @org.junit.Test
+    fun describeUnaCopiaEnMarcha() {
+        val p = com.bdfiles.core.OpProgress(
+            action = "Copiando", currentName = "partida.sav", doneBytes = 50, totalBytes = 200,
+            doneFiles = 2, totalFiles = 10, bytesPerSecond = 3.0 * 1024 * 1024, remainingSeconds = 130, fraction = 0.25f,
+        )
+        val t = com.bdfiles.core.BackgroundText.describe(p)
+        org.junit.Assert.assertEquals("Copiando · partida.sav", t.title)
+        org.junit.Assert.assertTrue(t.text, t.text.startsWith("25 %"))
+        org.junit.Assert.assertTrue(t.text, t.text.contains("2 de 10 archivos"))
+        org.junit.Assert.assertTrue(t.text, t.text.contains("faltan 2 min"))
+        org.junit.Assert.assertEquals(0.25f, t.fraction!!, 0.001f)
+    }
+
+    @org.junit.Test
+    fun sinPorcentajeCuandoNoSePuedeCalcular() {
+        val t = com.bdfiles.core.BackgroundText.describe(com.bdfiles.core.OpProgress("Comprobando", "x", indeterminate = true))
+        org.junit.Assert.assertNull(t.fraction)
+        org.junit.Assert.assertEquals("En marcha…", t.text)
+    }
+}

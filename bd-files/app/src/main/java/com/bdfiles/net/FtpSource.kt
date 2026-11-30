@@ -235,7 +235,12 @@ class FtpSource(val config: FtpServerConfig) : FileSource {
         false
     }
 
-    fun keepAlive() = client.keepAlive()
+    /** Mantiene la conexión viva, pero solo si el servidor no está haciendo otra cosa en este momento. */
+    fun keepAlive() {
+        if (gate.tryAcquire(config.effectiveConnections)) {
+            try { client.keepAlive() } finally { gate.release(config.effectiveConnections) }
+        }
+    }
 
     override fun close() = client.disconnect()
 }

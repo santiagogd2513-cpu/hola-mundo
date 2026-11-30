@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         if (savedInstanceState == null) handleIntent(intent)
+        askNotificationPermission()
 
         setContent {
             val dark = vm.prefs.darkMode ?: isSystemInDarkTheme()
@@ -88,6 +89,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val notificationPermission =
+        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+
+    /** Android 13 en adelante: sin este permiso la notificación de segundo plano no se ve (la copia sigue igual). Se pide una vez. */
+    private fun askNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < 33 || vm.prefs.askedNotifications) return
+        if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        vm.prefs.askedNotifications = true
+        notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
     }
 
     override fun onNewIntent(intent: Intent) {
