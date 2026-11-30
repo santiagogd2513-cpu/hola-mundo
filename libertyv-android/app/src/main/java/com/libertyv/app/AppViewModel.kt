@@ -14,7 +14,12 @@ import androidx.lifecycle.viewModelScope
 import com.libertyv.app.audio.AudioFileDecoder
 import com.libertyv.app.audio.NativeAudio
 import com.libertyv.core.ConsolePlatform
+import com.libertyv.core.audio.AwcDecoding
 import com.libertyv.core.audio.AwcFile
+import com.libertyv.core.audio.FsbFile
+import com.libertyv.core.audio.FsbSample
+import com.libertyv.core.audio.XmaStream
+import com.libertyv.core.audio.XmaTools
 import com.libertyv.core.audio.AwcRewriter
 import com.libertyv.core.audio.AwcTrack
 import com.libertyv.core.audio.PcmTools
@@ -73,6 +78,12 @@ data class BusyState(val title: String, val detail: String = "", val progress: F
 
 /** Reemplazo de audio en marcha: la pista, el archivo elegido y su nombre. */
 class AwcReplaceRequest(val track: AwcTrack, val uri: Uri, val name: String)
+
+/** Un banco de sonidos de Forza abierto. */
+class ForzaState(val name: String, val fsb: FsbFile, val source: DataSource, val tempFile: File)
+
+/** Sonidos de un FSB entre los que elegir para reemplazar una pista. */
+class FsbChoice(val track: AwcTrack, val name: String, val fsb: FsbFile, val source: DataSource, val tempFile: File)
 
 class AwcState(val entry: RpfFileEntry, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File)
 
@@ -852,19 +863,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var awcPendingTrack: AwcTrack? = null
     var awcReplaceRequest by mutableStateOf<AwcReplaceRequest?>(null)
 
-    /** Devuelve true si se puede pedir el archivo de audio. */
-    fun beginReplaceTrack(track: AwcTrack): Boolean {
-        val st = awcState ?: return false
+    /** Pista para la que se está eligiendo de dónde sale el audio nuevo (archivo del móvil o sonido de Forza). */
+    var awcSourceAsk by mutableStateOf<AwcTrack?>(null)
+
+    /** Sonidos de un FSB de Forza entre los que elegir para la pista. */
+    var fsbChoice by mutableStateOf<FsbChoice?>(null)
+
+    /** Comprueba que se puede reemplazar y pregunta de dónde sale el audio. */
+    fun askReplaceSource(track: AwcTrack) {
+        val st = awcState ?: return
         if (st.awc.isMultiChannel) {
             message = "Este AWC es multicanal (música o ambiente largo). Por ahora solo se puede reemplazar el audio de AWC con pistas sueltas."
-            return false
+            return
         }
         if (st.platform != ConsolePlatform.XBOX360) {
             message = "El reemplazo de audio solo está hecho para Xbox 360 (XMA)."
-            return false
+            return
         }
-        awcPendingTrack = track
-        return true
+        awcSourceAsk = track
     }
 
     fun audioPickedForTrack(uri: Uri?) {
@@ -878,43 +894,179 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         awcReplaceRequest = null
     }
 
+    /** Se eligió un .fsb de Forza para sacar de ahí el sonido de la pista. */
+    fun fsbPickedForTrack(uri: Uri?) {
+        val t = awcPendingTrack
+        awcPendingTrack = null
+        if (uri == null || t == null) return
+        runTask("Leyendo el banco de sonidos") {
+            val name = ctx.contentResolver.displayName(uri)
+            val tmp = File(ctx.cacheDir, "choice.fsb")
+            ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                ?: throw UserMessage("No se pudo leer el archivo")
+            val src = fileDataSource(tmp)
+            val fsb = try { FsbFile(src) } catch (e: Exception) { src.close(); throw UserMessage(e.message ?: "No se pudo leer el FSB") }
+            if (fsb.samples.none { it.usable }) {
+                src.close()
+                throw UserMessage("“$name” no tiene sonidos que se puedan usar (hacen falta sonidos XMA mono).")
+            }
+            withContext(Dispatchers.Main) { fsbChoice = FsbChoice(t, name, fsb, src, tmp) }
+        }
+    }
+
+    fun cancelFsbChoice() {
+        fsbChoice?.let { runCatching { it.source.close() }; it.tempFile.delete() }
+        fsbChoice = null
+    }
+
     /** Codifica el audio elegido a XMA2, lo mete en la pista y actualiza el AWC dentro del RPF. */
     fun applyAwcReplace(kbps: Int, rate: Int) {
         val req = awcReplaceRequest ?: return
-        val st = awcState ?: return
-        val a = current?.archive ?: return
-        val dir = st.entry.parent ?: return
         awcReplaceRequest = null
         runTask("Reemplazando audio") {
             val scope = coroutineContext
             progress("Leyendo audio", req.name, null)
             val pcm = AudioFileDecoder.decode(ctx, req.uri) { scope.ensureActive() }
             if (pcm.samples.isEmpty()) throw UserMessage("El archivo no tiene audio.")
-            progress("Ajustando la frecuencia", "${pcm.sampleRate} Hz → $rate Hz", null)
-            val samples = PcmTools.resample(pcm.samples, pcm.sampleRate, rate)
-            val xma = XmaEncoder.encodeForBitrate(samples, rate, kbps) { c ->
-                scope.ensureActive()
-                progress("Codificando a XMA", "Ajustando el peso a $kbps kbps (paso ${c / 3 + 1})", null)
+            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope)
+            finishReplace(req.track, xma, "$rate Hz · %.0f kbps".format(xma.kbps))
+        }
+    }
+
+    /** Pone el sonido elegido de un FSB: tal cual (sin recodificar) o recodificado. */
+    fun applyFsbReplace(sample: FsbSample, direct: Boolean, kbps: Int, rate: Int) {
+        val choice = fsbChoice ?: return
+        fsbChoice = null
+        runTask("Reemplazando audio") {
+            val scope = coroutineContext
+            val xma = if (direct) {
+                progress("Copiando el sonido", sample.name, null)
+                val data = choice.fsb.readData(sample)
+                XmaStream(data, XmaTools.frameCount(data), sample.sampleRate, data.size * 8 / maxOf(sample.seconds, 0.001) / 1000)
+            } else {
+                progress("Decodificando", sample.name, null)
+                val shorts = ArrayList<ShortArray>()
+                var total = 0
+                AwcDecoding.decodeTrack(sample.asTrack(choice.source), ConsolePlatform.XBOX360, NativeAudio.factory, { s, o, l ->
+                    shorts.add(s.copyOfRange(o, o + l)); total += l
+                }) { scope.ensureActive() }
+                val pcm = DoubleArray(total)
+                var k = 0
+                for (a in shorts) for (v in a) pcm[k++] = v / 32768.0
+                encodeWithProgress(pcm, sample.sampleRate, rate, kbps, scope)
             }
-            val rw = AwcRewriter(st.tempFile.readBytes())
-            rw.replaceTrack(req.track.id, xma)
-            val out = File.createTempFile("awc_new", ".awc", importDir)
-            out.writeBytes(rw.build())
+            try {
+                finishReplace(choice.track, xma, if (direct) "sin recodificar" else "$rate Hz · %.0f kbps".format(xma.kbps))
+            } finally {
+                runCatching { choice.source.close() }
+                choice.tempFile.delete()
+            }
+        }
+    }
+
+    private suspend fun encodeWithProgress(samplesIn: DoubleArray, from: Int, rate: Int, kbps: Int, scope: kotlin.coroutines.CoroutineContext): XmaStream {
+        progress("Ajustando la frecuencia", "$from Hz → $rate Hz", null)
+        val samples = PcmTools.resample(samplesIn, from, rate)
+        return XmaEncoder.encodeForBitrate(samples, rate, kbps) { c ->
+            scope.ensureActive()
+            progress("Codificando a XMA", "Ajustando el peso a $kbps kbps (paso ${c / 3 + 1})", null)
+        }
+    }
+
+    /** Mete el audio ya en XMA dentro de la pista y del RPF. */
+    private suspend fun finishReplace(track: AwcTrack, xma: XmaStream, detail: String) {
+        val st = awcState ?: throw UserMessage("El AWC se cerró antes de terminar")
+        val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
+        val dir = st.entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
+        val rw = AwcRewriter(st.tempFile.readBytes())
+        rw.replaceTrack(track.id, xma)
+        val out = File.createTempFile("awc_new", ".awc", importDir)
+        out.writeBytes(rw.build())
+        withContext(Dispatchers.Main) {
+            try {
+                val compress = (st.entry as? RpfRegularFile)?.isCompressed
+                a.putFile(dir, st.entry.name, FileSource(out), compress)
+                closeAwc()
+                changed()
+                message = "Pista ${track.id} reemplazada: %.1f s, %s. Recuerda guardar el RPF.\n\n".format(
+                    xma.frames * 512.0 / xma.sampleRate, detail,
+                ) + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
+                    "Guarda siempre una copia antes de probarlo."
+            } catch (e: Exception) {
+                out.delete()
+                message = e.message
+            }
+        }
+    }
+
+    // ---------- sonidos de Forza (.fsb) ----------
+
+    var forza by mutableStateOf<ForzaState?>(null)
+    var playingFsb by mutableStateOf<Int?>(null)
+
+    fun openFsb(uri: Uri?) {
+        if (uri == null) return
+        runTask("Leyendo el banco de sonidos") {
+            val name = ctx.contentResolver.displayName(uri)
+            val tmp = File(ctx.cacheDir, "forza.fsb")
+            withContext(Dispatchers.Main) { closeForza() }
+            ctx.contentResolver.openInputStream(uri)?.use { i -> tmp.outputStream().use { o -> i.copyTo(o) } }
+                ?: throw UserMessage("No se pudo leer el archivo")
+            val src = fileDataSource(tmp)
+            val fsb = try { FsbFile(src) } catch (e: Exception) { src.close(); throw UserMessage(e.message ?: "No se pudo leer el FSB") }
+            withContext(Dispatchers.Main) { forza = ForzaState(name, fsb, src, tmp) }
+        }
+    }
+
+    fun closeForza() {
+        stopAudio()
+        forza?.let { runCatching { it.source.close() }; it.tempFile.delete() }
+        forza = null
+    }
+
+    private fun fsbSampleToWav(st: ForzaState, s: FsbSample, out: java.io.OutputStream, title: String) {
+        val total = s.sampleCount * 2
+        var written = 0L
+        val counting = object : java.io.FilterOutputStream(out) {
+            override fun write(b: ByteArray, off: Int, len: Int) {
+                out.write(b, off, len)
+                written += len
+                progress(title, s.name, if (total > 0) written.toFloat() / total else null)
+            }
+        }
+        WavWriter.writeTrack(s.asTrack(st.source), ConsolePlatform.XBOX360, NativeAudio.factory, counting)
+        counting.flush()
+    }
+
+    fun playFsb(s: FsbSample) {
+        val st = forza ?: return
+        stopAudio()
+        runTask("Decodificando audio") {
+            val wav = File(ctx.cacheDir, "play.wav")
+            BufferedOutputStream(wav.outputStream(), 256 * 1024).use { fsbSampleToWav(st, s, it, "Decodificando audio") }
             withContext(Dispatchers.Main) {
-                try {
-                    val compress = (st.entry as? RpfRegularFile)?.isCompressed
-                    a.putFile(dir, st.entry.name, FileSource(out), compress)
-                    closeAwc()
-                    changed()
-                    message = "Pista ${req.track.id} reemplazada: %.1f s, %d Hz, %.0f kbps. Recuerda guardar el RPF.\n\n".format(
-                        samples.size.toDouble() / rate, rate, xma.kbps,
-                    ) + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
-                        "Guarda siempre una copia antes de probarlo."
-                } catch (e: Exception) {
-                    out.delete()
-                    message = e.message
-                }
+                val mp = MediaPlayer()
+                mp.setDataSource(wav.absolutePath)
+                mp.isLooping = s.loopEnd > s.loopStart && s.loopStart == 0L // los bucles de Forza se oyen en bucle
+                mp.setOnCompletionListener { stopAudio() }
+                mp.prepare()
+                mp.start()
+                player = mp
+                playingFsb = s.index
             }
+        }
+    }
+
+    fun exportFsbToFolder(treeUri: Uri) {
+        val st = forza ?: return
+        runTask("Exportando WAV") {
+            val target = DocumentTreeTarget(ctx, treeUri)
+            val ok = st.fsb.samples.filter { it.usable }
+            for (s in ok) {
+                val name = "${s.name}.wav"
+                BufferedOutputStream(target.create(name), 256 * 1024).use { fsbSampleToWav(st, s, it, "Exportando $name") }
+            }
+            withContext(Dispatchers.Main) { message = "Exportados ${ok.size} sonidos WAV." }
         }
     }
 
@@ -964,6 +1116,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         player?.let { runCatching { it.stop() }; it.release() }
         player = null
         playingTrack = null
+        playingFsb = null
     }
 
     fun exportAwcToFolder(treeUri: Uri) {
@@ -979,6 +1132,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        closeForza()
         closeAwc()
         closeAllNow()
         super.onCleared()

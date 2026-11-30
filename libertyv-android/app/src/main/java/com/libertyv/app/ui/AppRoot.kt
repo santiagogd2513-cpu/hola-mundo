@@ -82,7 +82,7 @@ import com.libertyv.core.rpf.RpfFileEntry
 import com.libertyv.core.rpf.RpfRegularFile
 import com.libertyv.core.rpf.RpfResource
 
-private enum class FolderPick { EXPORT, AWC, IMPORT }
+private enum class FolderPick { EXPORT, AWC, IMPORT, FSB }
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
@@ -102,6 +102,7 @@ fun AppRoot(vm: AppViewModel) {
     val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         when (folderPick) {
             FolderPick.AWC -> if (uri != null) vm.exportAwcToFolder(uri)
+            FolderPick.FSB -> if (uri != null) vm.exportFsbToFolder(uri)
             FolderPick.IMPORT -> if (uri != null) vm.importFolder(uri)
             FolderPick.EXPORT -> {
                 val many = vm.pendingExportMany
@@ -126,6 +127,9 @@ fun AppRoot(vm: AppViewModel) {
     }
     val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         vm.audioPickedForTrack(uri)
+    }
+    val pickFsb = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (vm.awcPendingTrack != null) vm.fsbPickedForTrack(uri) else vm.openFsb(uri)
     }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveAs(uri)
@@ -170,6 +174,7 @@ fun AppRoot(vm: AppViewModel) {
             vm = vm,
             onOpenRpf = { openRpf.launch(arrayOf("*/*")) },
             onLoadKey = { openKey.launch(arrayOf("*/*")) },
+            onOpenForza = { vm.awcPendingTrack = null; pickFsb.launch(arrayOf("*/*")) },
         )
     } else {
         BrowserScreen(vm, actions)
@@ -181,7 +186,20 @@ fun AppRoot(vm: AppViewModel) {
         AwcDialog(vm, st, onExportAll = {
             folderPick = FolderPick.AWC
             pickFolder.launch(null)
-        }, onReplace = { t -> if (vm.beginReplaceTrack(t)) pickAudio.launch(arrayOf("audio/*", "application/ogg")) })
+        }, onReplace = { t -> vm.askReplaceSource(t) })
+    }
+
+    vm.awcSourceAsk?.let { t ->
+        ReplaceSourceDialog(
+            track = t,
+            onMobile = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickAudio.launch(arrayOf("audio/*", "application/ogg")) },
+            onForza = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickFsb.launch(arrayOf("*/*")) },
+            onCancel = { vm.awcSourceAsk = null },
+        )
+    }
+    vm.fsbChoice?.let { FsbChoiceDialog(vm, it) }
+    vm.forza?.let { st ->
+        ForzaDialog(vm, st, onExportAll = { folderPick = FolderPick.FSB; pickFolder.launch(null) })
     }
 
     vm.awcReplaceRequest?.let { AwcReplaceDialog(vm, it) }
@@ -258,7 +276,7 @@ class BrowserActions(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () -> Unit) {
+private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () -> Unit, onOpenForza: () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text("LibertyV") }) }) { pad ->
         Column(
             Modifier
@@ -322,6 +340,15 @@ private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () ->
             if (vm.keys.isEmpty() && vm.gta4Key == null) {
                 Text("Primero carga al menos una clave.", style = MaterialTheme.typography.bodySmall)
             }
+
+            Button(
+                onClick = onOpenForza,
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = com.libertyv.app.ui.ForzaColors.Orange,
+                    contentColor = androidx.compose.ui.graphics.Color(0xFF1B0D00),
+                ),
+            ) { Text("🏁 Forza · sonidos (.fsb)", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -651,6 +678,18 @@ private fun FileSheet(vm: AppViewModel, e: RpfFileEntry, actions: BrowserActions
                 }
                 OutlinedButton(onClick = { vm.askDelete(listOf(e)) }, modifier = Modifier.weight(1f)) {
                     Text("Borrar", color = MaterialTheme.colorScheme.error)
+                }
+            }
+            if (e.extension == "awc") {
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Convertir", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "¿Sin ganas de convertir el audio antes? Elige aquí un audio de tu móvil o un sonido de Forza y se " +
+                        "convierte solo al formato de la Xbox 360 y se mete en la pista.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedButton(onClick = { vm.selected = null; vm.openAwc(e) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Reemplazar el audio de una pista…")
                 }
             }
         }
