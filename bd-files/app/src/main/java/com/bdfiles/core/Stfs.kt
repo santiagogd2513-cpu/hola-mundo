@@ -1,0 +1,740 @@
+package com.bdfiles.core
+
+import java.io.Closeable
+import java.io.File
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.security.MessageDigest
+
+/**
+ * Paquetes de Xbox 360 (STFS: "LIVE", "PIRS" y "CON "). Son los contenedores donde
+ * viene el juego instalado, las actualizaciones (TU), los DLC y las partidas.
+ *
+ * Cómo está hecho, comprobado con una TU real de GTA V:
+ *  - Cabecera de 0xB000 bytes (el primer bloque empieza en el siguiente múltiplo de 0x1000
+ *    tras el tamaño de cabecera).
+ *  - Bloques de datos de 0x1000 bytes. Cada 170 bloques hay una tabla de huellas SHA-1 (nivel 0),
+ *    y encima una tabla de nivel 1 con la huella de cada tabla de nivel 0.
+ *  - La huella de la tabla superior está en la cabecera, y la huella de la cabecera
+ *    (de 0x344 hasta el primer bloque) también.
+ *  - Lista de archivos: entradas de 64 bytes en los primeros bloques.
+ */
+class StfsEntry(
+    val index: Int,
+    val name: String,
+    val isDir: Boolean,
+    val consecutive: Boolean,
+    val allocBlocks: Int,
+    val startBlock: Int,
+    val parent: Int,
+    val size: Long,
+    /** Los 64 bytes originales de la entrada (fechas incluidas). */
+    val raw: ByteArray,
+) {
+    /** Ruta completa dentro del paquete, con "/". */
+    var path: String = name
+        internal set
+}
+
+class StfsPackage private constructor(
+    val file: File,
+    private val raf: RandomAccessFile,
+    val header: ByteArray,
+) : Closeable {
+
+    val magic: String = String(header, 0, 4, Charsets.ISO_8859_1)
+    val headerSize: Int = be32(header, 0x340)
+    /** Dónde empieza el primer bloque, en bytes desde el principio del archivo. */
+    val dataStart: Long = ((headerSize + 0xFFF) and 0xFFF.inv()).toLong()
+    val contentType: Int = be32(header, 0x344)
+    val mediaId: Int = be32(header, 0x354)
+    val titleId: Int = be32(header, 0x360)
+    val displayName: String = utf16(header, 0x411, 0x80)
+    val titleName: String = utf16(header, 0x1691, 0x80)
+    val blockSeparation: Int = header[0x37B].toInt() and 0xFF
+    val fileTableBlocks: Int = le(header, 0x37C, 2)
+    val fileTableFirst: Int = le(header, 0x37E, 3)
+    val topHash: ByteArray = header.copyOfRange(0x381, 0x395)
+    val totalBlocks: Int = be32(header, 0x395)
+
+    /** 0 = tablas de un bloque (los LIVE y PIRS); 1 = tablas dobles (partidas de consola). */
+    private val shift: Int = if (blockSeparation and 1 == 1) 0 else 1
+
+    private val l0Cache = HashMap<Int, ByteArray>()
+
+    val entries: List<StfsEntry>
+
+    init {
+        if (shift != 0) {
+            throw UserError(
+                "Este paquete es de los que la consola puede modificar (partidas, perfiles) y " +
+                    "usa un reparto de bloques que BD Files todavía no sabe leer.",
+            )
+        }
+        entries = readFileTable()
+    }
+
+    // ------------------------------------------------------------ posiciones
+
+    /** Posición del bloque de datos [n] contando también las tablas, en bloques desde dataStart. */
+    internal fun blockPos(n: Int): Long {
+        var p = ((n + 170) / 170).toLong() + n
+        if (n >= 170) p += (n + 28900) / 28900
+        if (n >= 28900) p += 1
+        return p
+    }
+
+    /** Posición de la tabla de nivel 0 del grupo [g]. */
+    internal fun l0Pos(g: Int): Long {
+        val n = g.toLong() * 170
+        var p = g.toLong() * 171
+        if (n >= 170) p += n / 28900 + 1
+        if (n > 28900) p += 1
+        return p
+    }
+
+    private fun readAt(pos: Long, len: Int): ByteArray {
+        val b = ByteArray(len)
+        raf.seek(dataStart + pos * BLOCK)
+        raf.readFully(b)
+        return b
+    }
+
+    internal fun readBlock(n: Int): ByteArray = readAt(blockPos(n), BLOCK)
+
+    private fun l0Table(g: Int): ByteArray = l0Cache.getOrPut(g) { readAt(l0Pos(g), BLOCK) }
+
+    /** Siguiente bloque de la cadena, o -1 si es el último. */
+    internal fun nextBlock(n: Int): Int {
+        val t = l0Table(n / 170)
+        val o = (n % 170) * 24 + 21
+        val next = ((t[o].toInt() and 0xFF) shl 16) or ((t[o + 1].toInt() and 0xFF) shl 8) or (t[o + 2].toInt() and 0xFF)
+        return if (next == 0xFFFFFF) -1 else next
+    }
+
+    // ------------------------------------------------------------ lista de archivos
+
+    private fun readFileTable(): List<StfsEntry> {
+        if (totalBlocks <= 0) throw UserError("El paquete no tiene datos")
+        val out = ArrayList<StfsEntry>()
+        var n = fileTableFirst
+        var done = false
+        for (i in 0 until fileTableBlocks) {
+            if (n < 0 || n >= totalBlocks) throw UserError("La lista de archivos del paquete está dañada")
+            val block = readBlock(n)
+            for (k in 0 until 64) {
+                val e = block.copyOfRange(k * 64, (k + 1) * 64)
+                val flags = e[0x28].toInt() and 0xFF
+                val nameLen = flags and 0x3F
+                if (nameLen == 0) { done = true; break }
+                val name = String(e, 0, nameLen, Charsets.ISO_8859_1)
+                out.add(
+                    StfsEntry(
+                        index = out.size,
+                        name = name,
+                        isDir = flags and 0x80 != 0,
+                        consecutive = flags and 0x40 != 0,
+                        allocBlocks = le(e, 0x29, 3),
+                        startBlock = le(e, 0x2F, 3),
+                        parent = ((e[0x32].toInt() and 0xFF) shl 8) or (e[0x33].toInt() and 0xFF),
+                        size = be32(e, 0x34).toLong() and 0xFFFFFFFFL,
+                        raw = e,
+                    ),
+                )
+            }
+            if (done) break
+            n = nextBlock(n)
+        }
+        for (e in out) {
+            val parts = ArrayList<String>()
+            var cur: StfsEntry? = e
+            var guard = 0
+            while (cur != null && guard++ < 64) {
+                parts.add(cur.name)
+                cur = if (cur.parent in out.indices && cur.parent != cur.index) out[cur.parent] else null
+            }
+            e.path = parts.reversed().joinToString("/")
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------ leer un archivo de dentro
+
+    /** Los bloques de un archivo, en orden. */
+    internal fun blocksOf(e: StfsEntry): Sequence<Int> = sequence {
+        if (e.isDir || e.allocBlocks == 0) return@sequence
+        if (e.consecutive) {
+            for (i in 0 until e.allocBlocks) yield(e.startBlock + i)
+        } else {
+            var n = e.startBlock
+            var count = 0
+            while (n >= 0 && count < e.allocBlocks) {
+                yield(n)
+                n = nextBlock(n)
+                count++
+            }
+        }
+    }
+
+    /** Lee el contenido del archivo [e] como un flujo. */
+    fun openRead(e: StfsEntry): InputStream {
+        if (e.isDir) throw UserError("“${e.name}” es una carpeta")
+        val it = blocksOf(e).iterator()
+        return object : InputStream() {
+            private var remaining = e.size
+            private var buf = ByteArray(0)
+            private var pos = 0
+            private fun fill(): Boolean {
+                if (remaining <= 0 || !it.hasNext()) return false
+                val n = it.next()
+                if (n < 0 || n >= totalBlocks) throw UserError("Hay un bloque fuera de rango en “${e.name}”")
+                buf = readBlock(n)
+                pos = 0
+                return true
+            }
+            override fun read(): Int {
+                if (pos >= buf.size && !fill()) return -1
+                if (remaining <= 0) return -1
+                remaining--
+                return buf[pos++].toInt() and 0xFF
+            }
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                if (remaining <= 0) return -1
+                if (pos >= buf.size && !fill()) return -1
+                val n = minOf(len.toLong(), (buf.size - pos).toLong(), remaining).toInt()
+                System.arraycopy(buf, pos, b, off, n)
+                pos += n
+                remaining -= n
+                return n
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ comprobar
+
+    /**
+     * Comprueba las huellas de todo el paquete. Devuelve los fallos (vacío = sano).
+     * Cada bloque de datos se compara con la huella que guarda su tabla.
+     */
+    fun verify(report: (done: Int, total: Int) -> Unit = { _, _ -> }, isCancelled: () -> Boolean = { false }): List<String> {
+        val errors = ArrayList<String>()
+        val sha = MessageDigest.getInstance("SHA-1")
+        if (!sha.digest(header.copyOfRange(0x344, dataStart.toInt())).contentEquals(header.copyOfRange(0x32C, 0x340))) {
+            errors.add("La huella de la cabecera no coincide")
+        }
+        var bad = 0
+        for (n in 0 until totalBlocks) {
+            if (isCancelled()) throw CancelledException()
+            val t = l0Table(n / 170)
+            val expect = t.copyOfRange((n % 170) * 24, (n % 170) * 24 + 20)
+            if (!sha.digest(readBlock(n)).contentEquals(expect)) {
+                bad++
+                if (bad <= 20) errors.add("El bloque $n está dañado (su huella no coincide)")
+            }
+            if (n % 256 == 0) report(n, totalBlocks)
+        }
+        if (bad > 20) errors.add("…y ${bad - 20} bloques más dañados")
+        val groups = (totalBlocks + 169) / 170
+        if (groups > 1 && groups <= 170) {
+            val l1 = readAt(171, BLOCK)
+            for (g in 0 until groups) {
+                if (!sha.digest(readAt(l0Pos(g), BLOCK)).contentEquals(l1.copyOfRange(g * 24, g * 24 + 20))) {
+                    errors.add("La tabla de huellas $g no coincide con la de nivel superior")
+                }
+            }
+            if (!sha.digest(l1).contentEquals(topHash)) errors.add("La huella de la tabla superior no coincide con la cabecera")
+        } else if (groups == 1) {
+            if (!sha.digest(readAt(0, BLOCK)).contentEquals(topHash)) errors.add("La huella de la tabla superior no coincide con la cabecera")
+        }
+        return errors
+    }
+
+    /** true si se puede volver a escribir este paquete (por ahora, hasta 28 900 bloques ≈ 118 MB). */
+    val canRewrite: Boolean get() = totalBlocks <= 28900
+
+    override fun close() {
+        runCatching { raf.close() }
+    }
+
+    companion object {
+        const val BLOCK = 0x1000
+
+        fun isStfs(file: File): Boolean = runCatching {
+            if (file.length() < 0xB000) return false
+            file.inputStream().use { s ->
+                val m = ByteArray(4)
+                if (s.read(m) != 4) return false
+                val t = String(m, Charsets.ISO_8859_1)
+                t == "LIVE" || t == "PIRS" || t == "CON "
+            }
+        }.getOrDefault(false)
+
+        /** true si es un paquete y el archivo está entero (los cortados o a medias no se abren). */
+        fun isCompletePackage(file: File): Boolean = runCatching {
+            if (!isStfs(file)) return false
+            file.inputStream().use { s ->
+                val h = ByteArray(0x354)
+                if (s.read(h) < 0x354) return false
+                val start = (be32(h, 0x340) + 0xFFF) and 0xFFF.inv()
+                var content = 0L
+                for (i in 0 until 8) content = (content shl 8) or (h[0x34C + i].toLong() and 0xFF)
+                file.length() >= start + content
+            }
+        }.getOrDefault(false)
+
+        fun open(file: File): StfsPackage {
+            val raf = RandomAccessFile(file, "r")
+            try {
+                val first = ByteArray(0x400)
+                raf.readFully(first)
+                val magic = String(first, 0, 4, Charsets.ISO_8859_1)
+                if (magic != "LIVE" && magic != "PIRS" && magic != "CON ") {
+                    throw UserError("Esto no es un paquete de Xbox 360")
+                }
+                val hs = be32(first, 0x340)
+                val start = (hs + 0xFFF) and 0xFFF.inv()
+                if (hs < 0x400 || start > 0x40000) throw UserError("La cabecera del paquete no es válida")
+                val header = ByteArray(start)
+                raf.seek(0)
+                raf.readFully(header)
+                return StfsPackage(file, raf, header)
+            } catch (e: Exception) {
+                runCatching { raf.close() }
+                throw if (e is UserError) e else UserError("No se pudo leer el paquete: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+        internal fun be32(b: ByteArray, o: Int): Int =
+            ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
+                ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
+
+        internal fun le(b: ByteArray, o: Int, n: Int): Int {
+            var v = 0
+            for (i in n - 1 downTo 0) v = (v shl 8) or (b[o + i].toInt() and 0xFF)
+            return v
+        }
+
+        private fun utf16(b: ByteArray, o: Int, len: Int): String =
+            String(b, o, len, Charsets.UTF_16BE).trimEnd('\u0000').trim()
+
+        /** Nombre legible del tipo de contenido. */
+        fun contentTypeName(t: Int): String = when (t) {
+            0x00000001 -> "Partida guardada"
+            0x00000002 -> "Contenido descargable (DLC)"
+            0x00000003 -> "Contenido de editor"
+            0x00001000 -> "Perfil"
+            0x00004000 -> "Juego instalado"
+            0x00005000 -> "Juego de Xbox original"
+            0x00007000 -> "Juego bajo demanda"
+            0x00090000 -> "Juego instalado"
+            0x000B0000 -> "Actualización del juego (TU)"
+            0x000C0000 -> "Contenido de Xbox Live Arcade"
+            else -> "Tipo %08X".format(t)
+        }
+    }
+}
+
+/** Un archivo o carpeta para escribir en un paquete nuevo. */
+class StfsItem(
+    val name: String,
+    /** Índice (en la lista) de la carpeta que lo contiene, o 0xFFFF si está en la raíz. */
+    val parent: Int,
+    val isDir: Boolean,
+    val size: Long = 0,
+    /** Contenido nuevo; el último bloque se rellena con ceros. */
+    val open: (() -> InputStream)? = null,
+    /** O bien: copiar los bloques tal cual de este archivo de otro paquete. */
+    val copyOf: Pair<StfsPackage, StfsEntry>? = null,
+    /** Entrada original, para conservar las fechas. */
+    val template: ByteArray? = null,
+)
+
+object StfsWriter {
+    private const val BLOCK = StfsPackage.BLOCK
+
+    /** Volver a montar [src] cambiando algunos archivos por otros (clave: índice de la entrada). */
+    fun rebuild(
+        src: StfsPackage,
+        replacements: Map<Int, File>,
+        out: File,
+        report: (OpProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): OpResult {
+        val items = src.entries.map { e ->
+            val rep = replacements[e.index]
+            when {
+                e.isDir -> StfsItem(e.name, e.parent, true, template = e.raw)
+                rep != null -> StfsItem(e.name, e.parent, false, rep.length(), { rep.inputStream().buffered() }, template = e.raw)
+                else -> StfsItem(e.name, e.parent, false, e.size, copyOf = src to e, template = e.raw)
+            }
+        }
+        return build(src.header, items, out, report, isCancelled)
+    }
+
+    /**
+     * Escribe un paquete completo. Reparte los bloques de forma consecutiva y recalcula
+     * todas las huellas (bloques, tablas, tabla superior y cabecera).
+     * La firma de Microsoft de la cabecera no se puede volver a generar: se deja la que había.
+     */
+    fun build(
+        headerTemplate: ByteArray,
+        items: List<StfsItem>,
+        out: File,
+        report: (OpProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): OpResult {
+        val headerSize = StfsPackage.be32(headerTemplate, 0x340)
+        val dataStart = (headerSize + 0xFFF) and 0xFFF.inv()
+        require(headerTemplate.size >= dataStart) { "Cabecera incompleta" }
+        if ((headerTemplate[0x37B].toInt() and 1) != 1) {
+            throw UserError("Este tipo de paquete todavía no se puede volver a escribir.")
+        }
+
+        // Reparto de bloques: primero la lista de archivos, luego cada archivo seguido.
+        val ftBlocks = maxOf(1, (items.size + 63) / 64)
+        val alloc = IntArray(items.size)
+        val start = IntArray(items.size)
+        var next = ftBlocks
+        for ((i, it) in items.withIndex()) {
+            if (it.isDir) continue
+            alloc[i] = ((it.size + BLOCK - 1) / BLOCK).toInt()
+            start[i] = if (alloc[i] == 0) 0 else next
+            next += alloc[i]
+        }
+        val total = next
+        if (total > 28900) {
+            throw UserError(
+                "Este paquete es demasiado grande para volver a escribirlo (más de 118 MB). " +
+                    "Abrirlo y sacar archivos sí funciona; guardar cambios en paquetes grandes todavía no está comprobado.",
+            )
+        }
+        val groups = (total + 169) / 170
+
+        fun blockPos(n: Int): Long {
+            var p = ((n + 170) / 170).toLong() + n
+            if (n >= 170) p += (n + 28900) / 28900
+            return p
+        }
+        fun l0Pos(g: Int): Long = if (g == 0) 0L else 172L + (g - 1) * 171L
+
+        val sha = MessageDigest.getInstance("SHA-1")
+        val hashes = ByteArray(total * 20)
+        val nextOf = IntArray(total) { 0xFFFFFF }
+        val tmp = File(out.parentFile, out.name + ".tmp")
+        val totalBytes = total.toLong() * BLOCK
+        val startTime = System.currentTimeMillis()
+        var written = 0
+        var lastReport = 0L
+
+        fun progress(name: String) {
+            val now = System.currentTimeMillis()
+            if (now - lastReport < 100 && written < total) return
+            lastReport = now
+            val elapsed = ((now - startTime) / 1000).coerceAtLeast(1)
+            val done = written.toLong() * BLOCK
+            val speed = done.toDouble() / elapsed
+            report(
+                OpProgress(
+                    action = "Montando el paquete",
+                    currentName = name,
+                    doneBytes = done,
+                    totalBytes = totalBytes,
+                    bytesPerSecond = speed,
+                    elapsedSeconds = elapsed,
+                    remainingSeconds = if (speed > 1) ((totalBytes - done) / speed).toLong() else -1,
+                    fraction = (done.toFloat() / totalBytes).coerceIn(0f, 1f),
+                ),
+            )
+        }
+
+        try {
+            RandomAccessFile(tmp, "rw").use { raf ->
+                raf.setLength(0)
+                raf.write(headerTemplate, 0, dataStart)
+
+                fun putBlock(n: Int, data: ByteArray) {
+                    raf.seek(dataStart + blockPos(n) * BLOCK)
+                    raf.write(data)
+                    System.arraycopy(sha.digest(data), 0, hashes, n * 20, 20)
+                    written++
+                }
+
+                // Lista de archivos
+                val ft = ByteArray(ftBlocks * BLOCK)
+                for ((i, it) in items.withIndex()) {
+                    val e = ByteArray(64)
+                    it.template?.copyInto(e, 0, 0, 64)
+                    e.fill(0, 0, 0x28)
+                    val nameBytes = it.name.toByteArray(Charsets.ISO_8859_1)
+                    require(nameBytes.size in 1..40) { "Nombre no válido: ${it.name}" }
+                    nameBytes.copyInto(e, 0)
+                    e[0x28] = (nameBytes.size or 0x40 or (if (it.isDir) 0x80 else 0)).toByte()
+                    putLe(e, 0x29, 3, alloc[i])
+                    putLe(e, 0x2C, 3, alloc[i])
+                    putLe(e, 0x2F, 3, start[i])
+                    e[0x32] = (it.parent shr 8).toByte(); e[0x33] = it.parent.toByte()
+                    val size = if (it.isDir) 0L else it.size
+                    e[0x34] = (size shr 24).toByte(); e[0x35] = (size shr 16).toByte()
+                    e[0x36] = (size shr 8).toByte(); e[0x37] = size.toByte()
+                    e.copyInto(ft, i * 64)
+                }
+                for (b in 0 until ftBlocks) {
+                    putBlock(b, ft.copyOfRange(b * BLOCK, (b + 1) * BLOCK))
+                    nextOf[b] = if (b == ftBlocks - 1) 0xFFFFFF else b + 1
+                }
+
+                // Datos de cada archivo
+                val buf = ByteArray(BLOCK)
+                for ((i, it) in items.withIndex()) {
+                    if (it.isDir || alloc[i] == 0) continue
+                    var n = start[i]
+                    val copy = it.copyOf
+                    if (copy != null) {
+                        val (pkg, entry) = copy
+                        for (srcBlock in pkg.blocksOf(entry)) {
+                            if (isCancelled()) throw CancelledException()
+                            putBlock(n, pkg.readBlock(srcBlock))
+                            nextOf[n] = if (n == start[i] + alloc[i] - 1) 0xFFFFFF else n + 1
+                            n++
+                            progress(it.name)
+                        }
+                    } else {
+                        (it.open ?: throw IllegalStateException("Sin contenido: ${it.name}")).invoke().use { input ->
+                            for (k in 0 until alloc[i]) {
+                                if (isCancelled()) throw CancelledException()
+                                buf.fill(0)
+                                var got = 0
+                                while (got < BLOCK) {
+                                    val r = input.read(buf, got, BLOCK - got)
+                                    if (r < 0) break
+                                    got += r
+                                }
+                                putBlock(n, buf.copyOf())
+                                nextOf[n] = if (k == alloc[i] - 1) 0xFFFFFF else n + 1
+                                n++
+                                progress(it.name)
+                            }
+                        }
+                    }
+                    if (n != start[i] + alloc[i]) {
+                        throw UserError("“${it.name}” no tiene los bloques que dice tener, el paquete de origen está dañado")
+                    }
+                }
+
+                // Tablas de huellas de nivel 0
+                val l0 = ArrayList<ByteArray>()
+                for (g in 0 until groups) {
+                    val t = ByteArray(BLOCK)
+                    for (i in 0 until 170) {
+                        val n = g * 170 + i
+                        if (n >= total) break
+                        System.arraycopy(hashes, n * 20, t, i * 24, 20)
+                        t[i * 24 + 20] = 0x80.toByte()
+                        val nx = nextOf[n]
+                        t[i * 24 + 21] = (nx shr 16).toByte(); t[i * 24 + 22] = (nx shr 8).toByte(); t[i * 24 + 23] = nx.toByte()
+                    }
+                    l0.add(t)
+                }
+                val top: ByteArray
+                if (groups == 1) {
+                    putBe32(l0[0], 4080, total)
+                    top = l0[0]
+                } else {
+                    val l1 = ByteArray(BLOCK)
+                    for (g in 0 until groups) System.arraycopy(sha.digest(l0[g]), 0, l1, g * 24, 20)
+                    putBe32(l1, 4080, total)
+                    raf.seek(dataStart + 171L * BLOCK)
+                    raf.write(l1)
+                    top = l1
+                }
+                for (g in 0 until groups) {
+                    raf.seek(dataStart + l0Pos(g) * BLOCK)
+                    raf.write(l0[g])
+                }
+
+                // Cabecera
+                val h = headerTemplate.copyOf(dataStart)
+                h[0x37C] = ftBlocks.toByte(); h[0x37D] = (ftBlocks shr 8).toByte()
+                putLe(h, 0x37E, 3, 0)
+                sha.digest(top).copyInto(h, 0x381)
+                putBe32(h, 0x395, total)
+                putBe32(h, 0x399, 0)
+                val fileLength = dataStart + (blockPos(total - 1) + 1) * BLOCK
+                val content = fileLength - dataStart
+                for (k in 0 until 8) h[0x34C + k] = (content shr (56 - 8 * k)).toByte()
+                sha.digest(h.copyOfRange(0x344, dataStart)).copyInto(h, 0x32C)
+                raf.seek(0)
+                raf.write(h)
+                raf.setLength(fileLength)
+            }
+            if (out.exists() && !out.delete()) throw UserError("No se pudo sustituir el archivo anterior")
+            if (!tmp.renameTo(out)) throw UserError("No se pudo guardar el paquete nuevo")
+        } catch (e: Throwable) {
+            tmp.delete()
+            throw e
+        }
+        return OpResult("Paquete montado", "${items.count { !it.isDir }} archivos en “${out.name}” ($total bloques).")
+    }
+
+    private fun putLe(b: ByteArray, o: Int, n: Int, v: Int) {
+        for (i in 0 until n) b[o + i] = (v shr (8 * i)).toByte()
+    }
+
+    private fun putBe32(b: ByteArray, o: Int, v: Int) {
+        b[o] = (v shr 24).toByte(); b[o + 1] = (v shr 16).toByte(); b[o + 2] = (v shr 8).toByte(); b[o + 3] = v.toByte()
+    }
+}
+
+/** Operaciones de alto nivel sobre paquetes, para la pantalla. */
+object StfsOps {
+
+    /** Saca [only] (rutas) o todo si es null a [destDir]. */
+    fun extract(
+        file: File,
+        destDir: File,
+        only: Set<String>? = null,
+        report: (OpProgress) -> Unit,
+        isCancelled: () -> Boolean,
+    ): OpResult {
+        StfsPackage.open(file).use { pkg ->
+            val wanted = pkg.entries.filter { e ->
+                !e.isDir && (only == null || only.any { e.path == it || e.path.startsWith("$it/") })
+            }
+            val total = wanted.sumOf { it.size }.coerceAtLeast(1)
+            var done = 0L
+            val start = System.currentTimeMillis()
+            val errors = ArrayList<String>()
+            var count = 0
+            val canonicalDest = destDir.apply { mkdirs() }.canonicalPath
+            val buf = ByteArray(256 * 1024)
+            for (e in wanted) {
+                if (isCancelled()) throw CancelledException()
+                val target = File(destDir, e.path)
+                if (!target.canonicalPath.startsWith(canonicalDest)) {
+                    errors.add("${e.path}: ruta no permitida, se omitió")
+                    continue
+                }
+                target.parentFile?.mkdirs()
+                try {
+                    pkg.openRead(e).use { input ->
+                        target.outputStream().buffered(256 * 1024).use { out ->
+                            while (true) {
+                                if (isCancelled()) throw CancelledException()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
+                                val speed = done.toDouble() / elapsed
+                                report(
+                                    OpProgress(
+                                        action = "Extrayendo",
+                                        currentName = e.name,
+                                        doneBytes = done,
+                                        totalBytes = total,
+                                        doneFiles = count,
+                                        totalFiles = wanted.size,
+                                        bytesPerSecond = speed,
+                                        elapsedSeconds = elapsed,
+                                        remainingSeconds = if (speed > 1) ((total - done) / speed).toLong() else -1,
+                                        fraction = (done.toFloat() / total).coerceIn(0f, 1f),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    count++
+                } catch (c: CancelledException) {
+                    throw c
+                } catch (ex: Exception) {
+                    errors.add("${e.path}: ${ex.message ?: "no se pudo extraer"}")
+                }
+            }
+            return OpResult("Extraído", "$count archivo${if (count == 1) "" else "s"} en “${destDir.name}”.", errors)
+        }
+    }
+
+    fun test(file: File, report: (OpProgress) -> Unit, isCancelled: () -> Boolean): OpResult {
+        StfsPackage.open(file).use { pkg ->
+            val start = System.currentTimeMillis()
+            val errors = pkg.verify(
+                report = { done, total ->
+                    val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
+                    report(
+                        OpProgress(
+                            action = "Comprobando",
+                            currentName = file.name,
+                            doneBytes = done.toLong() * StfsPackage.BLOCK,
+                            totalBytes = total.toLong() * StfsPackage.BLOCK,
+                            elapsedSeconds = elapsed,
+                            fraction = (done.toFloat() / total).coerceIn(0f, 1f),
+                        ),
+                    )
+                },
+                isCancelled = isCancelled,
+            )
+            val note = if (pkg.totalBlocks > 28900) {
+                "\n\nAviso: este paquete es grande y la tabla superior de huellas no se comprueba todavía."
+            } else ""
+            return if (errors.isEmpty()) {
+                OpResult("Paquete en buen estado", "${pkg.totalBlocks} bloques comprobados, todas las huellas coinciden.$note")
+            } else {
+                OpResult("Se encontraron problemas", "El paquete tiene huellas que no coinciden:", errors)
+            }
+        }
+    }
+
+    /**
+     * Cambia el archivo [entryPath] del paquete por [replacement].
+     * El paquete original se queda con el nombre «.copia» por si algo sale mal.
+     */
+    fun replace(
+        file: File,
+        entryPath: String,
+        replacement: File,
+        report: (OpProgress) -> Unit,
+        isCancelled: () -> Boolean,
+    ): OpResult {
+        val newFile = File(file.parentFile, file.name + ".nuevo")
+        val result = StfsPackage.open(file).use { pkg ->
+            val target = pkg.entries.firstOrNull { it.path == entryPath && !it.isDir }
+                ?: throw UserError("No está “$entryPath” dentro del paquete")
+            if (!pkg.canRewrite) {
+                throw UserError(
+                    "Este paquete es grande (más de 118 MB). Se puede abrir y sacar archivos, " +
+                        "pero guardar cambios todavía no está comprobado en paquetes de este tamaño.",
+                )
+            }
+            StfsWriter.rebuild(pkg, mapOf(target.index to replacement), newFile, report, isCancelled)
+        }
+        // Comprobación del resultado antes de tocar nada
+        val problems = StfsPackage.open(newFile).use { it.verify() }
+        if (problems.isNotEmpty()) {
+            newFile.delete()
+            throw UserError("El paquete nuevo salió mal y se descartó: ${problems.first()}")
+        }
+        val backup = uniqueSibling(file, ".copia")
+        if (!file.renameTo(backup)) {
+            newFile.delete()
+            throw UserError("No se pudo guardar la copia del original")
+        }
+        if (!newFile.renameTo(file)) {
+            backup.renameTo(file)
+            throw UserError("No se pudo poner el paquete nuevo en su sitio. El original sigue como estaba.")
+        }
+        return OpResult(
+            "Archivo reemplazado",
+            "“${entryPath.substringAfterLast('/')}” se cambió dentro de “${file.name}”.\n" +
+                "El paquete anterior quedó guardado como “${backup.name}”.",
+            result.errors,
+        )
+    }
+
+    private fun uniqueSibling(file: File, suffix: String): File {
+        var f = File(file.parentFile, file.name + suffix)
+        var i = 2
+        while (f.exists()) f = File(file.parentFile, "${file.name}$suffix$i").also { i++ }
+        return f
+    }
+}

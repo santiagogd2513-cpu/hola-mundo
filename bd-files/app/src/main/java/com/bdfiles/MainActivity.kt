@@ -35,6 +35,7 @@ import com.bdfiles.core.StorageVolumes
 import com.bdfiles.ui.AppPermissionsScreen
 import com.bdfiles.ui.ArchiveMenuSheet
 import com.bdfiles.ui.BigFileMenuSheet
+import com.bdfiles.ui.StfsMenuSheet
 import com.bdfiles.ui.ArchiveSheet
 import com.bdfiles.ui.BrowserScreen
 import com.bdfiles.ui.CloudScreen
@@ -129,6 +130,7 @@ private fun AppRoot(vm: AppViewModel) {
         when {
             vm.viewer != null -> vm.viewer = null
             vm.archiveMenu != null -> vm.archiveMenu = null
+            vm.stfsMenu != null -> vm.stfsMenu = null
             vm.bigFileMenu != null -> vm.bigFileMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
@@ -167,6 +169,19 @@ private fun AppRoot(vm: AppViewModel) {
         )
     }
 
+    vm.stfsMenu?.let { item ->
+        StfsMenuSheet(
+            item = item,
+            info = vm.stfsInfo,
+            onDismiss = { vm.stfsMenu = null },
+            onView = { vm.browseStfs(item) },
+            onExtractHere = { vm.extractStfs(item, false) },
+            onExtractNewFolder = { vm.extractStfs(item, true) },
+            onTest = { vm.testStfs(item) },
+            onSplit = { vm.stfsMenu = null; vm.splitFile(item) },
+        )
+    }
+
     vm.bigFileMenu?.let { item ->
         BigFileMenuSheet(
             item = item,
@@ -183,10 +198,15 @@ private fun AppRoot(vm: AppViewModel) {
             item = item,
             entries = vm.archiveEntries,
             error = vm.archiveError,
-            canEdit = Archives.formatOf(item.name)?.canWrite == true,
+            canEdit = !vm.archiveIsStfs && Archives.formatOf(item.name)?.canWrite == true,
             onDismiss = { vm.closeArchive() },
-            onExtractAll = { newFolder -> vm.extractArchive(item, newFolder) },
-            onExtractMarked = { paths -> vm.extractMarked(item, paths) },
+            onExtractAll = { newFolder ->
+                if (vm.archiveIsStfs) vm.extractStfs(item, newFolder) else vm.extractArchive(item, newFolder)
+            },
+            onExtractMarked = { paths ->
+                if (vm.archiveIsStfs) vm.extractStfs(item, false, paths) else vm.extractMarked(item, paths)
+            },
+            onReplaceMarked = if (vm.archiveIsStfs) ({ path -> vm.replaceInStfs(item, path) }) else null,
             onRemove = { paths -> vm.removeFromArchive(item, paths) },
             onCopyMove = { paths, dest, move -> vm.copyMoveInArchive(item, paths, dest, move) },
         )

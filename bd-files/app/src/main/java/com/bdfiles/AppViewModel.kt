@@ -29,6 +29,8 @@ import com.bdfiles.core.OpResult
 import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.SafSource
 import com.bdfiles.core.ShizukuSource
+import com.bdfiles.core.StfsOps
+import com.bdfiles.core.StfsPackage
 import com.bdfiles.core.StorageVolumes
 import com.bdfiles.core.UserError
 import com.bdfiles.core.joinPath
@@ -157,6 +159,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var itemMenu by mutableStateOf<FileItem?>(null)
     /** Comprimido sobre el que se ha tocado: enseña el menú (ver, extraer, comprobar). */
     var archiveMenu by mutableStateOf<FileItem?>(null)
+
+    /** Paquete de Xbox 360 sobre el que se ha tocado: y lo que se sabe de él. */
+    var stfsMenu by mutableStateOf<FileItem?>(null)
+    var stfsInfo by mutableStateOf<StfsInfo?>(null)
+    /** true si la lista de «Ver» es de un paquete de Xbox 360 y no de un comprimido. */
+    var archiveIsStfs by mutableStateOf(false)
+
+    class StfsInfo(val game: String, val title: String, val type: String, val blocks: Int, val canRewrite: Boolean, val files: Int)
 
     /** Archivo pesado sobre el que se ha tocado: enseña ver, dividir, etc. */
     var bigFileMenu by mutableStateOf<FileItem?>(null)
@@ -481,6 +491,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         if (Archives.isArchive(item.name) && (item.sourceId == "local" || item.sourceId.startsWith("vol:"))) {
             archiveMenu = item
+            return
+        }
+        if (!item.isDir && item.size >= 0xB000 &&
+            (item.sourceId == "local" || item.sourceId.startsWith("vol:")) &&
+            item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
+            StfsPackage.isCompletePackage(File(item.path))
+        ) {
+            openStfsMenu(item)
             return
         }
         if (item.size > BIG_FILE_BYTES) {
@@ -872,7 +890,117 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------- paquetes de Xbox 360
+
+    private fun openStfsMenu(item: FileItem) {
+        stfsMenu = item
+        stfsInfo = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                StfsPackage.open(File(item.path)).use { p ->
+                    StfsInfo(
+                        game = p.displayName.ifBlank { p.titleName },
+                        title = p.titleName,
+                        type = StfsPackage.contentTypeName(p.contentType),
+                        blocks = p.totalBlocks,
+                        canRewrite = p.canRewrite,
+                        files = p.entries.count { !it.isDir },
+                    )
+                }
+            }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { stfsInfo = it }.onFailure {
+                    stfsMenu = null
+                    message = it.message ?: "No se pudo leer el paquete."
+                }
+            }
+        }
+    }
+
+    fun browseStfs(item: FileItem) {
+        stfsMenu = null
+        archiveToBrowse = item
+        archiveIsStfs = true
+        archiveEntries = null
+        archiveError = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                StfsPackage.open(File(item.path)).use { p ->
+                    p.entries.map { com.bdfiles.core.ArchiveEntry(it.path, it.isDir, it.size, 0) }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { archiveEntries = it }.onFailure { archiveError = it.message }
+            }
+        }
+    }
+
+    private fun stfsFolder(item: FileItem, newFolder: Boolean): File? {
+        val parent = File(item.path).parentFile ?: return null
+        if (!newFolder) return parent
+        val base = item.name.substringBeforeLast('.', item.name).ifBlank { "paquete" }
+        var dest = File(parent, base)
+        var n = 2
+        while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
+        return dest
+    }
+
+    fun extractStfs(item: FileItem, newFolder: Boolean, only: Set<String>? = null) {
+        closeArchive()
+        val dest = stfsFolder(item, newFolder && only == null) ?: return
+        runTask {
+            val r = StfsOps.extract(
+                File(item.path), dest, only,
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun testStfs(item: FileItem) {
+        stfsMenu = null
+        runTask {
+            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
+            val r = StfsOps.test(File(item.path), { _progress.value = it }, { cancelRequested })
+            withContext(Dispatchers.Main + NonCancellable) { result = r }
+        }
+    }
+
+    /** Cambia un archivo de dentro del paquete por el que se haya copiado en el explorador. */
+    fun replaceInStfs(item: FileItem, entryPath: String) {
+        val clip = clipboard
+        val newItem = clip?.items?.singleOrNull()
+        if (clip == null || newItem == null || newItem.isDir || clip.isMove) {
+            message = "Primero copia en el explorador el archivo nuevo (uno solo) con «Copiar», y vuelve a probar."
+            return
+        }
+        if (clip.sourceId != "local" && !clip.sourceId.startsWith("vol:")) {
+            message = "El archivo nuevo tiene que estar en el móvil, no en un servidor."
+            return
+        }
+        val replacement = File(newItem.path)
+        confirm = ConfirmRequest(
+            title = "¿Reemplazar “${entryPath.substringAfterLast('/')}”?",
+            text = "Se cambia por “${newItem.name}” (${formatSize(newItem.size)}) dentro de “${item.name}”. " +
+                "El paquete de ahora se queda guardado como copia, por si algo sale mal.",
+            confirmLabel = "Reemplazar",
+            danger = false,
+            onConfirm = {
+                closeArchive()
+                runTask {
+                    val r = StfsOps.replace(
+                        File(item.path), entryPath, replacement,
+                        report = { _progress.value = it }, isCancelled = { cancelRequested },
+                    )
+                    withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+                }
+            },
+        )
+    }
+
     fun closeArchive() {
+        archiveIsStfs = false
+        stfsMenu = null
         archiveMenu = null
         bigFileMenu = null
         archiveToBrowse = null

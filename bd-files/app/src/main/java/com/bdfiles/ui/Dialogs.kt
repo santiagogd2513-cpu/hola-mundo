@@ -513,6 +513,69 @@ fun ArchiveMenuSheet(
     }
 }
 
+/** Menú que sale al tocar un paquete de Xbox 360 (juego instalado, TU, DLC…). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StfsMenuSheet(
+    item: FileItem,
+    info: com.bdfiles.AppViewModel.StfsInfo?,
+    onDismiss: () -> Unit,
+    onView: () -> Unit,
+    onExtractHere: () -> Unit,
+    onExtractNewFolder: () -> Unit,
+    onTest: () -> Unit,
+    onSplit: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+            Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🎮", fontSize = 26.sp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        if (info == null) "Leyendo el paquete…"
+                        else "Paquete de Xbox 360 · ${formatSize(item.size)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BD.TextLow,
+                    )
+                }
+            }
+            if (info != null) {
+                Column(Modifier.padding(horizontal = 22.dp, vertical = 8.dp)) {
+                    Text(info.game, color = BD.Cyan, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${info.type} · ${info.files} archivo${if (info.files == 1) "" else "s"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BD.TextLow,
+                    )
+                    if (!info.canRewrite) {
+                        Text(
+                            "Es grande: se puede abrir y sacar archivos, pero guardar cambios dentro todavía no.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BD.Warning,
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = BD.Outline)
+            if (info != null) {
+                SheetAction(
+                    "👁️", "Ver",
+                    if (info.canRewrite) "Mirar lo que hay dentro, sacar archivos o cambiar uno" else "Mirar lo que hay dentro y sacar archivos",
+                ) { onView() }
+                SheetAction("📤", "Extraer todo aquí", "Deja el contenido en esta carpeta") { onExtractHere() }
+                SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del paquete") { onExtractNewFolder() }
+                SheetAction("✅", "Comprobar", "Revisa las huellas de todo el paquete") { onTest() }
+                if (item.size > 25L * 1024 * 1024) {
+                    SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
+                }
+            }
+        }
+    }
+}
+
 /** Menú que sale al tocar un archivo pesado (un .rpf, un paquete…). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -558,6 +621,8 @@ fun ArchiveSheet(
     onExtractMarked: (Set<String>) -> Unit,
     onRemove: (Set<String>) -> Unit,
     onCopyMove: (paths: Set<String>, destDir: String, move: Boolean) -> Unit,
+    /** Solo en paquetes de Xbox 360: cambiar un archivo de dentro por el que se haya copiado. */
+    onReplaceMarked: ((String) -> Unit)? = null,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val marked = remember { mutableStateOf(setOf<String>()) }
@@ -620,6 +685,15 @@ fun ArchiveSheet(
             } else {
                 SheetAction("⬇️", "Extraer lo marcado (${marked.value.size})", "Lo deja en la carpeta donde está el comprimido") {
                     onExtractMarked(marked.value)
+                }
+                if (onReplaceMarked != null && marked.value.size == 1) {
+                    val only = marked.value.first()
+                    if (rows.any { it.first == only && !it.second }) {
+                        SheetAction(
+                            "🔁", "Reemplazar por el archivo copiado",
+                            "Antes copia el archivo nuevo en el explorador (Copiar)",
+                        ) { onReplaceMarked(only) }
+                    }
                 }
                 if (canEdit) {
                     SheetAction("📋", "Copiar a otra carpeta del comprimido…") { choosingDest.value = false }
