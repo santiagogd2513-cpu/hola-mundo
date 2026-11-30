@@ -16,6 +16,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.bdfiles.AppViewModel
 import com.bdfiles.core.Archives
 import com.bdfiles.core.FileItem
+import com.bdfiles.core.StfsPackage
 import com.bdfiles.core.formatSize
 import com.bdfiles.data.Shortcut
 import com.bdfiles.ui.theme.BD
@@ -33,8 +35,15 @@ import com.bdfiles.ui.theme.BD
 @Composable
 fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isArchive = Archives.isArchive(item.name) && item.sourceId == "local"
-    val canEdit = Archives.formatOf(item.name)?.canWrite == true
+    val inArc = item.sourceId.startsWith("arc:")
+    val local = item.sourceId == "local" || item.sourceId.startsWith("vol:")
+    val isArchive = !inArc && !item.isDir && local && Archives.isArchive(item.name)
+    // Paquete de Xbox 360 (juego instalado, TU, DLC…): se comprueba mirando su cabecera.
+    val isPackage = remember(item.key) {
+        !inArc && !isArchive && !item.isDir && local && item.size >= 0xB000 &&
+            item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
+            StfsPackage.isCompletePackage(java.io.File(item.path))
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
         Column(
@@ -66,6 +75,20 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
             }
             Spacer(Modifier.height(10.dp))
             HorizontalDivider(color = BD.Outline)
+
+            // Dentro de un comprimido solo tiene sentido esto.
+            if (inArc) {
+                SheetAction("📤", "Extraer", "Lo deja en la carpeta donde está el comprimido") {
+                    onDismiss(); vm.selected.clear(); vm.selected.add(item); vm.extractSelection()
+                }
+                if (!item.isDir) {
+                    SheetAction("👁️", "Ver por dentro", "Texto o hexadecimal") { onDismiss(); vm.viewFile(item) }
+                }
+                SheetAction("✏️", "Renombrar") { onDismiss(); vm.askRename(item) }
+                SheetAction("ℹ️", "Información") { vm.infoItem = item; onDismiss() }
+                SheetAction("🗑️", "Borrar", danger = true) { onDismiss(); vm.askDelete(listOf(item)) }
+                return@Column
+            }
 
             // Marcar la carpeta: anclar y favoritos
             if (item.isDir) {
@@ -100,10 +123,24 @@ fun ItemMenuSheet(vm: AppViewModel, item: FileItem, onDismiss: () -> Unit) {
 
             HorizontalDivider(color = BD.Outline)
 
-            if (isArchive) {
-                SheetAction("🗜️", "Ver dentro del comprimido", "Extraer todo o solo algunas cosas") {
-                    vm.archiveToBrowse = item
-                    onDismiss()
+            if (isArchive || isPackage) {
+                SheetAction(
+                    if (isPackage) "🎮" else "🗜️", "Abrir como carpeta",
+                    "Mira lo de dentro como una carpeta más",
+                ) { onDismiss(); vm.openArchiveFolder(item) }
+                SheetAction("📤", "Extraer aquí", "Deja todo el contenido en esta carpeta") {
+                    onDismiss(); if (isPackage) vm.extractStfs(item, false) else vm.extractArchive(item, false)
+                }
+                SheetAction("📂", "Extraer en una carpeta nueva", "Con el nombre sin la extensión") {
+                    onDismiss(); if (isPackage) vm.extractStfs(item, true) else vm.extractArchive(item, true)
+                }
+                SheetAction("✅", "Comprobar", "Revisa que no está dañado") {
+                    onDismiss(); if (isPackage) vm.testStfs(item) else vm.testArchive(item)
+                }
+                if (item.size > 25L * 1024 * 1024) {
+                    SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") {
+                        onDismiss(); vm.splitFile(item)
+                    }
                 }
             }
             if (!item.isDir) {

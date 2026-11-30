@@ -668,6 +668,45 @@ object Archives {
         }
     }
 
+    /** Cambia el nombre de un archivo o carpeta dentro de un ZIP (rutas con "/", sin barra inicial). */
+    fun renameInZip(zipFile: File, entryPath: String, newName: String) {
+        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
+            throw UserError("Solo se puede renombrar dentro de comprimidos ZIP.")
+        }
+        val clean = entryPath.trim('/')
+        if (newName.isBlank() || newName.contains('/') || newName.contains('\\')) {
+            throw UserError("El nombre no es válido")
+        }
+        val parent = clean.substringBeforeLast('/', "")
+        val prefix = if (parent.isEmpty()) "" else "$parent/"
+        val newBase = prefix + newName
+        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
+        try {
+            ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
+                ZipFile.builder().setFile(zipFile).get().use { zip ->
+                    val all = zip.entries.asSequence().map { it.name.trimEnd('/') }.toHashSet()
+                    if (newBase in all && newBase != clean) throw UserError("Ya existe “$newName” en esa carpeta")
+                    for (e in zip.entries) {
+                        val name = e.name.trimEnd('/')
+                        val renamed = when {
+                            name == clean -> newBase
+                            name.startsWith("$clean/") -> newBase + name.removePrefix(clean)
+                            else -> name
+                        }
+                        val outName = if (e.isDirectory) "$renamed/" else renamed
+                        out.putNextEntry(ZipEntry(outName).also { it.time = e.time })
+                        if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
+                        out.closeEntry()
+                    }
+                }
+            }
+            if (!zipFile.delete() || !temp.renameTo(zipFile)) throw UserError("No se pudo sustituir el comprimido original")
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
+    }
+
     /** Saca un archivo concreto del comprimido a un destino (para abrirlo o verlo). */
     fun extractSingle(archive: File, entryPath: String, target: File) {
         val format = formatOf(archive.name) ?: throw UserError("Comprimido no reconocido")

@@ -84,6 +84,8 @@ import com.bdfiles.ui.theme.BD
 fun BrowserScreen(vm: AppViewModel) {
     val tab = vm.activeTab ?: return
     val selecting = vm.selected.isNotEmpty()
+    // Dentro de un comprimido o paquete: la barra de herramientas es otra.
+    val inArchive = tab.sourceId.startsWith("arc:")
     val revision = vm.uiRevision
     var quickMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -94,7 +96,9 @@ fun BrowserScreen(vm: AppViewModel) {
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column(Modifier.background(BD.headerGradient())) {
-                if (selecting) {
+                if (selecting && inArchive) {
+                    ArchiveSelectionBar(vm, onMore = { moreMenu = true }, moreOpen = moreMenu, onCloseMore = { moreMenu = false })
+                } else if (selecting) {
                     SelectionBar(vm, onMore = { moreMenu = true }, moreOpen = moreMenu, onCloseMore = { moreMenu = false })
                 } else {
                     NormalBar(
@@ -109,7 +113,18 @@ fun BrowserScreen(vm: AppViewModel) {
             }
         },
         floatingActionButton = {
-            if (!selecting && !vm.searching) {
+            if (inArchive) {
+                // Dentro de un comprimido no se crean carpetas ni archivos vacíos: solo se pega.
+                if (!selecting && !vm.searching && vm.clipboard != null && vm.source(tab.sourceId).canWrite) {
+                    ExtendedFloatingActionButton(
+                        onClick = { vm.paste() },
+                        containerColor = BD.Cyan,
+                        contentColor = Color(0xFF00242B),
+                        icon = { Icon(Icons.Filled.ContentPaste, null) },
+                        text = { Text("Pegar aquí") },
+                    )
+                }
+            } else if (!selecting && !vm.searching) {
                 CreateFab(
                     open = fabOpen,
                     hasClipboard = vm.clipboard != null,
@@ -163,7 +178,7 @@ fun BrowserScreen(vm: AppViewModel) {
                         Text("Carpeta vacía", color = BD.TextLow)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "Usa el botón + para crear algo",
+                            if (inArchive) "No hay nada aquí dentro" else "Usa el botón + para crear algo",
                             style = MaterialTheme.typography.bodySmall,
                             color = BD.TextLow,
                         )
@@ -245,7 +260,7 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
         title = {
             Column {
                 Text(
-                    nameOf(tab.path).ifEmpty { vm.source(tab.sourceId).title },
+                    if (tab.path == "/") vm.source(tab.sourceId).title else nameOf(tab.path),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -430,6 +445,60 @@ private fun SelectionBar(vm: AppViewModel, onMore: () -> Unit, moreOpen: Boolean
                             onClick = { vm.paste(); onCloseMore() },
                         )
                     }
+                }
+            }
+        },
+    )
+}
+
+/**
+ * Barra de selección dentro de un comprimido o paquete: extraer, borrar, renombrar e información.
+ * Los tres puntos solo llevan a los ajustes, para no salir del comprimido a buscarlos.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArchiveSelectionBar(vm: AppViewModel, onMore: () -> Unit, moreOpen: Boolean, onCloseMore: () -> Unit) {
+    val n = vm.selected.size
+    val one = vm.selected.singleOrNull()
+    val canWrite = vm.activeTab?.let { vm.source(it.sourceId).canWrite } == true
+    TopAppBar(
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+        navigationIcon = {
+            IconButton(onClick = { vm.clearSelection() }) {
+                Icon(Icons.Filled.Close, "Quitar selección", tint = BD.TextHigh)
+            }
+        },
+        title = {
+            Text(
+                "$n seleccionado${if (n == 1) "" else "s"}",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        actions = {
+            IconButton(onClick = { vm.extractSelection() }) {
+                Icon(ExtractIcon, "Extraer", tint = BD.Cyan)
+            }
+            IconButton(onClick = { vm.askDelete(vm.selected.toList()) }) {
+                Icon(Icons.Filled.Delete, "Borrar", tint = if (canWrite) BD.Danger else BD.TextLow)
+            }
+            if (one != null) {
+                IconButton(onClick = { vm.askRename(one) }) {
+                    Icon(Icons.Filled.Edit, "Renombrar", tint = if (canWrite) BD.PinkSoft else BD.TextLow)
+                }
+                IconButton(onClick = { vm.infoItem = one }) {
+                    Icon(Icons.Filled.Info, "Información", tint = BD.LightPurple)
+                }
+            }
+            Box {
+                IconButton(onClick = onMore) {
+                    Icon(Icons.Filled.MoreVert, "Más", tint = BD.Pink)
+                }
+                DropdownMenu(expanded = moreOpen, onDismissRequest = onCloseMore) {
+                    DropdownMenuItem(
+                        text = { Text("Ajustes") },
+                        leadingIcon = { Icon(Icons.Filled.Settings, null) },
+                        onClick = { onCloseMore(); vm.screen = Screen.SETTINGS },
+                    )
                 }
             }
         },

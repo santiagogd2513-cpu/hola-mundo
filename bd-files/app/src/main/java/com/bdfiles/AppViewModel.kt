@@ -20,6 +20,7 @@ import com.bdfiles.core.Conflict
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileOperations
 import com.bdfiles.core.AppInfos
+import com.bdfiles.core.ArchiveSource
 import com.bdfiles.core.FileSorting
 import com.bdfiles.core.FallbackSource
 import com.bdfiles.core.FileSource
@@ -129,7 +130,60 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: throw UserError("No está guardado el servidor “$name”")
                 FtpSource(cfg)
             }
+            id.startsWith("arc:") -> {
+                val file = File(id.removePrefix("arc:"))
+                if (!file.isFile) throw UserError("Ya no existe “${file.name}”")
+                ArchiveSource(file, arcOrigins[id] ?: "local")
+            }
             else -> LocalSource("local", "Almacenamiento interno", internalRoot)
+        }
+    }
+
+    /** De qué origen es cada comprimido abierto como carpeta (para volver y para extraer al lado). */
+    private val arcOrigins = HashMap<String, String>()
+
+    /** Abre un comprimido o paquete como si fuera una carpeta. */
+    fun openArchiveFolder(item: FileItem) {
+        val file = File(item.path)
+        val id = ArchiveSource.idFor(file)
+        arcOrigins[id] = item.sourceId
+        sources.remove(id)?.let { runCatching { it.close() } }
+        navigate("/", id)
+    }
+
+    /** true si [item] se puede abrir como carpeta (comprimido conocido o paquete de Xbox 360). */
+    private fun opensAsFolder(item: FileItem): Boolean {
+        if (item.isDir || !(item.sourceId == "local" || item.sourceId.startsWith("vol:"))) return false
+        if (Archives.isArchive(item.name)) return true
+        return item.size >= 0xB000 &&
+            item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
+            StfsPackage.isCompletePackage(File(item.path))
+    }
+
+    /** Saca lo seleccionado de dentro del comprimido a la carpeta donde está el comprimido. */
+    fun extractSelection() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        val items = selected.toList()
+        if (items.isEmpty()) return
+        val dest = parentOf(arc.archiveFile.absolutePath) ?: "/"
+        runTask {
+            val r = operations().copy(
+                from = arc,
+                items = items,
+                to = source(arc.originSourceId),
+                destDir = dest,
+                move = false,
+                conflict = Conflict.KEEP_BOTH,
+            )
+            withContext(Dispatchers.Main + NonCancellable) {
+                selected.clear()
+                result = OpResult(
+                    "Extraído",
+                    "Lo seleccionado se sacó a la carpeta “${nameOf(dest)}”.",
+                    r.errors,
+                )
+            }
         }
     }
 
@@ -318,7 +372,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveTabs() {
-        prefs.openTabs = tabs.map { it.sourceId to it.path }
+        // Los comprimidos abiertos como carpeta se guardan como la carpeta donde están.
+        prefs.openTabs = tabs.map {
+            if (it.sourceId.startsWith("arc:")) {
+                val file = File(it.sourceId.removePrefix("arc:"))
+                (arcOrigins[it.sourceId] ?: "local") to (file.parent ?: "/")
+            } else {
+                it.sourceId to it.path
+            }
+        }
     }
 
     /** Ajusta cuántas pestañas hay, sin perder las que ya estaban. */
@@ -409,7 +471,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             list.onSuccess { items ->
                 tab.items.clear()
                 tab.items.addAll(visible(items))
-                tab.title = nameOf(tab.path).ifEmpty { source(tab.sourceId).title }
+                tab.title = if (tab.path == "/") source(tab.sourceId).title else nameOf(tab.path)
             }.onFailure { e ->
                 tab.items.clear()
                 tab.error = e.message ?: e.javaClass.simpleName
@@ -462,7 +524,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             clearSearch()
             return true
         }
-        val root = source(tab.sourceId).rootPath
+        val here = source(tab.sourceId)
+        if (here is ArchiveSource && tab.path == "/") {
+            // Se sale del comprimido a la carpeta donde está.
+            navigate(parentOf(here.archiveFile.absolutePath) ?: "/", here.originSourceId)
+            return true
+        }
+        val root = here.rootPath
         if (tab.path.trimEnd('/') == root.trimEnd('/')) {
             tab.atHome = true
             screen = Screen.HOME
@@ -489,16 +557,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             navigate(item.path, item.sourceId)
             return
         }
-        if (Archives.isArchive(item.name) && (item.sourceId == "local" || item.sourceId.startsWith("vol:"))) {
-            archiveMenu = item
+        if (item.sourceId.startsWith("arc:")) {
+            // Dentro de un comprimido: se mira por dentro (para sacarlo, el botón de extraer).
+            viewFile(item)
             return
         }
-        if (!item.isDir && item.size >= 0xB000 &&
-            (item.sourceId == "local" || item.sourceId.startsWith("vol:")) &&
-            item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
-            StfsPackage.isCompletePackage(File(item.path))
-        ) {
-            openStfsMenu(item)
+        if (opensAsFolder(item)) {
+            openArchiveFolder(item)
             return
         }
         if (item.size > BIG_FILE_BYTES) {
@@ -689,7 +754,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 to = source(tab.sourceId),
                 destDir = dest,
                 move = clip.isMove,
-                conflict = Conflict.KEEP_BOTH,
+                // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
+                conflict = if (source(tab.sourceId) is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH,
             )
             withContext(Dispatchers.Main + NonCancellable) {
                 if (clip.isMove) clipboard = null
