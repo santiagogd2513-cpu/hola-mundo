@@ -1000,6 +1000,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- lista del contenido ----------
+
+    var pendingListing: RpfDirectory? = null
+
+    /** Escribe un .txt con la ruta, el tipo y el tamaño de todo lo que hay en la carpeta (pesa unos KB aunque el RPF pese GB). */
+    fun writeListing(uri: Uri?) {
+        val dir = pendingListing
+        pendingListing = null
+        if (uri == null || dir == null) return
+        val title = current?.title ?: "RPF"
+        runTask("Exportando la lista") {
+            val files = dir.allFiles()
+            val sb = StringBuilder()
+            sb.append("# Lista de contenido de ").append(title).append(" · ").append(dir.path.ifEmpty { "/" }).append('\n')
+            sb.append("# ").append(files.size).append(" archivos · ").append(formatSize(files.sumOf { it.size })).append('\n')
+            sb.append("# ruta\ttamaño en bytes\ttipo\n")
+            for (f in files) {
+                val kind = when (f) {
+                    is RpfResource -> "recurso"
+                    else -> "archivo"
+                }
+                sb.append(f.path).append('\t').append(f.size).append('\t').append(kind).append('\n')
+            }
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray()) }
+                ?: throw UserMessage("No se pudo escribir el archivo")
+            withContext(Dispatchers.Main) {
+                message = "Lista guardada: ${files.size} archivos. Mándamela: pesa unos KB aunque el RPF pese GB."
+            }
+        }
+    }
+
     // ---------- convertir fuera del RPF ----------
 
     class ConvertRequest(val uri: Uri, val name: String)

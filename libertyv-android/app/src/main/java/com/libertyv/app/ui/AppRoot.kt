@@ -134,6 +134,7 @@ fun AppRoot(vm: AppViewModel) {
     val pickAudioConvert = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.audioPickedForConvert(uri) }
     val pickAwcFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> vm.openAwcFile(uri) }
     val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
+    val createListing = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> vm.writeListing(uri) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveAs(uri)
     }
@@ -169,6 +170,7 @@ fun AppRoot(vm: AppViewModel) {
                 replaceWith.launch(arrayOf("*/*"))
             },
             saveAs = { name -> saveAs.launch(name) },
+            exportListing = { d -> vm.pendingListing = d; createListing.launch("lista_" + (vm.current?.title ?: "rpf").substringBeforeLast('.') + ".txt") },
         )
     }
 
@@ -280,6 +282,7 @@ class BrowserActions(
     val importFolder: () -> Unit,
     val replaceFile: (RpfFileEntry) -> Unit,
     val saveAs: (String) -> Unit,
+    val exportListing: (RpfDirectory) -> Unit = {},
 )
 
 // ---------------------------------------------------------------- inicio
@@ -521,6 +524,7 @@ private fun BrowserScreen(vm: AppViewModel, actions: BrowserActions) {
                                 }
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("Exportar esta carpeta…") }, onClick = { menu = false; actions.exportFolder(dir) })
+                                DropdownMenuItem(text = { Text("Exportar la lista de contenido (.txt)") }, onClick = { menu = false; actions.exportListing(dir) })
                                 DropdownMenuItem(text = { Text("Cerrar RPF") }, onClick = { menu = false; vm.closeAll() })
                             }
                         }
