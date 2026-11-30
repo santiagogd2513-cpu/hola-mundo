@@ -741,9 +741,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             open.uri == null -> message = "Este RPF no tiene archivo de origen. Usa «Guardar como»."
             else -> {
                 val plan = open.archive.inPlacePlan()
+                val fast = plan.changes
                 val big = open.archive.source.size > 300L * 1024 * 1024
                 when {
-                    plan.changes != null -> saveInPlace(open, plan.changes)
+                    fast != null -> saveInPlace(open, fast)
                     big -> confirm = ConfirmRequest(
                         "Guardar reescribe todo el RPF",
                         "Este RPF pesa ${formatSize(open.archive.source.size)}. No se puede guardar solo lo cambiado porque: ${plan.reason}.\n\n" +
