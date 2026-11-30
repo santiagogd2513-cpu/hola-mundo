@@ -124,6 +124,9 @@ fun AppRoot(vm: AppViewModel) {
         vm.pendingReplace = null
         if (uri != null && e != null) vm.replaceFile(e, uri)
     }
+    val pickAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        vm.audioPickedForTrack(uri)
+    }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveAs(uri)
     }
@@ -178,8 +181,10 @@ fun AppRoot(vm: AppViewModel) {
         AwcDialog(vm, st, onExportAll = {
             folderPick = FolderPick.AWC
             pickFolder.launch(null)
-        })
+        }, onReplace = { t -> if (vm.beginReplaceTrack(t)) pickAudio.launch(arrayOf("audio/*", "application/ogg")) })
     }
+
+    vm.awcReplaceRequest?.let { AwcReplaceDialog(vm, it) }
 
     vm.textPreview?.let { (name, text) -> PreviewDialog(name, text) { vm.textPreview = null } }
 
@@ -663,7 +668,7 @@ private fun InfoLine(label: String, value: String) {
 // ---------------------------------------------------------------- audio
 
 @Composable
-private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit) {
+private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit) {
     AlertDialog(
         onDismissRequest = { vm.closeAwc() },
         title = { Text(st.entry.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -687,12 +692,59 @@ private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportA
                         } else {
                             TextButton(onClick = { vm.playTrack(t) }) { Text("▶ Escuchar") }
                         }
+                        TextButton(onClick = { onReplace(t) }) { Text("Reemplazar") }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onExportAll) { Text("Exportar WAV") } },
         dismissButton = { TextButton(onClick = { vm.closeAwc() }) { Text("Cerrar") } },
+    )
+}
+
+/** Opciones para codificar el audio nuevo: peso (kbps) y frecuencia. */
+@Composable
+private fun AwcReplaceDialog(vm: AppViewModel, req: com.libertyv.app.AwcReplaceRequest) {
+    val rates = listOf(24000, 32000, 44100, 48000)
+    var rate by remember(req) { mutableStateOf(rates.firstOrNull { it >= req.track.sampleRate } ?: 24000) }
+    var kbps by remember(req) { mutableStateOf(56) }
+    AlertDialog(
+        onDismissRequest = { vm.cancelAwcReplace() },
+        title = { Text("Reemplazar pista ${req.track.id}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Audio nuevo: ${req.name}", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    "Se convierte a XMA2 mono, el formato de la Xbox 360. El audio original de la pista dura " +
+                        "%.1f s.".format(req.track.durationSeconds),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text("Peso máximo (el del juego ronda 56 kbps)", fontWeight = FontWeight.Medium)
+                for (k in listOf(41, 56, 80, 128)) {
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = kbps == k, onClick = { kbps = k }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = kbps == k, onClick = { kbps = k })
+                        Text("$k kbps" + when (k) { 41 -> " · pequeño"; 56 -> " · como el juego"; 128 -> " · calidad alta"; else -> "" })
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Frecuencia", fontWeight = FontWeight.Medium)
+                for (r in rates) {
+                    Row(
+                        Modifier.fillMaxWidth().selectable(selected = rate == r, onClick = { rate = r }),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = rate == r, onClick = { rate = r })
+                        Text("$r Hz" + if (r == 24000) " · la habitual del juego" else "")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.applyAwcReplace(kbps, rate) }) { Text("Reemplazar") } },
+        dismissButton = { TextButton(onClick = { vm.cancelAwcReplace() }) { Text("Cancelar") } },
     )
 }
 

@@ -7,7 +7,10 @@ class BW:
     def put(s,val,n):
         if n: s.v=(s.v<<n)|(val&((1<<n)-1)); s.n+=n
     def vlc(s,d,sym): c,l=d[sym]; s.put(c,l)
+def band_rate(rate):
+    return 48000 if rate>44100 else 44100 if rate>32000 else 32000 if rate>24000 else 24000
 def sfb_offsets(block,rate=RATE):
+    rate=band_rate(rate)
     off=[0]; band=1
     for x in range(len(T.crit)):
         if off[band-1]>=block: break

@@ -11,10 +11,14 @@ import androidx.compose.runtime.setValue
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.libertyv.app.audio.AudioFileDecoder
 import com.libertyv.app.audio.NativeAudio
 import com.libertyv.core.ConsolePlatform
 import com.libertyv.core.audio.AwcFile
+import com.libertyv.core.audio.AwcRewriter
 import com.libertyv.core.audio.AwcTrack
+import com.libertyv.core.audio.PcmTools
+import com.libertyv.core.audio.XmaEncoder
 import com.libertyv.core.audio.WavWriter
 import com.libertyv.core.io.DataSource
 import com.libertyv.core.io.FileSource
@@ -66,6 +70,9 @@ class OpenArchive(
 }
 
 data class BusyState(val title: String, val detail: String = "", val progress: Float? = null)
+
+/** Reemplazo de audio en marcha: la pista, el archivo elegido y su nombre. */
+class AwcReplaceRequest(val track: AwcTrack, val uri: Uri, val name: String)
 
 class AwcState(val entry: RpfFileEntry, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File)
 
@@ -836,6 +843,77 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Throwable) {
                 src.close()
                 throw UserMessage("No se pudo leer el AWC: ${e.message}")
+            }
+        }
+    }
+
+    // ---------- reemplazar el audio de una pista ----------
+
+    var awcPendingTrack: AwcTrack? = null
+    var awcReplaceRequest by mutableStateOf<AwcReplaceRequest?>(null)
+
+    /** Devuelve true si se puede pedir el archivo de audio. */
+    fun beginReplaceTrack(track: AwcTrack): Boolean {
+        val st = awcState ?: return false
+        if (st.awc.isMultiChannel) {
+            message = "Este AWC es multicanal (música o ambiente largo). Por ahora solo se puede reemplazar el audio de AWC con pistas sueltas."
+            return false
+        }
+        if (st.platform != ConsolePlatform.XBOX360) {
+            message = "El reemplazo de audio solo está hecho para Xbox 360 (XMA)."
+            return false
+        }
+        awcPendingTrack = track
+        return true
+    }
+
+    fun audioPickedForTrack(uri: Uri?) {
+        val t = awcPendingTrack
+        awcPendingTrack = null
+        if (uri == null || t == null) return
+        awcReplaceRequest = AwcReplaceRequest(t, uri, ctx.contentResolver.displayName(uri))
+    }
+
+    fun cancelAwcReplace() {
+        awcReplaceRequest = null
+    }
+
+    /** Codifica el audio elegido a XMA2, lo mete en la pista y actualiza el AWC dentro del RPF. */
+    fun applyAwcReplace(kbps: Int, rate: Int) {
+        val req = awcReplaceRequest ?: return
+        val st = awcState ?: return
+        val a = current?.archive ?: return
+        val dir = st.entry.parent ?: return
+        awcReplaceRequest = null
+        runTask("Reemplazando audio") {
+            val scope = coroutineContext
+            progress("Leyendo audio", req.name, null)
+            val pcm = AudioFileDecoder.decode(ctx, req.uri) { scope.ensureActive() }
+            if (pcm.samples.isEmpty()) throw UserMessage("El archivo no tiene audio.")
+            progress("Ajustando la frecuencia", "${pcm.sampleRate} Hz → $rate Hz", null)
+            val samples = PcmTools.resample(pcm.samples, pcm.sampleRate, rate)
+            val xma = XmaEncoder.encodeForBitrate(samples, rate, kbps) { c ->
+                scope.ensureActive()
+                progress("Codificando a XMA", "Ajustando el peso a $kbps kbps (paso ${c / 3 + 1})", null)
+            }
+            val rw = AwcRewriter(st.tempFile.readBytes())
+            rw.replaceTrack(req.track.id, xma)
+            val out = File.createTempFile("awc_new", ".awc", importDir)
+            out.writeBytes(rw.build())
+            withContext(Dispatchers.Main) {
+                try {
+                    val compress = (st.entry as? RpfRegularFile)?.isCompressed
+                    a.putFile(dir, st.entry.name, FileSource(out), compress)
+                    closeAwc()
+                    changed()
+                    message = "Pista ${req.track.id} reemplazada: %.1f s, %d Hz, %.0f kbps. Recuerda guardar el RPF.\n\n".format(
+                        samples.size.toDouble() / rate, rate, xma.kbps,
+                    ) + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
+                        "Guarda siempre una copia antes de probarlo."
+                } catch (e: Exception) {
+                    out.delete()
+                    message = e.message
+                }
             }
         }
     }
