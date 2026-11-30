@@ -486,7 +486,7 @@ fun ArchiveMenuSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp)) {
             Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🗜️", fontSize = 26.sp)
                 Spacer(Modifier.width(10.dp))
@@ -528,7 +528,7 @@ fun StfsMenuSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp)) {
             Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("🎮", fontSize = 26.sp)
                 Spacer(Modifier.width(10.dp))
@@ -565,12 +565,12 @@ fun StfsMenuSheet(
                     "👁️", "Ver",
                     if (info.canRewrite) "Mirar lo que hay dentro, sacar archivos o cambiar uno" else "Mirar lo que hay dentro y sacar archivos",
                 ) { onView() }
-                SheetAction("📤", "Extraer todo aquí", "Deja el contenido en esta carpeta") { onExtractHere() }
-                SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del paquete") { onExtractNewFolder() }
-                SheetAction("✅", "Comprobar", "Revisa las huellas de todo el paquete") { onTest() }
                 if (item.size > 25L * 1024 * 1024) {
                     SheetAction("🧩", "Dividir en partes de 25 MB", "Para mandarlo si no cabe de una vez") { onSplit() }
                 }
+                SheetAction("📤", "Extraer todo aquí", "Deja el contenido en esta carpeta") { onExtractHere() }
+                SheetAction("📂", "Extraer en una carpeta nueva", "Crea una carpeta con el nombre del paquete") { onExtractNewFolder() }
+                SheetAction("✅", "Comprobar", "Revisa las huellas de todo el paquete") { onTest() }
             }
         }
     }
@@ -589,7 +589,7 @@ fun BigFileMenuSheet(
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 26.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp)) {
             Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("📦", fontSize = 26.sp)
                 Spacer(Modifier.width(10.dp))
