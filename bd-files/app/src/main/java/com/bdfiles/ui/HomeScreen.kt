@@ -268,6 +268,14 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
             }
             item {
                 HomeRow(
+                    emoji = "📂",
+                    title = "Carpetas con permiso",
+                    subtitle = "Cambiar carpeta o quitar el permiso de BD Files",
+                    tint = BD.Cyan,
+                ) { vm.screen = Screen.FOLDER_ACCESS }
+            }
+            item {
+                HomeRow(
                     emoji = "⚙️",
                     title = "Ajustes",
                     subtitle = "Interfaz, archivos, verificaciones y acerca de",

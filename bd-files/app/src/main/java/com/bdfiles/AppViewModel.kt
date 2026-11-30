@@ -71,7 +71,7 @@ class Tab(sourceId: String, path: String, title: String, atHome: Boolean = true)
 class Clipboard(val sourceId: String, val items: List<FileItem>, val isMove: Boolean)
 
 /** Pantallas aparte del explorador. */
-enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS }
+enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS }
 
 class ConfirmRequest(
     val title: String,
@@ -216,6 +216,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var itemMenu by mutableStateOf<FileItem?>(null)
     /** Comprimido sobre el que se ha tocado: enseña el menú (ver, extraer, comprobar). */
     var archiveMenu by mutableStateOf<FileItem?>(null)
+
+    // ---------------------------------------------------------- modo "elegir archivo" para otras apps
+
+    /** true cuando otra app nos ha pedido un archivo (selector de archivos). */
+    var pickMode by mutableStateOf(false)
+    var pickHandler: ((File) -> Unit)? = null
+    var pickCancel: (() -> Unit)? = null
 
     /** Paquete de Xbox 360 sobre el que se ha tocado: y lo que se sabe de él. */
     var stfsMenu by mutableStateOf<FileItem?>(null)
@@ -556,6 +563,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * soltar una lista de aplicaciones que no sirven.
      */
     fun open(item: FileItem) {
+        if (pickMode && !item.isDir) {
+            pickFile(item)
+            return
+        }
         if (item.isDir) {
             navigate(item.path, item.sourceId)
             return
@@ -587,6 +598,132 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A partir de este peso, al tocar un archivo sale un menú en vez de abrirlo directamente. */
     private val BIG_FILE_BYTES = 25L * 1024 * 1024
+
+    /** Devuelve el archivo elegido a la app que lo pidió. */
+    private fun pickFile(item: FileItem) {
+        val local = item.sourceId == "local" || item.sourceId.startsWith("vol:")
+        val f = File(item.path)
+        if (!local || !f.isFile) {
+            message = "Ese archivo no está en el móvil, así que no se puede mandar a la otra app. Cópialo primero al móvil."
+            return
+        }
+        pickHandler?.invoke(f)
+    }
+
+    // ---------------------------------------------------------- abrir desde otras apps
+
+    /** Una app nos ha pedido abrir una carpeta o un comprimido. */
+    fun handleIncoming(intent: Intent) {
+        when (intent.action) {
+            "android.intent.action.VIEW_DOWNLOADS" -> {
+                val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+                navigate(dl, sourceIdForPath(dl))
+            }
+            Intent.ACTION_VIEW -> intent.data?.let { openFromUri(it) }
+        }
+    }
+
+    private fun pathFromUri(uri: Uri): String? = when {
+        uri.scheme == "file" -> uri.path
+        uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" -> {
+            val id = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+                ?: runCatching { android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            if (id == null) null else {
+                val vol = id.substringBefore(':')
+                val rel = id.substringAfter(':', "")
+                val base = if (vol == "primary") internalRoot else "/storage/$vol"
+                if (rel.isEmpty()) base else "$base/$rel"
+            }
+        }
+        else -> null
+    }
+
+    private fun sourceIdForPath(path: String): String {
+        val vol = volumes.firstOrNull { v -> v.path != null && v.path != internalRoot && path.startsWith(v.path) }
+        return if (vol != null) "vol:${vol.path}" else "local"
+    }
+
+    private fun openFromUri(uri: Uri) {
+        val path = pathFromUri(uri)
+        if (path != null) {
+            val f = File(path)
+            when {
+                f.isDirectory -> navigate(path, sourceIdForPath(path))
+                f.isFile -> open(FileItem(f.name, path, false, f.length(), f.lastModified(), sourceId = sourceIdForPath(path)))
+                else -> message = "No se encontró “$path”."
+            }
+            return
+        }
+        // Viene de otra app (Descargas, Drive…): se copia a la caché, pero solo si es un comprimido.
+        val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment ?: "archivo"
+        if (!Archives.isArchive(name)) {
+            message = "BD Files abre carpetas y comprimidos que le mandan otras apps. “$name” no es ninguno de los dos."
+            return
+        }
+        runTask {
+            _progress.value = OpProgress("Copiando", name, indeterminate = true)
+            val dir = File(ctx.cacheDir, "entrantes").apply { mkdirs() }
+            val target = File(dir, name)
+            ctx.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
+                ?: throw UserError("No se pudo leer el archivo que mandó la otra app")
+            withContext(Dispatchers.Main + NonCancellable) {
+                openArchiveFolder(FileItem(target.name, target.absolutePath, false, target.length(), target.lastModified(), sourceId = "local"))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- carpetas con permiso (acceso por SAF)
+
+    class GrantedFolder(val uri: Uri, val title: String, val detail: String, val canWrite: Boolean)
+
+    fun grantedFolders(): List<GrantedFolder> =
+        ctx.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { p ->
+                val doc = runCatching { android.provider.DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull()
+                val path = doc?.substringAfter(':', "").orEmpty()
+                GrantedFolder(
+                    uri = p.uri,
+                    title = StorageVolumes.titleFromUri(p.uri) + if (path.isNotEmpty()) " › ${path.replace("/", " › ")}" else "",
+                    detail = if (p.isWritePermission) "Puede leer y escribir" else "Solo puede leer",
+                    canWrite = p.isWritePermission,
+                )
+            }
+
+    private val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    /** Quita el permiso sobre una carpeta. */
+    fun releaseGrant(uri: Uri) {
+        runCatching { ctx.contentResolver.releasePersistableUriPermission(uri, grantFlags) }
+        prefs.grantedVolumes.filterValues { it == uri.toString() }.keys.forEach { prefs.forgetVolume(it) }
+        sources.remove("saf:$uri")?.let { runCatching { it.close() } }
+        refreshVolumes()
+        bump()
+        message = "Permiso quitado."
+    }
+
+    /** Cambia la carpeta de un permiso: guarda el nuevo y quita el viejo. */
+    fun replaceGrant(old: Uri, new: Uri) {
+        runCatching { ctx.contentResolver.takePersistableUriPermission(new, grantFlags) }
+            .onFailure { message = "Android no dejó guardar el permiso: ${it.message}"; return }
+        prefs.grantedVolumes.filterValues { it == old.toString() }.keys.forEach { prefs.grantVolume(it, new.toString()) }
+        if (old != new) {
+            runCatching { ctx.contentResolver.releasePersistableUriPermission(old, grantFlags) }
+            sources.remove("saf:$old")?.let { runCatching { it.close() } }
+        }
+        refreshVolumes()
+        bump()
+        message = "Carpeta cambiada."
+    }
+
+    /** Añade el permiso de una carpeta nueva, sin entrar en ella. */
+    fun addGrant(uri: Uri) {
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, grantFlags) }
+            .onFailure { message = "Android no dejó guardar el permiso: ${it.message}"; return }
+        bump()
+        message = "Permiso guardado."
+    }
 
     /** Extensiones que no tiene sentido mandar a otra app: se ven mejor en el visor. */
     private val viewerExtensions = setOf(

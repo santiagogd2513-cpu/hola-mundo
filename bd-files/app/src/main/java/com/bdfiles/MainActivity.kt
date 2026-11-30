@@ -1,6 +1,8 @@
 package com.bdfiles
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.core.content.FileProvider
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,6 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -41,6 +46,7 @@ import com.bdfiles.ui.BrowserScreen
 import com.bdfiles.ui.CloudScreen
 import com.bdfiles.ui.HomeScreen
 import com.bdfiles.ui.ConfirmDialog
+import com.bdfiles.ui.FolderAccessScreen
 import com.bdfiles.ui.DeleteDialog
 import com.bdfiles.ui.FileViewerDialog
 import com.bdfiles.ui.InfoDialog
@@ -66,6 +72,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
+        if (savedInstanceState == null) handleIntent(intent)
 
         setContent {
             val dark = vm.prefs.darkMode ?: isSystemInDarkTheme()
@@ -80,6 +87,37 @@ class MainActivity : ComponentActivity() {
                     AppRoot(vm)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    /** Otra app nos pide abrir una carpeta, un comprimido o elegir un archivo. */
+    private fun handleIntent(intent: Intent?) {
+        intent ?: return
+        when (intent.action) {
+            Intent.ACTION_GET_CONTENT, Intent.ACTION_PICK, Intent.ACTION_OPEN_DOCUMENT -> {
+                vm.pickMode = true
+                vm.pickHandler = { file ->
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+                        setResult(
+                            RESULT_OK,
+                            Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        )
+                        finish()
+                    }.onFailure { vm.message = "No se pudo mandar el archivo: ${it.message}" }
+                }
+                vm.pickCancel = {
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }
+            }
+            else -> vm.handleIncoming(intent)
         }
     }
 
@@ -136,17 +174,43 @@ private fun AppRoot(vm: AppViewModel) {
             vm.itemMenu != null -> vm.itemMenu = null
             vm.screen == Screen.BROWSER -> vm.goUp()
             vm.screen != Screen.HOME -> vm.screen = Screen.HOME
+            vm.pickMode -> vm.pickCancel?.invoke()
             else -> vm.message = "Ya estás en el inicio. Usa el botón de inicio del móvil para salir."
         }
     }
 
-    when (vm.screen) {
-        Screen.HOME -> HomeScreen(vm) { v -> askVolumeAccess(v) }
-        Screen.BROWSER -> BrowserScreen(vm)
-        Screen.SETTINGS -> SettingsScreen(vm) { vm.screen = Screen.HOME }
-        Screen.SHORTCUTS -> ShortcutsScreen(vm) { vm.screen = Screen.HOME }
-        Screen.CLOUD -> CloudScreen(vm) { vm.screen = Screen.HOME }
-        Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
+    androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        when (vm.screen) {
+            Screen.HOME -> HomeScreen(vm) { v -> askVolumeAccess(v) }
+            Screen.BROWSER -> BrowserScreen(vm)
+            Screen.SETTINGS -> SettingsScreen(vm) { vm.screen = Screen.HOME }
+            Screen.SHORTCUTS -> ShortcutsScreen(vm) { vm.screen = Screen.HOME }
+            Screen.CLOUD -> CloudScreen(vm) { vm.screen = Screen.HOME }
+            Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
+            Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
+        }
+        if (vm.pickMode) {
+            // Aviso abajo a la izquierda (deja libre el botón + de la derecha).
+            androidx.compose.material3.Surface(
+                modifier = Modifier
+                    .align(androidx.compose.ui.Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, bottom = 14.dp)
+                    .fillMaxWidth(0.74f),
+                shape = RoundedCornerShape(16.dp),
+                color = com.bdfiles.ui.theme.BD.SurfaceCard,
+                shadowElevation = 8.dp,
+            ) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("Otra app te pide un archivo", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    Text(
+                        "Entra en las carpetas y toca el archivo que quieras mandarle.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = { vm.pickCancel?.invoke() }) { Text("Cancelar") }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------ diálogos

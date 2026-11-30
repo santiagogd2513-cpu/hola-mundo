@@ -1,0 +1,174 @@
+package com.bdfiles.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.bdfiles.AppViewModel
+import com.bdfiles.Screen
+import com.bdfiles.ui.theme.BD
+
+/**
+ * Carpetas a las que BD Files tiene permiso (las que diste con el selector de Android).
+ * Desde aquí se puede cambiar la carpeta de un permiso o quitarlo.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
+    // Se vuelve a leer la lista cada vez que cambia algo.
+    val revision = vm.uiRevision
+    val folders = remember(revision) { vm.grantedFolders() }
+    var changing by remember { mutableStateOf<Uri?>(null) }
+    var removing by remember { mutableStateOf<AppViewModel.GrantedFolder?>(null) }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val uri = result.data?.data
+        val old = changing
+        changing = null
+        if (result.resultCode == Activity.RESULT_OK && uri != null) {
+            if (old != null) vm.replaceGrant(old, uri) else vm.addGrant(uri)
+        }
+    }
+
+    fun launchPicker(initial: Uri?) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+            )
+            if (initial != null) putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+        }
+        runCatching { picker.launch(intent) }.onFailure { vm.message = "Este móvil no deja elegir carpetas desde aquí." }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                modifier = Modifier.background(BD.headerGradient()),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", tint = BD.LightPurple)
+                    }
+                },
+                title = { Text("Carpetas con permiso") },
+            )
+        },
+    ) { pad ->
+        LazyColumn(
+            Modifier.padding(pad).fillMaxSize(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    "Android guarda a qué carpetas has dado acceso a BD Files (por ejemplo, una memoria USB). " +
+                        "Aquí puedes cambiar la carpeta de un permiso o quitárselo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = BD.TextLow,
+                )
+            }
+            if (folders.isEmpty()) {
+                item {
+                    Text(
+                        "BD Files no tiene ahora ningún permiso de carpeta guardado. Los de las memorias USB " +
+                            "salen aquí cuando les das acceso desde el inicio.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+            items(folders, key = { it.uri.toString() }) { f ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = BD.SurfaceCard),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(f.title, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(f.detail, style = MaterialTheme.typography.bodySmall, color = if (f.canWrite) BD.Cyan else BD.Warning)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(onClick = { changing = f.uri; launchPicker(f.uri) }, shape = RoundedCornerShape(14.dp)) {
+                                Text("Cambiar carpeta")
+                            }
+                            TextButton(onClick = { removing = f }) { Text("Quitar permiso", color = BD.Danger) }
+                        }
+                    }
+                }
+            }
+            item {
+                Button(onClick = { changing = null; launchPicker(null) }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Dar permiso a otra carpeta")
+                }
+            }
+            item {
+                Card(
+                    Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    colors = CardDefaults.cardColors(containerColor = BD.SurfaceCard),
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Apps con acceso a todos los archivos", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                        Text(
+                            "Los emuladores y demás apps que tienen permiso para todo el almacenamiento salen en otra pantalla.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = BD.TextLow,
+                        )
+                        TextButton(onClick = { vm.screen = Screen.APP_PERMISSIONS }) { Text("Ver las apps") }
+                    }
+                }
+            }
+        }
+    }
+
+    removing?.let { f ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            shape = RoundedCornerShape(24.dp),
+            title = { Text("¿Quitar el permiso?") },
+            text = { Text("BD Files dejará de poder entrar en:\n\n${f.title}\n\nPodrás darle permiso otra vez cuando quieras.") },
+            confirmButton = { TextButton(onClick = { vm.releaseGrant(f.uri); removing = null }) { Text("Quitar", color = BD.Danger) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancelar") } },
+        )
+    }
+}

@@ -251,6 +251,27 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
             }) {
                 Text("›", fontSize = 22.sp, color = BD.TextLow)
             }
+            SettingRow("Carpetas con permiso", "Las carpetas a las que BD Files tiene acceso: cambiar o quitar el permiso", onClick = {
+                vm.screen = Screen.FOLDER_ACCESS
+            }) {
+                Text("›", fontSize = 22.sp, color = BD.TextLow)
+            }
+            val settingsContext = androidx.compose.ui.platform.LocalContext.current
+            SettingRow(
+                "BD Files como gestor de archivos",
+                "BD Files se ofrece al abrir carpetas, comprimidos y al elegir archivos. Para que lo use siempre, " +
+                    "elige «Siempre» cuando Android pregunte, o abre los ajustes de apps predeterminadas.",
+                onClick = {
+                    runCatching {
+                        settingsContext.startActivity(
+                            android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                },
+            ) {
+                Text("›", fontSize = 22.sp, color = BD.TextLow)
+            }
             SettingRow(
                 "Comprobar Shizuku",
                 "Mira a qué carpetas se puede llegar, incluidas Android/data y Android/obb",
