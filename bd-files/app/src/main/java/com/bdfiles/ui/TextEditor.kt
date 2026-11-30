@@ -486,7 +486,6 @@ private fun EditorBody(
                         textStyle = style,
                         cursorBrush = SolidColor(BD.Cyan),
                         visualTransformation = transformation,
-                        softWrap = wrap,
                         onTextLayout = { layout = it },
                         keyboardOptions = KeyboardOptions(
                             capitalization = KeyboardCapitalization.None,
