@@ -809,6 +809,20 @@ private fun AwcReplaceDialog(vm: AppViewModel, req: com.libertyv.app.AwcReplaceR
                         Text("$k kbps" + when (k) { 41 -> " · pequeño"; 56 -> " · como el juego"; 128 -> " · calidad alta"; else -> "" })
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = vm.fitInSlot, onClick = { vm.fitInSlot = !vm.fitInSlot }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Checkbox(checked = vm.fitInSlot, onCheckedChange = { vm.fitInSlot = it })
+                    Column {
+                        Text("Que quepa en el hueco original")
+                        Text(
+                            "El audio se ajusta (más ruido o más corto) para no pasar del tamaño del original. Así «Guardar» escribe solo ese AWC: rápido y sin tocar el resto del RPF. Imprescindible en RPF de varios GB.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 Text("Frecuencia", fontWeight = FontWeight.Medium)
                 for (r in rates) {

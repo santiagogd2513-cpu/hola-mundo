@@ -241,6 +241,41 @@ class Rpf7Archive private constructor(
     var isModified = false
         private set
 
+    /** Archivos nuevos (reemplazos) y el original que sustituyen, para poder guardar solo lo que cambió. */
+    private val replaced = java.util.IdentityHashMap<RpfFileEntry, RpfFileEntry>()
+    private var structureChanged = false
+
+    /** Un reemplazo que se puede escribir encima del hueco del original. */
+    class InPlaceChange(val original: RpfRegularFile, val data: DataSource)
+
+    class InPlacePlan(val changes: List<InPlaceChange>?, val reason: String?)
+
+    /**
+     * ¿Se puede guardar escribiendo solo los archivos cambiados, sin reescribir el RPF entero?
+     * Sirve para RPF gigantes (2,5 GB) donde solo se cambió un AWC: cada reemplazo debe ser un .awc sin
+     * comprimir ni cifrar que quepa en el hueco del original, y no haber otros cambios (nada nuevo, borrado ni renombrado).
+     */
+    fun inPlacePlan(): InPlacePlan {
+        if (isRpf2) return InPlacePlan(null, READ_ONLY)
+        if (!isModified) return InPlacePlan(null, "No hay cambios")
+        if (structureChanged || replaced.isEmpty()) return InPlacePlan(null, "Hay cambios que cambian la estructura del RPF (archivos nuevos, borrados o renombrados)")
+        val out = ArrayList<InPlaceChange>()
+        for ((new, orig) in replaced) {
+            val o = orig as? RpfRegularFile ?: return InPlacePlan(null, "“${orig.name}” no es un archivo normal")
+            if (o.name.substringAfterLast('.', "").lowercase() != "awc") return InPlacePlan(null, "Solo se guardan en el sitio los .awc (“${o.name}”)")
+            if (o.isCompressed || o.isEncrypted) return InPlacePlan(null, "“${o.name}” está comprimido o cifrado dentro del RPF")
+            val n = new as? RpfRegularFile ?: return InPlacePlan(null, "“${new.name}” no es un archivo normal")
+            val data = n.imported ?: return InPlacePlan(null, "“${new.name}” no tiene datos")
+            if (n.isCompressed || n.isEncrypted) return InPlacePlan(null, "“${new.name}” se guardaría comprimido")
+            if (o.offset < 0 || o.storedSize < 0) return InPlacePlan(null, "“${o.name}” no tiene posición en el RPF")
+            if (data.size > o.storedSize) {
+                return InPlacePlan(null, "“${o.name}” ocupa ${data.size} bytes y el hueco original tiene ${o.storedSize}")
+            }
+            out.add(InPlaceChange(o, data))
+        }
+        return InPlacePlan(out, null)
+    }
+
     /** Bytes tal como están guardados dentro del RPF (no vale para archivos importados sin guardar). */
     fun openStored(entry: RpfFileEntry): InputStream {
         if (entry.isImported) throw RpfException("“${entry.name}” es nuevo: guarda el RPF para tenerlo comprimido")
@@ -274,6 +309,7 @@ class Rpf7Archive private constructor(
         val d = RpfDirectory(name, emptyList())
         dir.add(d)
         isModified = true
+        structureChanged = true
         return d
     }
 
@@ -298,6 +334,7 @@ class Rpf7Archive private constructor(
         entry.name = newName
         dir.invalidate()
         isModified = true
+        structureChanged = true
     }
 
     fun delete(entry: RpfEntry) {
@@ -305,6 +342,7 @@ class Rpf7Archive private constructor(
         val dir = entry.parent ?: throw RpfException("No se puede borrar la carpeta raíz")
         dir.remove(entry)
         isModified = true
+        structureChanged = true
     }
 
     /**
@@ -332,12 +370,22 @@ class Rpf7Archive private constructor(
         if (existing != null) dir.remove(existing)
         dir.add(entry)
         isModified = true
+        // Para el guardado en el sitio: ¿qué original sustituye este archivo?
+        val original = when {
+            existing == null || existing !is RpfFileEntry -> null
+            replaced.containsKey(existing) -> replaced.remove(existing)
+            !existing.isImported -> existing
+            else -> null
+        }
+        if (original != null) replaced[entry] = original else structureChanged = true
         return entry
     }
 
     /** Marca el archivo como guardado (lo usa el escritor al terminar). */
     internal fun markSaved() {
         isModified = false
+        replaced.clear()
+        structureChanged = false
     }
 
     /**

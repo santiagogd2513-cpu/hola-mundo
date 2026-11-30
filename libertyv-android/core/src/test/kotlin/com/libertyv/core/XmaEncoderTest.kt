@@ -125,3 +125,25 @@ class XmaRiffTest {
         assertEquals(4096, b.getInt(12 + 8 + 52 + 4))
     }
 }
+
+class XmaFitTest {
+    private fun noise(n: Int): DoubleArray { var st = 99L; return DoubleArray(n) { st = (st * 1103515245L + 12345L) and 0x7fffffffL; ((((st shr 8) and 0xFFFF).toInt() - 32768) / 32768.0) * 0.4 } }
+
+    @Test
+    fun caeDentroDelPresupuestoSubiendoElRuido() {
+        val x = noise(24000 * 3)
+        val normal = XmaEncoder.encode(x, 24000, 0)
+        val s = XmaEncoder.encodeToFit(x, 24000, normal.data.size / 2)
+        assertTrue("${s.data.size} > ${normal.data.size / 2}", s.data.size <= normal.data.size / 2)
+        assertEquals(0, s.data.size % 2048)
+    }
+
+    @Test
+    fun siNiAsiCabeRecortaElFinal() {
+        // un tono con armónicos (se comprime bien) de 6 s no cabe en 2 paquetes ni con mucho ruido
+        val x = DoubleArray(24000 * 6) { i -> 0.3 * Math.sin(2 * Math.PI * 220 * i / 24000.0) + 0.2 * Math.sin(2 * Math.PI * 1500 * i / 24000.0) + noise(1)[0] * 0.0 }
+        val s = XmaEncoder.encodeToFit(x, 24000, 4096)
+        assertTrue("pesa ${s.data.size}", s.data.size <= 4096)
+        assertTrue(s.frames * 512 < x.size) // más corto que el original
+    }
+}

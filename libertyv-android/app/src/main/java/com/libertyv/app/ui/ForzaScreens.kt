@@ -184,6 +184,13 @@ fun FsbChoiceDialog(vm: AppViewModel, c: FsbChoice) {
                         Text("Con el codificador de LibertyV; eliges peso y frecuencia.", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                Row(Modifier.fillMaxWidth().selectable(selected = vm.fitInSlot, onClick = { vm.fitInSlot = !vm.fitInSlot }), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = vm.fitInSlot, onCheckedChange = { vm.fitInSlot = it })
+                    Column {
+                        Text("Que quepa en el hueco original")
+                        Text("Solo al recodificar. Así «Guardar» escribe solo ese AWC, sin reescribir el RPF.", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 if (!direct) {
                     Spacer(Modifier.height(6.dp))
                     Text("Peso", fontWeight = FontWeight.Medium)

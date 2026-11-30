@@ -739,7 +739,73 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when {
             open.isNested -> applyToParent()
             open.uri == null -> message = "Este RPF no tiene archivo de origen. Usa «Guardar como»."
-            else -> saveTo(open.uri, overwriteOriginal = true)
+            else -> {
+                val plan = open.archive.inPlacePlan()
+                val big = open.archive.source.size > 300L * 1024 * 1024
+                when {
+                    plan.changes != null -> saveInPlace(open, plan.changes)
+                    big -> confirm = ConfirmRequest(
+                        "Guardar reescribe todo el RPF",
+                        "Este RPF pesa ${formatSize(open.archive.source.size)}. No se puede guardar solo lo cambiado porque: ${plan.reason}.\n\n" +
+                            "Guardar normal reescribe el archivo entero: tarda y necesita unos ${formatSize(open.archive.source.size * 2)} libres. ¿Seguir?",
+                        "Guardar entero",
+                    ) { saveTo(open.uri, overwriteOriginal = true) }
+                    else -> saveTo(open.uri, overwriteOriginal = true)
+                }
+            }
+        }
+    }
+
+    /** Escribe solo los AWC cambiados encima de su hueco, sin tocar nada más del RPF (sirve para RPF de GB). */
+    private fun saveInPlace(open: OpenArchive, changes: List<Rpf7Archive.InPlaceChange>) {
+        val uri = open.uri ?: return
+        runTask("Guardando en el sitio") {
+            val scope = coroutineContext
+            val pfd = try {
+                ctx.contentResolver.openFileDescriptor(uri, "rw")
+            } catch (e: Exception) { null }
+            if (pfd == null) {
+                withContext(Dispatchers.Main) {
+                    message = "Android no deja escribir directamente en este archivo. Usa «Guardar como…» o «Guardar» desde un RPF abierto con permiso de escritura."
+                }
+                return@runTask
+            }
+            pfd.use {
+                java.io.FileOutputStream(it.fileDescriptor).channel.let { ch ->
+                    Rpf7Writer.writeInPlace(changes, ch) { p: SaveProgress ->
+                        scope.ensureActive()
+                        progress("Guardando en el sitio", p.currentName, if (p.totalBytes > 0) p.doneBytes.toFloat() / p.totalBytes else null)
+                    }
+                }
+            }
+            // Se vuelve a leer lo escrito para estar seguros
+            progress("Comprobando lo escrito", "", null)
+            val check = ctx.contentResolver.openDataSource(uri)
+            try {
+                for (c in changes) {
+                    val n = c.original.storedSize.toInt()
+                    val got = check.readFully(c.original.offset, n)
+                    val want = ByteArray(n)
+                    c.data.readFully(0, c.data.size.toInt()).copyInto(want)
+                    if (!got.contentEquals(want)) throw UserMessage("La comprobación falló en “${c.original.name}”: lo escrito no coincide.")
+                }
+            } finally {
+                check.close()
+            }
+            val name = open.title
+            withContext(Dispatchers.Main + NonCancellable) {
+                stack.clear()
+                open.close()
+                currentDir = null
+            }
+            val src = ctx.contentResolver.openDataSource(uri)
+            val reopened = try { openArchive(src, name) } catch (e: Throwable) { src.close(); throw e }
+            withContext(Dispatchers.Main + NonCancellable) {
+                cleanImports()
+                push(OpenArchive(reopened, name, null, uri, null))
+                message = "“$name” guardado en el sitio: se escribieron ${changes.size} AWC (${formatSize(changes.sumOf { it.original.storedSize })}) " +
+                    "y el resto del archivo no se tocó. Comprobado."
+            }
         }
     }
 
@@ -928,7 +994,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             progress("Leyendo audio", req.name, null)
             val pcm = AudioFileDecoder.decode(ctx, req.uri) { scope.ensureActive() }
             if (pcm.samples.isEmpty()) throw UserMessage("El archivo no tiene audio.")
-            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope)
+            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope, slotBudget(req.track))
             finishReplace(req.track, xma, "$rate Hz · %.0f kbps".format(xma.kbps))
         }
     }
@@ -953,7 +1019,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val pcm = DoubleArray(total)
                 var k = 0
                 for (a in shorts) for (v in a) pcm[k++] = v / 32768.0
-                encodeWithProgress(pcm, sample.sampleRate, rate, kbps, scope)
+                encodeWithProgress(pcm, sample.sampleRate, rate, kbps, scope, slotBudget(choice.track))
             }
             try {
                 finishReplace(choice.track, xma, if (direct) "sin recodificar" else "$rate Hz · %.0f kbps".format(xma.kbps))
@@ -964,9 +1030,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun encodeWithProgress(samplesIn: DoubleArray, from: Int, rate: Int, kbps: Int, scope: kotlin.coroutines.CoroutineContext): XmaStream {
+    /** Que el audio nuevo quepa en el hueco del original: así el RPF se guarda en el sitio, sin reescribirlo entero. */
+    var fitInSlot by mutableStateOf(true)
+
+    /** Bytes de audio de la pista que se reemplaza (el presupuesto si hay que caber en su hueco), o null si no se pide. */
+    private fun slotBudget(track: AwcTrack): Int? {
+        if (!fitInSlot) return null
+        val st = awcState ?: return null
+        return runCatching { AwcRewriter(st.tempFile.readBytes()).trackDataSize(track.id) }.getOrNull()
+    }
+
+    private suspend fun encodeWithProgress(samplesIn: DoubleArray, from: Int, rate: Int, kbps: Int, scope: kotlin.coroutines.CoroutineContext, maxBytes: Int? = null): XmaStream {
         progress("Ajustando la frecuencia", "$from Hz → $rate Hz", null)
         val samples = PcmTools.resample(samplesIn, from, rate)
+        if (maxBytes != null) {
+            return XmaEncoder.encodeToFit(samples, rate, maxBytes) { c ->
+                scope.ensureActive()
+                progress("Codificando a XMA", "Ajustando para que quepa en el hueco original (paso ${c / 3 + 1})", null)
+            }
+        }
         return XmaEncoder.encodeForBitrate(samples, rate, kbps) { c ->
             scope.ensureActive()
             progress("Codificando a XMA", "Ajustando el peso a $kbps kbps (paso ${c / 3 + 1})", null)
@@ -989,9 +1071,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 a.putFile(dir, entry.name, FileSource(out), compress)
                 closeAwc()
                 changed()
+                val plan = a.inPlacePlan()
+                val fast = if (plan.changes != null) "Cabe en el hueco original: al guardar solo se escribirá ese AWC (rápido, el resto del RPF no se toca).\n\n"
+                else "No se podrá guardar en el sitio (${plan.reason}); al guardar se reescribirá el RPF entero.\n\n"
                 message = "Pista ${track.id} reemplazada: %.1f s, %s. Recuerda guardar el RPF.\n\n".format(
                     xma.frames * 512.0 / xma.sampleRate, detail,
-                ) + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
+                ) + fast + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
                     "Guarda siempre una copia antes de probarlo."
             } catch (e: Exception) {
                 out.delete()

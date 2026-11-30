@@ -70,6 +70,9 @@ class AwcRewriter(original: ByteArray) {
         return s
     }
 
+    /** Bytes de audio que ocupa la pista ahora (el presupuesto para un audio nuevo que deba caber en el mismo hueco). */
+    fun trackDataSize(id: Int): Int = chunk(streamOf(id), TAG_DATA)!!.data.size
+
     /** Duración y frecuencia que declara la pista. */
     fun trackInfo(id: Int): Pair<Long, Int> {
         val f = chunk(streamOf(id), TAG_FORMAT)!!.data

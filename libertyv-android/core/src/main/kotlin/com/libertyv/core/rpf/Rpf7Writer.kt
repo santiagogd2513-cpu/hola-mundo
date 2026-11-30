@@ -31,6 +31,35 @@ object Rpf7Writer {
 
     private class Info(var f1: Int = 0, var f2: Int = 0, var f3: Int = 0, var f4: Int = 0, var f5: Int = 0, var f6: Int = 0)
 
+    /**
+     * Guardado rápido: escribe cada archivo cambiado encima de su hueco original y rellena de ceros lo que sobra.
+     * No toca la tabla del RPF ni ningún otro dato. [plan] sale de [Rpf7Archive.inPlacePlan].
+     */
+    fun writeInPlace(plan: List<Rpf7Archive.InPlaceChange>, channel: FileChannel, onProgress: (SaveProgress) -> Unit = {}) {
+        val total = plan.sumOf { it.original.storedSize }
+        var done = 0L
+        val buf = ByteArray(1 shl 20)
+        for (c in plan) {
+            var pos = 0L
+            val start = c.original.offset
+            while (pos < c.original.storedSize) {
+                val want = minOf(buf.size.toLong(), c.original.storedSize - pos).toInt()
+                var got = 0
+                if (pos < c.data.size) {
+                    got = c.data.read(pos, buf, 0, minOf(want.toLong(), c.data.size - pos).toInt()).coerceAtLeast(0)
+                }
+                if (got < want) java.util.Arrays.fill(buf, got, want, 0)
+                val bb = java.nio.ByteBuffer.wrap(buf, 0, want)
+                var at = start + pos
+                while (bb.hasRemaining()) at += channel.write(bb, at)
+                pos += want
+                done += want
+                onProgress(SaveProgress(c.original.name, done, total))
+            }
+        }
+        channel.force(false)
+    }
+
     /** Escribe el RPF en [channel] (se vacía antes). [onProgress] puede lanzar para cancelar. */
     fun write(archive: Rpf7Archive, channel: FileChannel, onProgress: (SaveProgress) -> Unit = {}) {
         val root = archive.root

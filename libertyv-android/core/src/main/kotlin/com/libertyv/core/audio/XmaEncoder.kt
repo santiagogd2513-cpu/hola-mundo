@@ -374,6 +374,29 @@ object XmaEncoder {
         return best!!
     }
 
+    /**
+     * Codifica para que los datos no pasen de [maxBytes]: primero subiendo el ruido permitido y, si ni así cabe,
+     * recortando el final del audio (con un fundido corto). Sirve para que el AWC quepa en el hueco del original.
+     */
+    fun encodeToFit(samples: DoubleArray, rate: Int, maxBytes: Int, onStep: (Int) -> Unit = {}): XmaStream {
+        var x = samples
+        while (true) {
+            var last: XmaStream? = null
+            var c = 0
+            while (c <= 48) {
+                onStep(c)
+                val s = encode(x, rate, c)
+                last = s
+                if (s.data.size <= maxBytes) return s
+                c += 3
+            }
+            if (x.size < rate / 4) return last!!
+            val n = (x.size * 0.85).toInt()
+            val fade = minOf(n, rate * 30 / 1000)
+            x = DoubleArray(n) { i -> if (i >= n - fade) samples[i] * (n - i).toDouble() / fade else samples[i] }
+        }
+    }
+
     /** Formato de la frecuencia: redondeada, el AWC la guarda en 16 bits. */
     fun clampRate(rate: Int) = rate.coerceIn(8000, 48000)
 
