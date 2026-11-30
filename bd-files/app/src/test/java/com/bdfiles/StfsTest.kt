@@ -112,4 +112,67 @@ class StfsTest {
         assertTrue(File(one, "carpeta/f0.bin").exists())
         assertFalse(File(one, "carpeta/f1.bin").exists())
     }
+
+    /** Un archivo de relleno de [n] bytes que no se guarda entero en memoria: el byte p vale p*31. */
+    private fun stream(n: Long): java.io.InputStream = object : java.io.InputStream() {
+        var pos = 0L
+        override fun read(): Int = if (pos < n) (((pos++) * 31) and 0xFF).toInt() else -1
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (pos >= n) return -1
+            val k = minOf(len.toLong(), n - pos).toInt()
+            for (i in 0 until k) b[off + i] = (((pos + i) * 31) and 0xFF).toByte()
+            pos += k
+            return k
+        }
+    }
+
+    /**
+     * Paquete de más de 28 900 bloques (varias tablas de nivel 1 y una de nivel 2).
+     * Las posiciones se comprueban a mano, contra lo que se vio en una TU real de 348 MB:
+     * tabla superior en 29071, nivel 1 número 1 en 29072, nivel 0 del grupo 170 en 29073
+     * y el primer dato de ese grupo en 29074.
+     */
+    @Test
+    fun paqueteGrandeConTablaSuperior() {
+        val dir = tmpDir()
+        val size = 29_400L * 4096
+        val items = listOf(StfsItem("grande.bin", 0xFFFF, false, size, { stream(size) }))
+        val f = File(dir, "grande")
+        StfsWriter.build(header(), items, f)
+        val sha = java.security.MessageDigest.getInstance("SHA-1")
+        java.io.RandomAccessFile(f, "r").use { raf ->
+            fun block(pos: Long): ByteArray { val b = ByteArray(4096); raf.seek(0xB000L + pos * 4096); raf.readFully(b); return b }
+            val top = ByteArray(20); raf.seek(0x381); raf.readFully(top)
+            assertArrayEquals("la huella de la tabla superior es la del bloque 29071", top, sha.digest(block(29071)))
+            val l1b = block(29072); val l0g170 = block(29073)
+            assertArrayEquals("nivel 1 número 1 contiene la huella del grupo 170", sha.digest(l0g170), l1b.copyOfRange(0, 20))
+            assertArrayEquals("el primer dato del grupo 170 está en 29074", sha.digest(block(29074)), l0g170.copyOfRange(0, 20))
+            assertArrayEquals("la tabla superior contiene la huella del nivel 1 número 1", sha.digest(l1b), block(29071).copyOfRange(24, 44))
+            val total = 29_400 + 1
+            assertEquals("cola de la superior = bloques totales", total, java.nio.ByteBuffer.wrap(block(29071), 4080, 4).int)
+            assertEquals("cola del nivel 1 número 1", total - 28900, java.nio.ByteBuffer.wrap(l1b, 4080, 4).int)
+        }
+        StfsPackage.open(f).use { p ->
+            assertEquals(29_401, p.totalBlocks)
+            assertTrue(p.canRewrite)
+            val e = p.entries.single { it.name == "grande.bin" }
+            assertEquals(size, e.size)
+            val errs = p.verify()
+            assertTrue(errs.toString(), errs.isEmpty())
+            // lectura de un tramo que cae después del límite de 28 900 bloques
+            val skip = 29_000L * 4096 + 1
+            val buf = ByteArray(4096)
+            p.openRead(e).use { input ->
+                var skipped = 0L
+                while (skipped < skip) { val k = input.skip(skip - skipped); if (k <= 0) break; skipped += k }
+                assertEquals(4096, input.readNBytes(buf, 0, 4096))
+            }
+            for (i in 0 until 4096) assertEquals((((skip + i) * 31) and 0xFF).toByte(), buf[i])
+        }
+        // y se puede editar: cambiar el archivo por otro y volver a comprobar
+        val nuevo = File(dir, "nuevo.bin").apply { writeBytes(data(10_000, 3)) }
+        val r = StfsOps.replace(f, "grande.bin", nuevo, {}, { false })
+        assertTrue(r.ok)
+        StfsPackage.open(f).use { assertTrue(it.verify().isEmpty()); assertEquals(10_000L, it.entries.single { e -> e.name == "grande.bin" }.size) }
+    }
 }

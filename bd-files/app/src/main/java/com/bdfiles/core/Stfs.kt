@@ -19,6 +19,45 @@ import java.security.MessageDigest
  *    (de 0x344 hasta el primer bloque) también.
  *  - Lista de archivos: entradas de 64 bytes en los primeros bloques.
  */
+/**
+ * Dónde cae cada cosa dentro del paquete, en bloques de 0x1000 desde el primer bloque.
+ * Comprobado con una TU real de 348 MB (88 733 bloques de datos):
+ *  - Cada 170 bloques de datos hay una tabla de nivel 0, justo antes de ellos.
+ *  - La tabla de nivel 1 número 0 va tras el primer grupo (posición 171); las siguientes
+ *    van justo antes de la tabla de nivel 0 con la que empieza su tramo.
+ *  - Si hay más de un tramo (más de 28 900 bloques) aparece una tabla superior de nivel 2,
+ *    justo antes de la de nivel 1 número 1.
+ */
+internal object StfsLayout {
+    const val PER_L0 = 170
+    const val PER_L1 = 28900
+
+    /** Posición del bloque de datos [n] contando también las tablas. */
+    fun blockPos(n: Int): Long {
+        var p = ((n + PER_L0) / PER_L0).toLong() + n
+        if (n >= PER_L0) p += (n + PER_L1) / PER_L1
+        if (n >= PER_L1) p += 1
+        return p
+    }
+
+    /** Tabla de nivel 0 del grupo [g]: justo antes de su primer bloque de datos. */
+    fun l0Pos(g: Int): Long = blockPos(g * PER_L0) - 1
+
+    /** Tabla de nivel 1 número [k]. */
+    fun l1Pos(k: Int): Long = if (k == 0) 171L else l0Pos(k * PER_L0) - 1
+
+    /** Tabla superior de nivel 2 (solo existe con más de un tramo). */
+    fun l2Pos(): Long = l0Pos(PER_L0) - 2
+
+    fun groups(totalBlocks: Int) = (totalBlocks + PER_L0 - 1) / PER_L0
+
+    /** Cuántas tablas de nivel 1 hay. */
+    fun l1Count(totalBlocks: Int) = (groups(totalBlocks) + PER_L0 - 1) / PER_L0
+
+    /** Mayor número de bloques que se puede escribir (un solo nivel 2). */
+    const val MAX_BLOCKS = PER_L1 * PER_L0
+}
+
 class StfsEntry(
     val index: Int,
     val name: String,
@@ -76,22 +115,10 @@ class StfsPackage private constructor(
 
     // ------------------------------------------------------------ posiciones
 
-    /** Posición del bloque de datos [n] contando también las tablas, en bloques desde dataStart. */
-    internal fun blockPos(n: Int): Long {
-        var p = ((n + 170) / 170).toLong() + n
-        if (n >= 170) p += (n + 28900) / 28900
-        if (n >= 28900) p += 1
-        return p
-    }
+    internal fun blockPos(n: Int): Long = StfsLayout.blockPos(n)
 
     /** Posición de la tabla de nivel 0 del grupo [g]. */
-    internal fun l0Pos(g: Int): Long {
-        val n = g.toLong() * 170
-        var p = g.toLong() * 171
-        if (n >= 170) p += n / 28900 + 1
-        if (n > 28900) p += 1
-        return p
-    }
+    internal fun l0Pos(g: Int): Long = StfsLayout.l0Pos(g)
 
     private fun readAt(pos: Long, len: Int): ByteArray {
         val b = ByteArray(len)
@@ -235,23 +262,39 @@ class StfsPackage private constructor(
             if (n % 256 == 0) report(n, totalBlocks)
         }
         if (bad > 20) errors.add("…y ${bad - 20} bloques más dañados")
-        val groups = (totalBlocks + 169) / 170
-        if (groups > 1 && groups <= 170) {
-            val l1 = readAt(171, BLOCK)
-            for (g in 0 until groups) {
-                if (!sha.digest(readAt(l0Pos(g), BLOCK)).contentEquals(l1.copyOfRange(g * 24, g * 24 + 20))) {
-                    errors.add("La tabla de huellas $g no coincide con la de nivel superior")
+        val groups = StfsLayout.groups(totalBlocks)
+        val l1Count = StfsLayout.l1Count(totalBlocks)
+        val topTable: ByteArray
+        if (groups == 1) {
+            topTable = readAt(0, BLOCK)
+        } else {
+            val l1s = (0 until l1Count).map { k -> readAt(StfsLayout.l1Pos(k), BLOCK) }
+            for (k in 0 until l1Count) {
+                for (g in k * 170 until minOf(groups, (k + 1) * 170)) {
+                    val j = g - k * 170
+                    if (!sha.digest(l0Table(g)).contentEquals(l1s[k].copyOfRange(j * 24, j * 24 + 20))) {
+                        errors.add("La tabla de huellas $g no coincide con la de nivel superior")
+                    }
                 }
             }
-            if (!sha.digest(l1).contentEquals(topHash)) errors.add("La huella de la tabla superior no coincide con la cabecera")
-        } else if (groups == 1) {
-            if (!sha.digest(readAt(0, BLOCK)).contentEquals(topHash)) errors.add("La huella de la tabla superior no coincide con la cabecera")
+            if (l1Count == 1) {
+                topTable = l1s[0]
+            } else {
+                val l2 = readAt(StfsLayout.l2Pos(), BLOCK)
+                for (k in 0 until l1Count) {
+                    if (!sha.digest(l1s[k]).contentEquals(l2.copyOfRange(k * 24, k * 24 + 20))) {
+                        errors.add("La tabla de nivel 1 número $k no coincide con la superior")
+                    }
+                }
+                topTable = l2
+            }
         }
+        if (!sha.digest(topTable).contentEquals(topHash)) errors.add("La huella de la tabla superior no coincide con la cabecera")
         return errors
     }
 
-    /** true si se puede volver a escribir este paquete (por ahora, hasta 28 900 bloques ≈ 118 MB). */
-    val canRewrite: Boolean get() = totalBlocks <= 28900
+    /** true si se puede volver a escribir este paquete (hasta unos 19 GB). */
+    val canRewrite: Boolean get() = totalBlocks <= StfsLayout.MAX_BLOCKS
 
     override fun close() {
         runCatching { raf.close() }
@@ -427,20 +470,11 @@ object StfsWriter {
             next += alloc[i]
         }
         val total = next
-        if (total > 28900) {
-            throw UserError(
-                "Este paquete es demasiado grande para volver a escribirlo (más de 118 MB). " +
-                    "Abrirlo y sacar archivos sí funciona; guardar cambios en paquetes grandes todavía no está comprobado.",
-            )
-        }
-        val groups = (total + 169) / 170
-
-        fun blockPos(n: Int): Long {
-            var p = ((n + 170) / 170).toLong() + n
-            if (n >= 170) p += (n + 28900) / 28900
-            return p
-        }
-        fun l0Pos(g: Int): Long = if (g == 0) 0L else 172L + (g - 1) * 171L
+        if (total > StfsLayout.MAX_BLOCKS) throw UserError("El paquete es demasiado grande (más de 19 GB)")
+        val groups = StfsLayout.groups(total)
+        val l1Count = StfsLayout.l1Count(total)
+        fun blockPos(n: Int): Long = StfsLayout.blockPos(n)
+        fun l0Pos(g: Int): Long = StfsLayout.l0Pos(g)
 
         val sha = MessageDigest.getInstance("SHA-1")
         val hashes = ByteArray(total * 20)
@@ -565,12 +599,29 @@ object StfsWriter {
                     putBe32(l0[0], 4080, total)
                     top = l0[0]
                 } else {
-                    val l1 = ByteArray(BLOCK)
-                    for (g in 0 until groups) System.arraycopy(sha.digest(l0[g]), 0, l1, g * 24, 20)
-                    putBe32(l1, 4080, total)
-                    raf.seek(dataStart + 171L * BLOCK)
-                    raf.write(l1)
-                    top = l1
+                    val l1s = ArrayList<ByteArray>()
+                    for (k in 0 until l1Count) {
+                        val t = ByteArray(BLOCK)
+                        val first = k * 170
+                        for (g in first until minOf(groups, first + 170)) {
+                            System.arraycopy(sha.digest(l0[g]), 0, t, (g - first) * 24, 20)
+                        }
+                        // La cola dice cuántos bloques de datos cubre esta tabla.
+                        putBe32(t, 4080, minOf(StfsLayout.PER_L1, total - k * StfsLayout.PER_L1))
+                        l1s.add(t)
+                        raf.seek(dataStart + StfsLayout.l1Pos(k) * BLOCK)
+                        raf.write(t)
+                    }
+                    if (l1Count == 1) {
+                        top = l1s[0]
+                    } else {
+                        val l2 = ByteArray(BLOCK)
+                        for (k in 0 until l1Count) System.arraycopy(sha.digest(l1s[k]), 0, l2, k * 24, 20)
+                        putBe32(l2, 4080, total)
+                        raf.seek(dataStart + StfsLayout.l2Pos() * BLOCK)
+                        raf.write(l2)
+                        top = l2
+                    }
                 }
                 for (g in 0 until groups) {
                     raf.seek(dataStart + l0Pos(g) * BLOCK)
@@ -698,9 +749,7 @@ object StfsOps {
                 },
                 isCancelled = isCancelled,
             )
-            val note = if (pkg.totalBlocks > 28900) {
-                "\n\nAviso: este paquete es grande y la tabla superior de huellas no se comprueba todavía."
-            } else ""
+            val note = ""
             return if (errors.isEmpty()) {
                 OpResult("Paquete en buen estado", "${pkg.totalBlocks} bloques comprobados, todas las huellas coinciden.$note")
             } else {
@@ -721,12 +770,7 @@ object StfsOps {
     ): Pair<OpResult, File?> {
         val newFile = File(file.parentFile, file.name + ".nuevo")
         val result = StfsPackage.open(file).use { pkg ->
-            if (!pkg.canRewrite) {
-                throw UserError(
-                    "Este paquete es grande (más de 118 MB). Se puede abrir y sacar archivos, " +
-                        "pero guardar cambios todavía no está comprobado en paquetes de este tamaño.",
-                )
-            }
+            if (!pkg.canRewrite) throw UserError("Este paquete es demasiado grande para volver a escribirlo (más de 19 GB).")
             change(pkg, newFile)
         }
         val problems = StfsPackage.open(newFile).use { it.verify() }
