@@ -174,7 +174,7 @@ private fun AppRoot(vm: AppViewModel) {
             item = item,
             info = vm.stfsInfo,
             onDismiss = { vm.stfsMenu = null },
-            onView = { vm.browseStfs(item) },
+            onView = { vm.stfsMenu = null; vm.openArchiveFolder(item) },
             onExtractHere = { vm.extractStfs(item, false) },
             onExtractNewFolder = { vm.extractStfs(item, true) },
             onTest = { vm.testStfs(item) },

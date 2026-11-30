@@ -151,14 +151,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         navigate("/", id)
     }
 
-    /** true si [item] se puede abrir como carpeta (comprimido conocido o paquete de Xbox 360). */
-    private fun opensAsFolder(item: FileItem): Boolean {
-        if (item.isDir || !(item.sourceId == "local" || item.sourceId.startsWith("vol:"))) return false
-        if (Archives.isArchive(item.name)) return true
-        return item.size >= 0xB000 &&
+    private fun isLocalFile(item: FileItem) =
+        !item.isDir && (item.sourceId == "local" || item.sourceId.startsWith("vol:"))
+
+    /** Comprimido conocido (zip, rar, 7z, tar…): se abre directamente como carpeta. */
+    private fun isArchiveFile(item: FileItem) = isLocalFile(item) && Archives.isArchive(item.name)
+
+    /** Paquete de Xbox 360 entero (juego instalado, TU, DLC…): antes de abrirlo sale un menú. */
+    private fun isPackageFile(item: FileItem) =
+        isLocalFile(item) && !Archives.isArchive(item.name) && item.size >= 0xB000 &&
             item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
             StfsPackage.isCompletePackage(File(item.path))
-    }
 
     /** Saca lo seleccionado de dentro del comprimido a la carpeta donde está el comprimido. */
     fun extractSelection() {
@@ -562,8 +565,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             viewFile(item)
             return
         }
-        if (opensAsFolder(item)) {
+        if (isArchiveFile(item)) {
             openArchiveFolder(item)
+            return
+        }
+        if (isPackageFile(item)) {
+            // Primero el menú: ver, extraer, comprobar o dividir.
+            openStfsMenu(item)
             return
         }
         if (item.size > BIG_FILE_BYTES) {
