@@ -102,6 +102,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val importDir get() = File(ctx.cacheDir, "import").apply { mkdirs() }
 
     var keys by mutableStateOf(keyStore.loadAll())
+    /** Clave de GTA IV (Xbox 360), si se cargó. */
+    var gta4Key by mutableStateOf(keyStore.loadGta4())
         private set
     var resourceMode by mutableStateOf(settings.resourceMode)
         private set
@@ -214,11 +216,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun loadKey(uri: Uri) = runTask("Cargando clave") {
         val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
             ?: throw IOException("No se pudo leer el archivo")
+        if (keyStore.isGta4Key(bytes)) {
+            keyStore.saveGta4(bytes)
+            withContext(Dispatchers.Main) {
+                gta4Key = keyStore.loadGta4()
+                message = "Clave de GTA IV cargada correctamente."
+            }
+            return@runTask
+        }
         val p = keyStore.save(bytes)
         withContext(Dispatchers.Main) {
             keys = keyStore.loadAll()
             message = "Clave de ${p.displayName} cargada correctamente."
         }
+    }
+
+    fun deleteGta4Key() {
+        keyStore.deleteGta4()
+        gta4Key = null
     }
 
     fun deleteKey(p: ConsolePlatform) {
@@ -246,6 +261,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun openArchive(src: DataSource, name: String): Rpf7Archive {
+        if (Rpf7Archive.isRpf2(src)) {
+            val k = gta4Key ?: throw UserMessage(
+                "“$name” es un RPF de GTA IV y falta su clave. Carga ${com.libertyv.core.Gta4Key.FILE_NAME} en la pantalla principal.",
+            )
+            return Rpf7Archive.openRpf2(src, k, name)
+        }
         val platform = Rpf7Archive.detectPlatform(src)
             ?: throw UserMessage("“$name” no es un archivo RPF7 de PS3 o Xbox 360.")
         val key = keys[platform]

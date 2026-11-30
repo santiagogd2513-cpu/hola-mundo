@@ -288,18 +288,33 @@ private fun HomeScreen(vm: AppViewModel, onOpenRpf: () -> Unit, onLoadKey: () ->
                             if (ok) TextButton(onClick = { vm.deleteKey(p) }) { Text("Quitar") }
                         }
                     }
+                    run {
+                        val ok4 = vm.gta4Key != null
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (ok4) "✅" else "⬜", fontSize = 20.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("GTA IV · Xbox 360", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (ok4) "Clave cargada (solo lectura)" else "Falta ${com.libertyv.core.Gta4Key.FILE_NAME}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            if (ok4) TextButton(onClick = { vm.deleteGta4Key() }) { Text("Quitar") }
+                        }
+                    }
                     FilledTonalButton(onClick = onLoadKey, modifier = Modifier.fillMaxWidth()) { Text("Cargar clave (.dat)") }
                 }
             }
 
             Button(
                 onClick = onOpenRpf,
-                enabled = vm.keys.isNotEmpty(),
+                enabled = vm.keys.isNotEmpty() || vm.gta4Key != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
             ) { Text("2. Abrir archivo RPF", fontSize = 18.sp) }
-            if (vm.keys.isEmpty()) {
+            if (vm.keys.isEmpty() && vm.gta4Key == null) {
                 Text("Primero carga al menos una clave.", style = MaterialTheme.typography.bodySmall)
             }
 

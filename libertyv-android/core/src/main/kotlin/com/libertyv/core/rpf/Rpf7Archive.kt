@@ -6,6 +6,7 @@ import com.libertyv.core.crypto.AesEcb
 import com.libertyv.core.io.DataSource
 import com.libertyv.core.io.be16
 import com.libertyv.core.io.be32
+import com.libertyv.core.io.le32
 import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.IOException
@@ -27,6 +28,8 @@ class Rpf7Archive private constructor(
     val platform: ConsolePlatform,
     internal val aes: AesEcb,
     val name: String,
+    /** true si es un RPF2 (GTA IV): se puede mirar y extraer, pero no modificar. */
+    val isRpf2: Boolean = false,
 ) : Closeable {
     lateinit var root: RpfDirectory
         private set
@@ -44,6 +47,20 @@ class Rpf7Archive private constructor(
         fun open(source: DataSource, platform: ConsolePlatform, key: ByteArray, name: String = ""): Rpf7Archive {
             val a = Rpf7Archive(source, platform, AesEcb(key), name)
             a.parse()
+            return a
+        }
+
+        const val MAGIC2 = "RPF2"
+        private const val READ_ONLY = "Los RPF de GTA IV son de solo lectura por ahora: se pueden mirar y extraer, pero no guardar cambios."
+
+        /** true si el archivo empieza por "RPF2" (GTA IV). */
+        fun isRpf2(source: DataSource): Boolean =
+            source.size >= 20 && String(source.readFully(0, 4), Charsets.ISO_8859_1) == MAGIC2
+
+        /** Abre un RPF2 de GTA IV (Xbox 360) con su clave. */
+        fun openRpf2(source: DataSource, key: ByteArray, name: String = ""): Rpf7Archive {
+            val a = Rpf7Archive(source, ConsolePlatform.XBOX360, AesEcb(key), name, isRpf2 = true)
+            a.parseRpf2()
             return a
         }
 
@@ -148,6 +165,74 @@ class Rpf7Archive private constructor(
         root = r as? RpfDirectory ?: throw RpfException("La raíz del RPF no es una carpeta")
     }
 
+    /**
+     * RPF2 (GTA IV). Cabecera de 20 bytes en little-endian: "RPF2", tamaño de la tabla,
+     * número de entradas, un campo sin uso y la marca de cifrado (distinta de 0 = cifrada).
+     * La tabla empieza en 0x800: entradas de 16 bytes y después los nombres; si está cifrada
+     * es AES-256 en ECB aplicado 16 veces. Entrada: [nombre, tamaño, posición, marcas].
+     * Carpeta: posición = 0x80000000 | primer hijo, marcas = número de hijos.
+     * Archivo: marcas = 0x40000000 si va comprimido (deflate), con el tamaño guardado en los 30 bits bajos.
+     */
+    private fun parseRpf2() {
+        if (source.size < 0x800 + 16) throw RpfException("El archivo es demasiado pequeño para ser un RPF2")
+        val h = source.readFully(0, 20)
+        if (String(h, 0, 4, Charsets.ISO_8859_1) != MAGIC2) throw RpfException("No es un RPF2 (firma incorrecta)")
+        val tocSize = le32(h, 4)
+        entryCount = le32(h, 8)
+        val encrypted = le32(h, 16) != 0
+        if (entryCount <= 0 || tocSize <= 0 || entryCount.toLong() * 16 > tocSize) {
+            throw RpfException("La tabla de entradas del RPF2 no es válida")
+        }
+        if (0x800L + tocSize > source.size) throw RpfException("La tabla de entradas es más grande que el archivo")
+        val toc = source.readFully(0x800, tocSize)
+        if (encrypted) aes.decryptInPlace(toc, 0, toc.size, 16)
+
+        val namesOffset = entryCount * 16
+        val visited = BooleanArray(entryCount)
+
+        fun le(o: Int) = le32(toc, o)
+
+        fun readName(nameOffset: Int): String {
+            var s = namesOffset + nameOffset
+            if (nameOffset < 0 || s >= toc.size) throw RpfException(
+                if (encrypted) "No se pudo descifrar el RPF2: la clave de GTA IV no es la correcta"
+                else "Nombre de entrada fuera de rango",
+            )
+            var e = s
+            while (e < toc.size && toc[e] != 0.toByte()) e++
+            if (e >= toc.size) throw RpfException("Nombre de entrada sin terminar")
+            return String(toc, s, e - s, Charsets.ISO_8859_1)
+        }
+
+        fun parseEntry(index: Int, depth: Int): RpfEntry {
+            if (index < 0 || index >= entryCount) throw RpfException("Índice de entrada inválido: $index")
+            if (visited[index]) throw RpfException("Entrada repetida en la tabla (posible bucle)")
+            if (depth > 64) throw RpfException("Demasiadas carpetas anidadas")
+            visited[index] = true
+            val o = index * 16
+            val name = readName(le(o))
+            val size = le(o + 4)
+            val pos = le(o + 8)
+            val flags = le(o + 12)
+            if (pos < 0) { // bit 31: carpeta
+                val first = pos and 0x7FFFFFFF
+                val count = flags
+                if (count < 0 || first.toLong() + count > entryCount) throw RpfException("Carpeta con hijos fuera de rango: $name")
+                return RpfDirectory(name, (0 until count).map { parseEntry(first + it, depth + 1) })
+            }
+            val compressed = (flags ushr 30) and 1 == 1
+            val stored = if (compressed) (flags and 0x3FFFFFFF).toLong() else size.toLong() and 0xFFFFFFFFL
+            val offset = pos.toLong() and 0xFFFFFFFFL
+            if (offset + stored > source.size) throw RpfException("Datos fuera del archivo: $name")
+            return RpfRegularFile(
+                name, offset, stored, size.toLong() and 0xFFFFFFFFL,
+                isCompressed = compressed, isEncrypted = false,
+            )
+        }
+
+        root = parseEntry(0, 0) as? RpfDirectory ?: throw RpfException("La raíz del RPF no es una carpeta")
+    }
+
     private fun checkRange(name: String, offset: Long, size: Long) {
         if (offset + size > source.size) throw RpfException("Datos fuera del archivo: $name")
     }
@@ -184,6 +269,7 @@ class Rpf7Archive private constructor(
     }
 
     fun createFolder(dir: RpfDirectory, name: String): RpfDirectory {
+        if (isRpf2) throw RpfException(READ_ONLY)
         checkName(dir, name)
         val d = RpfDirectory(name, emptyList())
         dir.add(d)
@@ -205,6 +291,7 @@ class Rpf7Archive private constructor(
     }
 
     fun rename(entry: RpfEntry, newName: String) {
+        if (isRpf2) throw RpfException(READ_ONLY)
         val dir = entry.parent ?: throw RpfException("No se puede renombrar la carpeta raíz")
         if (newName == entry.name) return
         checkName(dir, newName, entry)
@@ -214,6 +301,7 @@ class Rpf7Archive private constructor(
     }
 
     fun delete(entry: RpfEntry) {
+        if (isRpf2) throw RpfException(READ_ONLY)
         val dir = entry.parent ?: throw RpfException("No se puede borrar la carpeta raíz")
         dir.remove(entry)
         isModified = true
@@ -225,6 +313,7 @@ class Rpf7Archive private constructor(
      * [compress] = null aplica la regla de LibertyV.
      */
     fun putFile(dir: RpfDirectory, name: String, data: DataSource, compress: Boolean? = null): RpfFileEntry {
+        if (isRpf2) throw RpfException(READ_ONLY)
         val existing = dir.get(name)
         if (existing is RpfDirectory) throw RpfException("Ya existe una carpeta llamada “$name”")
         checkName(dir, name, existing)
@@ -263,7 +352,11 @@ class Rpf7Archive private constructor(
     private fun openOriginalContent(entry: RpfFileEntry): InputStream = when (entry) {
         is RpfRegularFile -> {
             val stored = openStored(entry)
-            if (!entry.isCompressed) {
+            if (isRpf2) {
+                // GTA IV: los datos van comprimidos con deflate normal y sin cifrar.
+                if (!entry.isCompressed) stored
+                else LimitedInputStream(java.util.zip.InflaterInputStream(stored, java.util.zip.Inflater(true), 64 * 1024), entry.uncompressedSize)
+            } else if (!entry.isCompressed) {
                 if (entry.isEncrypted) aes.decryptingStream(stored) else stored
             } else {
                 val plain = if (entry.isEncrypted) aes.decryptingStream(stored) else stored

@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.documentfile.provider.DocumentFile
 import com.libertyv.core.ConsolePlatform
+import com.libertyv.core.Gta4Key
 import com.libertyv.core.io.DataSource
 import com.libertyv.core.io.FileChannelSource
 import com.libertyv.core.rpf.ExportTarget
@@ -32,12 +33,28 @@ class KeyStore(context: Context) {
             if (f.isFile) f.readBytes().takeIf { p.isValidKey(it) }?.let { p to it } else null
         }.toMap()
 
+    private fun gta4File() = File(dir, Gta4Key.FILE_NAME)
+
+    /** Clave de GTA IV, si está cargada y es la correcta. */
+    fun loadGta4(): ByteArray? =
+        gta4File().takeIf { it.isFile }?.readBytes()?.takeIf { Gta4Key.isValid(it) }
+
+    fun isGta4Key(key: ByteArray) = Gta4Key.isValid(key)
+
+    fun saveGta4(key: ByteArray) {
+        gta4File().writeBytes(key)
+    }
+
+    fun deleteGta4() {
+        gta4File().delete()
+    }
+
     /** Guarda la clave y devuelve su plataforma. */
     fun save(key: ByteArray): ConsolePlatform {
         val p = ConsolePlatform.forKey(key)
             ?: throw UserMessage(
-                "Ese archivo no es una clave válida de GTA V (${key.size} bytes). " +
-                    "Debe ser key_xbox360.dat o key_ps3.dat (32 bytes).",
+                "Ese archivo no es una clave válida (${key.size} bytes). " +
+                    "Debe ser key_xbox360.dat o key_ps3.dat de GTA V, o key_gta4_xbox360.dat de GTA IV (32 bytes).",
             )
         file(p).writeBytes(key)
         return p

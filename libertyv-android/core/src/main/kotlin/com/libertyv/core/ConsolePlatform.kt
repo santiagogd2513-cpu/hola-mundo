@@ -29,3 +29,14 @@ enum class ConsolePlatform(
         fun forKey(key: ByteArray): ConsolePlatform? = entries.firstOrNull { it.isValidKey(key) }
     }
 }
+
+/**
+ * Clave AES de los RPF de GTA IV (Xbox 360). Igual que con GTA V, la app no lleva la clave:
+ * solo el MD5 con el que se comprueba que el archivo cargado por el usuario es la correcta.
+ */
+object Gta4Key {
+    const val FILE_NAME = "key_gta4_xbox360.dat"
+    private const val MD5 = "c80a54d7ec3ef9f3922bb1c7924c50fb"
+
+    fun isValid(key: ByteArray): Boolean = key.size == 32 && ConsolePlatform.md5Hex(key) == MD5
+}
