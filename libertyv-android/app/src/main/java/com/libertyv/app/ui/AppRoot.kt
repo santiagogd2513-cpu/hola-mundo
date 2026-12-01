@@ -88,6 +88,7 @@ private enum class FolderPick { EXPORT, AWC, IMPORT, FSB }
 fun AppRoot(vm: AppViewModel) {
     var folderPick by remember { mutableStateOf(FolderPick.EXPORT) }
 
+    LaunchErrors.report = { msg -> vm.message = msg }
     val openRpf = rememberLauncherForActivityResult(PickDocument()) { uri ->
         if (uri != null) vm.openRpf(uri)
     }
@@ -145,43 +146,43 @@ fun AppRoot(vm: AppViewModel) {
                 vm.pendingExport = e
                 if (vm.needsFolder(e)) {
                     folderPick = FolderPick.EXPORT
-                    pickFolder.launch(null)
+                    pickFolder.safe(null)
                 } else {
-                    createFile.launch(vm.suggestedName(e))
+                    createFile.safe(vm.suggestedName(e))
                 }
             },
             exportMany = { list ->
                 vm.pendingExportMany = list
                 folderPick = FolderPick.EXPORT
-                pickFolder.launch(null)
+                pickFolder.safe(null)
             },
             exportFolder = { d ->
                 vm.pendingExport = d
                 folderPick = FolderPick.EXPORT
-                pickFolder.launch(null)
+                pickFolder.safe(null)
             },
-            importFiles = { importFiles.launch(arrayOf("*/*")) },
+            importFiles = { importFiles.safe(arrayOf("*/*")) },
             importFolder = {
                 folderPick = FolderPick.IMPORT
-                pickFolder.launch(null)
+                pickFolder.safe(null)
             },
             replaceFile = { e ->
                 vm.pendingReplace = e
-                replaceWith.launch(arrayOf("*/*"))
+                replaceWith.safe(arrayOf("*/*"))
             },
-            saveAs = { name -> saveAs.launch(name) },
-            exportListing = { d -> vm.pendingListing = d; createListing.launch("lista_" + (vm.current?.title ?: "rpf").substringBeforeLast('.') + ".txt") },
+            saveAs = { name -> saveAs.safe(name) },
+            exportListing = { d -> vm.pendingListing = d; createListing.safe("lista_" + (vm.current?.title ?: "rpf").substringBeforeLast('.') + ".txt") },
         )
     }
 
     if (vm.currentDir == null) {
         HomeScreen(
             vm = vm,
-            onOpenRpf = { openRpf.launch(arrayOf("*/*")) },
-            onLoadKey = { openKey.launch(arrayOf("*/*")) },
-            onOpenForza = { vm.awcPendingTrack = null; pickFsb.launch(arrayOf("*/*")) },
-            onConvertAudio = { pickAudioConvert.launch(arrayOf("audio/*", "application/ogg")) },
-            onOpenAwcFile = { pickAwcFile.launch(arrayOf("*/*")) },
+            onOpenRpf = { openRpf.safe(arrayOf("*/*")) },
+            onLoadKey = { openKey.safe(arrayOf("*/*")) },
+            onOpenForza = { vm.awcPendingTrack = null; pickFsb.safe(arrayOf("*/*")) },
+            onConvertAudio = { pickAudioConvert.safe(arrayOf("audio/*", "application/ogg")) },
+            onOpenAwcFile = { pickAwcFile.safe(arrayOf("*/*")) },
         )
     } else {
         BrowserScreen(vm, actions)
@@ -192,26 +193,26 @@ fun AppRoot(vm: AppViewModel) {
     vm.awcState?.let { st ->
         AwcDialog(vm, st, onExportAll = {
             folderPick = FolderPick.AWC
-            pickFolder.launch(null)
+            pickFolder.safe(null)
         }, onReplace = { t -> vm.askReplaceSource(t) })
     }
 
     vm.awcSourceAsk?.let { t ->
         ReplaceSourceDialog(
             track = t,
-            onMobile = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickAudio.launch(arrayOf("audio/*", "application/ogg")) },
-            onForza = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickFsb.launch(arrayOf("*/*")) },
+            onMobile = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickAudio.safe(arrayOf("audio/*", "application/ogg")) },
+            onForza = { vm.awcSourceAsk = null; vm.awcPendingTrack = t; pickFsb.safe(arrayOf("*/*")) },
             onCancel = { vm.awcSourceAsk = null },
         )
     }
     vm.fsbChoice?.let { FsbChoiceDialog(vm, it) }
     vm.convertAsk?.let { r ->
         ConvertDialog(r.name, onCancel = { vm.cancelConvert() }) { kbps, rate ->
-            vm.confirmConvert(kbps, rate)?.let { createXma.launch(it) }
+            vm.confirmConvert(kbps, rate)?.let { createXma.safe(it) }
         }
     }
     vm.forza?.let { st ->
-        ForzaDialog(vm, st, onExportAll = { folderPick = FolderPick.FSB; pickFolder.launch(null) })
+        ForzaDialog(vm, st, onExportAll = { folderPick = FolderPick.FSB; pickFolder.safe(null) })
     }
 
     vm.awcReplaceRequest?.let { AwcReplaceDialog(vm, it) }
@@ -225,9 +226,9 @@ fun AppRoot(vm: AppViewModel) {
     vm.textures?.let { (name, file) ->
         TextureDialog(
             name, file, vm.textureVersion,
-            onExport = { t -> vm.texturePending = t; createTexturePng.launch(t.name + ".png") },
-            onReplace = { t -> vm.texturePending = t; pickTextureImage.launch(arrayOf("image/*")) },
-            onExportAll = { pickTextureFolder.launch(null) },
+            onExport = { t -> vm.texturePending = t; createTexturePng.safe(t.name + ".png") },
+            onReplace = { t -> vm.texturePending = t; pickTextureImage.safe(arrayOf("image/*")) },
+            onExportAll = { pickTextureFolder.safe(null) },
             onClose = { vm.textures = null },
         )
     }

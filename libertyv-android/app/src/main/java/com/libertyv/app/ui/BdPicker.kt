@@ -23,14 +23,39 @@ object BdPicker {
 
     private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
-    fun fileIntent(c: Context, mimes: Array<String>): Intent =
-        if (enabled(c)) {
-            Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
-                .setPackage(PKG).putExtra(Intent.EXTRA_MIME_TYPES, mimes).addFlags(RW)
+    /** true si BD Files tiene una pantalla que atienda esta petición (la de carpetas puede estar desactivada en sus Ajustes). */
+    fun canHandle(c: Context, intent: Intent): Boolean =
+        runCatching { intent.setPackage(PKG).resolveActivity(c.packageManager) != null }.getOrDefault(false)
+
+    fun fileIntent(c: Context, mimes: Array<String>): Intent {
+        val bd = Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
+            .setPackage(PKG).putExtra(Intent.EXTRA_MIME_TYPES, mimes).addFlags(RW)
+        return if (enabled(c) && canHandle(c, bd)) {
+            bd
         } else {
             Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
                 .putExtra(Intent.EXTRA_MIME_TYPES, mimes)
         }
+    }
+}
+
+/** Avisos de errores al abrir un selector (los pone la pantalla principal). */
+object LaunchErrors {
+    var report: ((String) -> Unit)? = null
+}
+
+/** Lanza un selector sin que la app se cierre si no hay ninguna pantalla que lo atienda. */
+fun <I> androidx.activity.result.ActivityResultLauncher<I>.safe(input: I) {
+    try {
+        launch(input)
+    } catch (e: android.content.ActivityNotFoundException) {
+        LaunchErrors.report?.invoke(
+            "No hay ningún gestor de archivos que pueda abrir esto (${e.message?.substringAfter("intent=")?.take(60) ?: "sin detalles"}). " +
+                "Prueba a activar o desactivar «Usar BD Files» en Ajustes, o revisa que el gestor de archivos de Android esté activado.",
+        )
+    } catch (e: SecurityException) {
+        LaunchErrors.report?.invoke("Android no dejó abrir el selector: ${e.message}")
+    }
 }
 
 /** Elegir un archivo: con BD Files si está, y si no con el selector de Android. */
@@ -61,7 +86,8 @@ class PickTree : ActivityResultContract<Uri?, Uri?>() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
         )
-        if (BdPicker.enabled(context)) i.setPackage(BdPicker.PKG)
+        // BD Files solo si está activado y tiene la pantalla de carpetas encendida; si no, el selector de Android.
+        if (BdPicker.enabled(context) && BdPicker.canHandle(context, Intent(i))) i.setPackage(BdPicker.PKG)
         else if (input != null && android.os.Build.VERSION.SDK_INT >= 26) i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, input)
         return i
     }
