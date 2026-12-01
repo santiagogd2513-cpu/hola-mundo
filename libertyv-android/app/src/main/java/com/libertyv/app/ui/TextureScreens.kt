@@ -38,12 +38,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.libertyv.core.texture.XtdFile
 import com.libertyv.core.texture.XtdReader
 import com.libertyv.core.texture.XtdTexture
+import com.libertyv.core.texture.XtdWriter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Visor de las texturas de un diccionario .xtd (Xbox 360). */
 @Composable
-fun TextureDialog(name: String, file: XtdFile, onClose: () -> Unit) {
+fun TextureDialog(name: String, file: XtdFile, version: Int, onExport: (XtdTexture) -> Unit, onReplace: (XtdTexture) -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -54,17 +55,17 @@ fun TextureDialog(name: String, file: XtdFile, onClose: () -> Unit) {
                 TextButton(onClick = onClose) { Text("Cerrar") }
             }
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(file.textures) { t -> TextureCard(file, t) }
+                items(file.textures) { t -> TextureCard(file, t, version, onExport, onReplace) }
             }
         }
     }
 }
 
 @Composable
-private fun TextureCard(file: XtdFile, t: XtdTexture) {
+private fun TextureCard(file: XtdFile, t: XtdTexture, version: Int, onExport: (XtdTexture) -> Unit, onReplace: (XtdTexture) -> Unit) {
     var bitmap by remember(t) { mutableStateOf<Bitmap?>(null) }
     var big by remember(t) { mutableStateOf(false) }
-    LaunchedEffect(t) {
+    LaunchedEffect(t, version) {
         bitmap = withContext(Dispatchers.Default) {
             runCatching {
                 val px = XtdReader.decode(file, t) ?: return@runCatching null
@@ -90,6 +91,13 @@ private fun TextureCard(file: XtdFile, t: XtdTexture) {
                         filterQuality = FilterQuality.None,
                         modifier = if (big) Modifier.fillMaxWidth() else Modifier.height(96.dp).size(96.dp),
                     )
+                }
+            }
+            if (t.supported) {
+                Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onExport(t) }) { Text("Guardar PNG") }
+                    if (XtdWriter.canWrite(t)) TextButton(onClick = { onReplace(t) }) { Text("Reemplazar…") }
+                    else Text("No se puede reemplazar (${t.formatName})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                 }
             }
         }

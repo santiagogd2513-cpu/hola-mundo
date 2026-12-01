@@ -218,7 +218,16 @@ fun AppRoot(vm: AppViewModel) {
 
     vm.textPreview?.let { (name, text) -> PreviewDialog(name, text) { vm.textPreview = null } }
 
-    vm.textures?.let { (name, file) -> TextureDialog(name, file) { vm.textures = null } }
+    val pickTextureImage = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.replaceTexture(uri) }
+    val createTexturePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> vm.exportTexturePng(uri) }
+    vm.textures?.let { (name, file) ->
+        TextureDialog(
+            name, file, vm.textureVersion,
+            onExport = { t -> vm.texturePending = t; createTexturePng.launch(t.name + ".png") },
+            onReplace = { t -> vm.texturePending = t; pickTextureImage.launch(arrayOf("image/*")) },
+            onClose = { vm.textures = null },
+        )
+    }
 
     vm.importPlan?.let { ImportDialog(vm, it) }
     vm.renaming?.let { e ->

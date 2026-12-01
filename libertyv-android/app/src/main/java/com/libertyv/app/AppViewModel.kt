@@ -137,6 +137,65 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Texturas de un .xtd abierto para verlas. */
     var textures by mutableStateOf<Pair<String, com.libertyv.core.texture.XtdFile>?>(null)
 
+    private var texturesEntry: RpfFileEntry? = null
+    var textureVersion by mutableIntStateOf(0)
+    /** Textura elegida para exportar o reemplazar (mientras se abre el selector). */
+    var texturePending: com.libertyv.core.texture.XtdTexture? = null
+
+    fun exportTexturePng(uri: Uri?) {
+        val t = texturePending ?: return
+        val f = textures?.second ?: return
+        texturePending = null
+        if (uri == null) return
+        runTask("Guardando ${t.name}.png") {
+            val px = com.libertyv.core.texture.XtdReader.decode(f, t) ?: throw UserMessage("Este formato aún no se puede ver")
+            val bmp = android.graphics.Bitmap.createBitmap(px, t.width, t.height, android.graphics.Bitmap.Config.ARGB_8888)
+            ctx.contentResolver.openOutputStream(uri, "wt")?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                ?: throw IOException("No se pudo escribir")
+            withContext(Dispatchers.Main) { message = "Guardado ${t.name}.png (${t.width}×${t.height})." }
+        }
+    }
+
+    /** Sustituye el nivel principal de una textura por una imagen del móvil (se ajusta al tamaño de la textura). */
+    fun replaceTexture(uri: Uri?) {
+        val t = texturePending ?: return
+        val f = textures?.second ?: return
+        val entry = texturesEntry ?: return
+        val a = current?.archive ?: return
+        val dir = entry.parent ?: return
+        texturePending = null
+        if (uri == null) return
+        runTask("Reemplazando la textura ${t.name}") {
+            val src = ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+                ?: throw UserMessage("No se pudo leer esa imagen")
+            val scaled = if (src.width == t.width && src.height == t.height) src
+            else android.graphics.Bitmap.createScaledBitmap(src, t.width, t.height, true)
+            val px = IntArray(t.width * t.height)
+            scaled.getPixels(px, 0, t.width, 0, 0, t.width, t.height)
+            try {
+                com.libertyv.core.texture.XtdWriter.replace(f, t, px)
+            } catch (e: IllegalArgumentException) {
+                throw UserMessage(e.message ?: "No se pudo escribir la textura")
+            }
+            val out = File(ctx.cacheDir, "tex_" + System.nanoTime() + ".rsc7")
+            out.writeBytes(com.libertyv.core.texture.XtdWriter.toRsc7(f))
+            withContext(Dispatchers.Main) {
+                try {
+                    a.putFile(dir, entry.name, FileSource(out), null)
+                    texturesEntry = dir.get(entry.name) as? RpfFileEntry
+                    changed()
+                    textureVersion++
+                    message = "Textura “${t.name}” reemplazada" +
+                        (if (src.width != t.width || src.height != t.height) " (imagen ajustada de ${src.width}×${src.height} a ${t.width}×${t.height})" else "") +
+                        ". Los mipmaps no se regeneran. Recuerda guardar el RPF."
+                } catch (e: Exception) {
+                    out.delete()
+                    message = e.message
+                }
+            }
+        }
+    }
+
     fun openTextures(entry: RpfFileEntry) {
         val a = current?.archive ?: return
         if (entry !is RpfResource) return
@@ -147,7 +206,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Throwable) {
                 throw UserMessage("No se pudieron leer las texturas: ${e.message}")
             }
-            withContext(Dispatchers.Main) { textures = entry.name to file }
+            withContext(Dispatchers.Main) { texturesEntry = entry; textureVersion = 0; textures = entry.name to file }
         }
     }
     var awcState by mutableStateOf<AwcState?>(null)

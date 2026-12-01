@@ -20,7 +20,13 @@ class XtdTexture(
     val supported: Boolean get() = format in XtdReader.SUPPORTED
 }
 
-class XtdFile(val textures: List<XtdTexture>, internal val gfx: ByteArray)
+class XtdFile(
+    val textures: List<XtdTexture>,
+    internal val sys: ByteArray,
+    internal var gfx: ByteArray,
+    internal val sysFlag: Int,
+    internal val gfxFlag: Int,
+)
 
 object XtdReader {
     const val FMT_8888 = 0x06
@@ -88,7 +94,7 @@ object XtdReader {
                 ),
             )
         }
-        return XtdFile(list, gfx)
+        return XtdFile(list, sys, gfx, sysFlag, gfxFlag)
     }
 
     /** Decodifica la textura a píxeles ARGB (0xAARRGGBB), o null si el formato no está soportado. */
@@ -143,6 +149,17 @@ object XtdReader {
     }
 
     /** Deshace el "tiling" de la GPU de Xbox 360. bw/bh en bloques (o píxeles si no está comprimida). */
+    /** Posición (en bytes) dentro de los datos con "tiling" del bloque (x, y). */
+    internal fun tiledOffset(x: Int, y: Int, aw: Int, logBpb: Int): Int {
+        val macroX = (x shr 5) shl (logBpb + 7)
+        val macroY = ((y shr 5) * (aw shr 5)) shl (logBpb + 7)
+        val micro = ((x and 7) + ((y and 0xE) shl 2)) shl logBpb
+        val off = macroX + macroY + ((micro and 0xF.inv()) shl 1) + (micro and 0xF) + ((y and 1) shl 4)
+        val t = (((off and 0x1FF.inv()) shl 3) + ((y and 16) shl 7) + ((off and 0x1C0) shl 2) +
+            (((((y and 8) shr 2) + (x shr 3)) and 3) shl 6) + (off and 0x3F)) shr logBpb
+        return t shl logBpb
+    }
+
     internal fun untile(data: ByteArray, bw: Int, bh: Int, logBpb: Int): ByteArray {
         val aw = (bw + 31) / 32 * 32
         val bpb = 1 shl logBpb
