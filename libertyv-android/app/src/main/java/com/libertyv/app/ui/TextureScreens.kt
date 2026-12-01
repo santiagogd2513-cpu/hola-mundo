@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -129,7 +130,7 @@ fun TextureFullDialog(name: String, bitmap: Bitmap, onClose: () -> Unit) {
                 Modifier.weight(1f).fillMaxWidth()
                     .background(androidx.compose.ui.graphics.Color(0xFF444444))
                     .pointerInput(Unit) {
-                        androidx.compose.foundation.gestures.detectTransformGestures { _, pan, z, _ ->
+                        detectTransformGestures { _, pan, z, _ ->
                             zoom = (zoom * z).coerceIn(0.5f, 24f)
                             offX += pan.x; offY += pan.y
                         }
