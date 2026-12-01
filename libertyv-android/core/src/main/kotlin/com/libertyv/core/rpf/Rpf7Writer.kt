@@ -223,7 +223,12 @@ object Rpf7Writer {
                 }
             }
             is RpfResource -> {
-                out.write(ByteArray(16)) // LibertyV deja la cabecera interna a cero
+                // Los 16 bytes internos de un recurso oficial no son ceros (parecen aleatorios). LibertyV los pone a cero;
+                // aquí se conservan los del recurso original si existe, por si el juego los comprueba.
+                val header = if (e.storedSize >= 16 && e.offset > 0) {
+                    runCatching { archive.source.readFully(e.offset, 16) }.getOrNull()
+                } else null
+                out.write(header ?: ByteArray(16))
                 val sink = NonClosingOutputStream(out)
                 val enc = if (e.isEncrypted) archive.aes.encryptingStream(sink) else sink
                 compressing(archive.platform, enc).use { c -> imported.openStream().use { copy(it, c, progress) } }

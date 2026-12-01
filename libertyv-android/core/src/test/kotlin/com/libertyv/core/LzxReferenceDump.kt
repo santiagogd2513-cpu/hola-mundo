@@ -34,6 +34,15 @@ class LzxReferenceDump {
         }
     }
 
+    @Test
+    fun dumpFile() {
+        val f = System.getenv("LZX_FILE")
+        assumeTrue(f != null)
+        val data = File(f).readBytes().copyOfRange(16, File(f).length().toInt())
+        File(f + ".dump.bin").writeBytes(data)
+        File(f + ".dump.cab").writeBytes(makeCab("x.bin", data, aligned = false))
+    }
+
     private fun makeCab(fileName: String, data: ByteArray, aligned: Boolean): ByteArray {
         val enc = LzxEncoder(16, aligned)
         val blocks = ArrayList<Pair<ByteArray, Int>>()

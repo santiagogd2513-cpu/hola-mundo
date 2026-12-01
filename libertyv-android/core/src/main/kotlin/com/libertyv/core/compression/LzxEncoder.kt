@@ -385,6 +385,8 @@ class XMemCompressOutputStream(out: OutputStream, windowBits: Int = 16) : Filter
         if (closed) return
         closed = true
         flushFrame()
+        // XMemCompress termina el flujo con ceros (marca de fin): los archivos oficiales acaban en 00 00 00 00 00.
+        out.write(ByteArray(5))
         super.close()
     }
 }
