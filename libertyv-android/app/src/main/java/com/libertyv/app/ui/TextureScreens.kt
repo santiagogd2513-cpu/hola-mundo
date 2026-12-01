@@ -32,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -47,14 +48,19 @@ import kotlinx.coroutines.withContext
 
 /** Visor de las texturas de un diccionario .xtd (Xbox 360). */
 @Composable
-fun TextureDialog(name: String, file: XtdFile, version: Int, onExport: (XtdTexture) -> Unit, onReplace: (XtdTexture) -> Unit, onClose: () -> Unit) {
+fun TextureDialog(name: String, file: XtdFile, version: Int, onExport: (XtdTexture) -> Unit, onReplace: (XtdTexture) -> Unit, onExportAll: () -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name, style = MaterialTheme.typography.titleMedium)
-                    Text("${file.textures.size} textura(s). Toca una para verla grande.", style = MaterialTheme.typography.bodySmall)
+                    val refs = file.textures.count { it.isReference }
+                    Text(
+                        "${file.textures.size} textura(s)" + (if (refs > 0) " · $refs son referencias a otro .xtd" else "") + ". Toca una para verla grande.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
+                TextButton(onClick = onExportAll) { Text("Guardar todas") }
                 TextButton(onClick = onClose) { Text("Cerrar") }
             }
             LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -84,10 +90,16 @@ private fun TextureCard(file: XtdFile, t: XtdTexture, version: Int, onExport: (X
                 "${t.width}×${t.height} · ${t.formatName}" + if (!t.supported) " · formato aún no soportado" else "",
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (t.isReference) {
+                Text(
+                    "Solo es una referencia: la imagen está en otro .xtd (de la misma carpeta o compartido).",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp),
+                )
+            }
             val bmp = bitmap
             if (bmp != null) {
                 // Fondo a cuadros para ver la transparencia.
-                Box(Modifier.padding(top = 6.dp).fillMaxWidth().background(androidx.compose.ui.graphics.Color(0xFF555555)), contentAlignment = Alignment.Center) {
+                Box(Modifier.padding(top = 6.dp).fillMaxWidth().checkerboard(), contentAlignment = Alignment.Center) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = t.name,
@@ -128,7 +140,7 @@ fun TextureFullDialog(name: String, bitmap: Bitmap, onClose: () -> Unit) {
             }
             Box(
                 Modifier.weight(1f).fillMaxWidth()
-                    .background(androidx.compose.ui.graphics.Color(0xFF444444))
+                    .checkerboard()
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, z, _ ->
                             zoom = (zoom * z).coerceIn(0.5f, 24f)
@@ -144,5 +156,21 @@ fun TextureFullDialog(name: String, bitmap: Bitmap, onClose: () -> Unit) {
                 )
             }
         }
+    }
+}
+
+/** Fondo de cuadros grises, como en los editores de imagen, para que se note lo transparente. */
+fun Modifier.checkerboard(square: Float = 16f): Modifier = this.drawBehind {
+    val a = androidx.compose.ui.graphics.Color(0xFF5A5A5A)
+    val b = androidx.compose.ui.graphics.Color(0xFF7A7A7A)
+    drawRect(a)
+    var y = 0f; var row = 0
+    while (y < size.height) {
+        var x = 0f; var col = 0
+        while (x < size.width) {
+            if ((row + col) % 2 == 1) drawRect(b, androidx.compose.ui.geometry.Offset(x, y), androidx.compose.ui.geometry.Size(minOf(square, size.width - x), minOf(square, size.height - y)))
+            x += square; col++
+        }
+        y += square; row++
     }
 }

@@ -22,14 +22,24 @@ class MeshRenderer(private val model: DrawableModel) {
     ) / 2)
 
     /** Textura opcional por número de material (ARGB, ancho, alto). */
-    class Tex(val argb: IntArray, val w: Int, val h: Int)
+    class Tex(val argb: IntArray, val w: Int, val h: Int) {
+        /** true si la textura tiene transparencias de verdad (pelo, hojas, calcomanías): se recortan los píxeles casi transparentes. */
+        val cutout: Boolean = run {
+            var low = 0; var high = 0
+            for (p in argb) { val a = p ushr 24; if (a < 128) low++ else high++ }
+            low > 0 && high > 0 && low < argb.size * 0.98
+        }
+    }
     var textures: Map<Int, Tex> = emptyMap()
 
     /**
      * Dibuja el modelo. [yaw] y [pitch] en radianes, [zoom] 1 = encuadre completo.
      * Devuelve ARGB de [w]×[h].
      */
-    fun render(w: Int, h: Int, yaw: Float, pitch: Float, zoom: Float, panX: Float = 0f, panY: Float = 0f, background: Int = 0xFF202428.toInt()): IntArray {
+    fun render(
+        w: Int, h: Int, yaw: Float, pitch: Float, zoom: Float, panX: Float = 0f, panY: Float = 0f,
+        background: Int = 0xFF202428.toInt(), wireframe: Boolean = false, useTextures: Boolean = true,
+    ): IntArray {
         val out = IntArray(w * h) { background }
         val zbuf = FloatArray(w * h) { Float.MAX_VALUE }
         // Rotación: primero alrededor de Z (yaw, "arriba" del juego), luego inclinación sobre X.
@@ -56,13 +66,19 @@ class MeshRenderer(private val model: DrawableModel) {
                     nx[i] = bx; ny[i] = by * cp - az * sp; nz[i] = by * sp + az * cp
                 }
             }
-            val tex = textures[mesh.shaderIndex]
+            val tex = if (useTextures) textures[mesh.shaderIndex] else null
             val hasN = mesh.normals.isNotEmpty()
             val hasUv = mesh.uvs.isNotEmpty() && tex != null
             var t = 0
             while (t < mesh.indices.size) {
                 val a = mesh.indices[t]; val b = mesh.indices[t + 1]; val c = mesh.indices[t + 2]
                 t += 3
+                if (wireframe) {
+                    line(out, w, h, sx[a], sy[a], sx[b], sy[b])
+                    line(out, w, h, sx[b], sy[b], sx[c], sy[c])
+                    line(out, w, h, sx[c], sy[c], sx[a], sy[a])
+                    continue
+                }
                 // Normal de la cara en pantalla para sombrear si el modelo no trae normales.
                 val ex1 = sx[b] - sx[a]; val ey1 = sy[b] - sy[a]
                 val ex2 = sx[c] - sx[a]; val ey2 = sy[c] - sy[a]
@@ -83,6 +99,7 @@ class MeshRenderer(private val model: DrawableModel) {
                     val z = w0 * sz[a] + w1 * sz[b] + w2 * sz[c]
                     val idx = py * w + px
                     if (z >= zbuf[idx]) continue
+                    val prevZ = zbuf[idx]
                     zbuf[idx] = z
                     var shade: Float
                     if (hasN) {
@@ -97,10 +114,22 @@ class MeshRenderer(private val model: DrawableModel) {
                     if (hasUv) {
                         val u = w0 * mesh.uvs[2 * a] + w1 * mesh.uvs[2 * b] + w2 * mesh.uvs[2 * c]
                         val v = w0 * mesh.uvs[2 * a + 1] + w1 * mesh.uvs[2 * b + 1] + w2 * mesh.uvs[2 * c + 1]
-                        val tu = (((u - Math.floor(u.toDouble()).toFloat()) * tex!!.w).toInt()).coerceIn(0, tex.w - 1)
-                        val tv = (((v - Math.floor(v.toDouble()).toFloat()) * tex.h).toInt()).coerceIn(0, tex.h - 1)
-                        val p = tex.argb[tv * tex.w + tu]
-                        r = ((p shr 16) and 255).toFloat(); g = ((p shr 8) and 255).toFloat(); bl = (p and 255).toFloat()
+                        val tx = tex!!
+                        val fu = (u - Math.floor(u.toDouble()).toFloat()) * tx.w - 0.5f
+                        val fv = (v - Math.floor(v.toDouble()).toFloat()) * tx.h - 0.5f
+                        val x0 = Math.floor(fu.toDouble()).toInt(); val y0 = Math.floor(fv.toDouble()).toInt()
+                        val ax = fu - x0; val ay = fv - y0
+                        val p00 = tx.argb[wrap(y0, tx.h) * tx.w + wrap(x0, tx.w)]
+                        val p10 = tx.argb[wrap(y0, tx.h) * tx.w + wrap(x0 + 1, tx.w)]
+                        val p01 = tx.argb[wrap(y0 + 1, tx.h) * tx.w + wrap(x0, tx.w)]
+                        val p11 = tx.argb[wrap(y0 + 1, tx.h) * tx.w + wrap(x0 + 1, tx.w)]
+                        fun ch(sh: Int): Float {
+                            val a = ((p00 shr sh) and 255) * (1 - ax) + ((p10 shr sh) and 255) * ax
+                            val b = ((p01 shr sh) and 255) * (1 - ax) + ((p11 shr sh) and 255) * ax
+                            return a * (1 - ay) + b * ay
+                        }
+                        if (tx.cutout && ch(24) < 128f) { zbuf[idx] = prevZ; continue }
+                        r = ch(16); g = ch(8); bl = ch(0)
                     }
                     out[idx] = (0xFF shl 24) or ((r * shade).toInt().coerceIn(0, 255) shl 16) or
                         ((g * shade).toInt().coerceIn(0, 255) shl 8) or (bl * shade).toInt().coerceIn(0, 255)
@@ -109,6 +138,18 @@ class MeshRenderer(private val model: DrawableModel) {
         }
         return out
     }
+
+    private fun line(out: IntArray, w: Int, h: Int, x0: Float, y0: Float, x1: Float, y1: Float) {
+        val dx = x1 - x0; val dy = y1 - y0
+        val steps = max(abs(dx), abs(dy)).toInt().coerceAtMost(4000)
+        if (steps == 0) return
+        for (i in 0..steps) {
+            val x = (x0 + dx * i / steps).toInt(); val y = (y0 + dy * i / steps).toInt()
+            if (x in 0 until w && y in 0 until h) out[y * w + x] = 0xFF7DF4FF.toInt()
+        }
+    }
+
+    private fun wrap(i: Int, n: Int): Int = ((i % n) + n) % n
 
     private fun floorI(f: Float) = Math.floor(f.toDouble()).toInt()
     private fun ceilI(f: Float) = Math.ceil(f.toDouble()).toInt()

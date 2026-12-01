@@ -11,7 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,15 +39,19 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.libertyv.core.model.DrawableModel
 import com.libertyv.core.model.MeshRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Visor 3D de un modelo (.xdr) a pantalla completa: un dedo gira, pellizcar acerca/aleja. */
+/** Visor 3D de un modelo a pantalla completa: un dedo gira, pellizcar acerca/aleja. */
 @Composable
-fun ModelDialog(name: String, model: DrawableModel, textures: Map<Int, MeshRenderer.Tex>, note: String, onClose: () -> Unit) {
-    val renderer = remember(model) { MeshRenderer(model).also { it.textures = textures } }
+fun ModelDialog(mv: com.libertyv.app.AppViewModel.ModelView, onClose: () -> Unit) {
+    var selected by remember { mutableStateOf(mv.defaultSelected) }
+    var showPieces by remember { mutableStateOf(false) }
+    var textured by remember { mutableStateOf(true) }
+    var wire by remember { mutableStateOf(false) }
+    var renderer by remember { mutableStateOf<MeshRenderer?>(null) }
+    var stats by remember { mutableStateOf("") }
     var yaw by remember { mutableFloatStateOf(0.6f) }
     var pitch by remember { mutableFloatStateOf(0.4f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -52,13 +61,27 @@ fun ModelDialog(name: String, model: DrawableModel, textures: Map<Int, MeshRende
     var boxH by remember { mutableStateOf(0) }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
 
+    // Al cambiar las piezas se reconstruye el modelo y sus texturas (fuera del hilo principal).
+    LaunchedEffect(selected) {
+        withContext(Dispatchers.Default) {
+            if (selected.isEmpty()) { renderer = null; stats = "Sin piezas"; return@withContext }
+            val model = mv.combined(selected)
+            val r = MeshRenderer(model)
+            r.textures = mv.texturesFor(model)
+            stats = "${model.meshes.size} malla(s) · ${model.triangleCount} triángulos · texturas: ${r.textures.size}/${model.shaderTextures.size}"
+            renderer = r
+        }
+    }
+
     // Se dibuja a una resolución moderada (máx. ~640 px) y se estira: así gira fluido en el móvil.
-    LaunchedEffect(yaw, pitch, zoom, panX, panY, boxW, boxH) {
+    LaunchedEffect(renderer, yaw, pitch, zoom, panX, panY, boxW, boxH, textured, wire) {
+        val r = renderer
+        if (r == null) { bitmap = null; return@LaunchedEffect }
         if (boxW <= 0 || boxH <= 0) return@LaunchedEffect
         val k = minOf(1f, 640f / maxOf(boxW, boxH))
         val w = maxOf(8, (boxW * k).toInt()); val h = maxOf(8, (boxH * k).toInt())
         bitmap = withContext(Dispatchers.Default) {
-            val px = renderer.render(w, h, yaw, pitch, zoom, panX * k, panY * k)
+            val px = r.render(w, h, yaw, pitch, zoom, panX * k, panY * k, wireframe = wire, useTextures = textured)
             Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
         }
     }
@@ -66,15 +89,40 @@ fun ModelDialog(name: String, model: DrawableModel, textures: Map<Int, MeshRende
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color(0xFF14171A)).statusBarsPadding().navigationBarsPadding()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
-                Text(name, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(mv.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${model.meshes.size} malla(s) · ${model.triangleCount} triángulos" + if (note.isNotEmpty()) " · $note" else "",
+                    stats + when {
+                        mv.xtdName != null -> " · ${mv.xtdName}"
+                        else -> " · sin .xtd con el mismo nombre en la carpeta (se ve gris)"
+                    },
                     color = Color(0xFFB0B8C0), style = MaterialTheme.typography.bodySmall,
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { textured = !textured }) { Text(if (textured) "Texturas: sí" else "Texturas: no") }
+                    TextButton(onClick = { wire = !wire }) { Text(if (wire) "Malla: sí" else "Malla: no") }
+                    if (mv.pieces.size > 1) TextButton(onClick = { showPieces = !showPieces }) { Text("Piezas (${selected.size}/${mv.pieces.size})") }
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Un dedo gira · pellizca para acercar", color = Color(0xFF8A939C), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     TextButton(onClick = { yaw = 0.6f; pitch = 0.4f; zoom = 1f; panX = 0f; panY = 0f }) { Text("Restablecer") }
                     TextButton(onClick = onClose) { Text("Cerrar") }
+                }
+            }
+            if (showPieces) {
+                Column(Modifier.fillMaxWidth().heightIn(max = 220.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
+                    Row {
+                        TextButton(onClick = { selected = mv.pieces.indices.toSet() }) { Text("Todas") }
+                        TextButton(onClick = { selected = mv.defaultSelected }) { Text("Una de cada tipo") }
+                    }
+                    mv.pieces.forEachIndexed { i, p ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { selected = if (i in selected) selected - i else selected + i },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = i in selected, onCheckedChange = { selected = if (it) selected + i else selected - i })
+                            Text("${p.label} · ${p.model.triangleCount} triáng.", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
             }
             Box(
@@ -95,7 +143,7 @@ fun ModelDialog(name: String, model: DrawableModel, textures: Map<Int, MeshRende
             ) {
                 bitmap?.let {
                     Image(
-                        bitmap = it.asImageBitmap(), contentDescription = name,
+                        bitmap = it.asImageBitmap(), contentDescription = mv.name,
                         contentScale = ContentScale.FillBounds, filterQuality = FilterQuality.Low,
                         modifier = Modifier.fillMaxSize(),
                     )

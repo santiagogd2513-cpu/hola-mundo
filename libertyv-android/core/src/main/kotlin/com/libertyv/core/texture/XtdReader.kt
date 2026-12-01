@@ -15,9 +15,11 @@ class XtdTexture(
     /** Dirección base dentro del segmento gráfico. */
     val base: Int,
     val hash: Int,
+    /** true si es solo una referencia a una textura de otro diccionario (no trae píxeles). */
+    val isReference: Boolean = false,
 ) {
-    val formatName: String get() = XtdReader.FORMAT_NAMES[format] ?: "0x" + format.toString(16)
-    val supported: Boolean get() = format in XtdReader.SUPPORTED
+    val formatName: String get() = if (isReference) "referencia" else XtdReader.FORMAT_NAMES[format] ?: "0x" + format.toString(16)
+    val supported: Boolean get() = !isReference && format in XtdReader.SUPPORTED
 }
 
 class XtdFile(
@@ -41,7 +43,18 @@ object XtdReader {
         0x3A to "DXT3A", 0x3B to "DXT5A", 0x02 to "L8", 0x0A to "L8A8", 0x04 to "R5G6B5",
         0x0F to "A4R4G4B4", 0x03 to "A1R5G5B5", 0x08 to "A8", 0x1A to "A16B16G16R16",
     )
-    val SUPPORTED = setOf(FMT_8888, FMT_DXT1, FMT_DXT3, FMT_DXT5, FMT_DXN, FMT_8)
+    const val FMT_565 = 0x04
+    const val FMT_4444 = 0x0F
+    const val FMT_1555 = 0x03
+    const val FMT_88 = 0x0A
+    const val FMT_A8 = 0x08
+    const val FMT_DXT3A = 0x3A
+    const val FMT_DXT5A = 0x3B
+    val SUPPORTED = setOf(
+        FMT_8888, FMT_DXT1, FMT_DXT3, FMT_DXT5, FMT_DXN, FMT_8, FMT_565, FMT_4444, FMT_1555, FMT_88, FMT_A8, FMT_DXT3A, FMT_DXT5A,
+    )
+
+    private fun beU16(b: ByteArray, o: Int) = ((b[o].toInt() and 0xFF) shl 8) or (b[o + 1].toInt() and 0xFF)
 
     private fun be32(b: ByteArray, o: Int) =
         ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
@@ -81,17 +94,18 @@ object XtdReader {
             val dw0 = be32(sys, p + 0x5C)
             val dw1 = be32(sys, p + 0x60)
             val dw2 = be32(sys, p + 0x64)
+            val w = (dw2 and 0x1FFF) + 1
+            val h = ((dw2 ushr 13) and 0x1FFF) + 1
+            val fmt = dw1 and 0x3F
+            // Las "referencias" son objetos más pequeños: el tamaño está en +0x38 y no hay formato de GPU.
+            val ref = fmt !in FORMAT_NAMES || w > 8192 || h > 8192
+            val hash = be32(sys, hashesOff + 4 * i)
             list.add(
-                XtdTexture(
-                    name = name,
-                    width = (dw2 and 0x1FFF) + 1,
-                    height = ((dw2 ushr 13) and 0x1FFF) + 1,
-                    format = dw1 and 0x3F,
-                    endian = (dw1 ushr 6) and 3,
-                    tiled = ((dw0 ushr 31) and 1) == 1,
-                    base = (dw1 ushr 12) shl 12,
-                    hash = be32(sys, hashesOff + 4 * i),
-                ),
+                if (ref) {
+                    XtdTexture(name, beU16(sys, p + 0x38).coerceAtLeast(1), beU16(sys, p + 0x3A).coerceAtLeast(1), 0, 0, false, 0, hash, isReference = true)
+                } else {
+                    XtdTexture(name, w, h, fmt, (dw1 ushr 6) and 3, ((dw0 ushr 31) and 1) == 1, (dw1 ushr 12) shl 12, hash)
+                },
             )
         }
         return XtdFile(list, sys, gfx, sysFlag, gfxFlag)
@@ -105,12 +119,13 @@ object XtdReader {
         val start = if (t.base >= 0x60000000) t.base - 0x60000000 else t.base
         if (start < 0 || start > file.gfx.size) return null
         val logBpb = when (t.format) {
-            FMT_DXT1 -> 3
+            FMT_DXT1, FMT_DXT3A, FMT_DXT5A -> 3
             FMT_DXT3, FMT_DXT5, FMT_DXN -> 4
             FMT_8888 -> 2
+            FMT_565, FMT_4444, FMT_1555, FMT_88 -> 1
             else -> 0
         }
-        val block = t.format in setOf(FMT_DXT1, FMT_DXT3, FMT_DXT5, FMT_DXN)
+        val block = t.format in setOf(FMT_DXT1, FMT_DXT3, FMT_DXT5, FMT_DXN, FMT_DXT3A, FMT_DXT5A)
         val bw = if (block) (w + 3) / 4 else w
         val bh = if (block) (h + 3) / 4 else h
         val need = bw * bh * (1 shl logBpb)
@@ -126,6 +141,23 @@ object XtdReader {
             FMT_8 -> for (i in 0 until w * h) {
                 val v = lin[i].toInt() and 0xFF
                 out[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+            }
+            FMT_A8 -> for (i in 0 until w * h) {
+                val v = lin[i].toInt() and 0xFF
+                out[i] = (v shl 24) or 0xFFFFFF
+            }
+            FMT_88 -> for (i in 0 until w * h) {
+                val l = lin[i * 2].toInt() and 0xFF
+                val a = lin[i * 2 + 1].toInt() and 0xFF
+                out[i] = (a shl 24) or (l shl 16) or (l shl 8) or l
+            }
+            FMT_565, FMT_4444, FMT_1555 -> for (i in 0 until w * h) {
+                val v = ((lin[i * 2].toInt() and 0xFF) shl 8) or (lin[i * 2 + 1].toInt() and 0xFF)
+                out[i] = when (t.format) {
+                    FMT_565 -> (0xFF shl 24) or rgb565(v)
+                    FMT_4444 -> (((v shr 12) and 15) * 17 shl 24) or (((v shr 8) and 15) * 17 shl 16) or (((v shr 4) and 15) * 17 shl 8) or ((v and 15) * 17)
+                    else -> ((if ((v shr 15) and 1 == 1) 255 else 0) shl 24) or (((v shr 10) and 31) * 255 / 31 shl 16) or (((v shr 5) and 31) * 255 / 31 shl 8) or ((v and 31) * 255 / 31)
+                }
             }
             else -> decodeBlocks(lin, bw, bh, w, h, t.format, out)
         }
@@ -189,12 +221,20 @@ object XtdReader {
     private fun u16(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8)
 
     private fun decodeBlocks(lin: ByteArray, bw: Int, bh: Int, w: Int, h: Int, fmt: Int, out: IntArray) {
-        val size = if (fmt == FMT_DXT1) 8 else 16
+        val size = if (fmt == FMT_DXT1 || fmt == FMT_DXT3A || fmt == FMT_DXT5A) 8 else 16
         val px = IntArray(16)
         for (by in 0 until bh) for (bx in 0 until bw) {
             val o = (by * bw + bx) * size
             if (o + size > lin.size) continue
-            if (fmt == FMT_DXN) {
+            if (fmt == FMT_DXT5A) {
+                val a = alphaBlock(lin, o)
+                for (i in 0 until 16) px[i] = (0xFF shl 24) or (a[i] shl 16) or (a[i] shl 8) or a[i]
+            } else if (fmt == FMT_DXT3A) {
+                for (i in 0 until 16) {
+                    val v = ((lin[o + i / 2].toInt() shr (4 * (i % 2))) and 15) * 17
+                    px[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+                }
+            } else if (fmt == FMT_DXN) {
                 val r = alphaBlock(lin, o)
                 val g = alphaBlock(lin, o + 8)
                 for (i in 0 until 16) {
