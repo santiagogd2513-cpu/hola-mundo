@@ -627,6 +627,8 @@ fun ArchiveSheet(
     onDismiss: () -> Unit,
     onExtractAll: (newFolder: Boolean) -> Unit,
     onExtractMarked: (Set<String>) -> Unit,
+    /** Elegir carpeta con el explorador: null = todo el contenido. */
+    onExtractTo: (Set<String>?) -> Unit,
     onRemove: (Set<String>) -> Unit,
     onCopyMove: (paths: Set<String>, destDir: String, move: Boolean) -> Unit,
     /** Solo en paquetes de Xbox 360: cambiar un archivo de dentro por el que se haya copiado. */
@@ -683,6 +685,9 @@ fun ArchiveSheet(
             }
 
             if (marked.value.isEmpty()) {
+                if (entries != null && error == null) {
+                    SheetAction("📍", "Extraer todo en otra carpeta…", "Eliges la carpeta con el explorador") { onExtractTo(null) }
+                }
                 Text(
                     if (canEdit) "Toca lo que quieras para marcarlo y aparecerán las opciones: extraer, copiar, mover o quitar."
                     else "Toca lo que quieras para marcarlo y poder extraerlo.",
@@ -693,6 +698,9 @@ fun ArchiveSheet(
             } else {
                 SheetAction("⬇️", "Extraer lo marcado (${marked.value.size})", "Lo deja en la carpeta donde está el comprimido") {
                     onExtractMarked(marked.value)
+                }
+                SheetAction("📍", "Extraer lo marcado en otra carpeta…", "Eliges la carpeta con el explorador") {
+                    onExtractTo(marked.value)
                 }
                 if (onReplaceMarked != null && marked.value.size == 1) {
                     val only = marked.value.first()

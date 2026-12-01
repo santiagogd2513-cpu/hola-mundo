@@ -321,6 +321,16 @@ private fun AppRoot(vm: AppViewModel) {
         )
     }
 
+    vm.extractAsk?.let { ask ->
+        com.bdfiles.ui.FolderChooserDialog(
+            vm = vm,
+            title = ask.title,
+            localOnly = true,
+            onPick = { sid, path -> vm.extractAsk = null; ask.onPick(sid, path) },
+            onCancel = { vm.extractAsk = null },
+        )
+    }
+
     vm.archiveToBrowse?.let { item ->
         ArchiveSheet(
             item = item,
@@ -335,6 +345,7 @@ private fun AppRoot(vm: AppViewModel) {
                 if (vm.archiveIsStfs) vm.extractStfs(item, false, paths) else vm.extractMarked(item, paths)
             },
             onReplaceMarked = if (vm.archiveIsStfs) ({ path -> vm.replaceInStfs(item, path) }) else null,
+            onExtractTo = { paths -> vm.extractSheetToChosen(item, paths) },
             onRemove = { paths -> vm.removeFromArchive(item, paths) },
             onCopyMove = { paths, dest, move -> vm.copyMoveInArchive(item, paths, dest, move) },
         )

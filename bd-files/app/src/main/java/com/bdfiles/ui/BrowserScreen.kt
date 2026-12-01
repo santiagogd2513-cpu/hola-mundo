@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
@@ -272,6 +273,11 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
             }
         },
         actions = {
+            if (vm.activeTab?.sourceId?.startsWith("arc:") == true) {
+                IconButton(onClick = { vm.extractAllToChosen() }) {
+                    Icon(Icons.Filled.FolderOpen, "Extraer todo en una carpeta…", tint = BD.CyanSoft)
+                }
+            }
             IconButton(onClick = { if (vm.searching) vm.clearSearch() else vm.startSearch() }) {
                 Icon(
                     if (vm.searching) Icons.Filled.Close else Icons.Filled.Search,
@@ -476,7 +482,10 @@ private fun ArchiveSelectionBar(vm: AppViewModel, onMore: () -> Unit, moreOpen: 
         },
         actions = {
             IconButton(onClick = { vm.extractSelection() }) {
-                Icon(ExtractIcon, "Extraer", tint = BD.Cyan)
+                Icon(ExtractIcon, "Extraer aquí", tint = BD.Cyan)
+            }
+            IconButton(onClick = { vm.extractSelectionToChosen() }) {
+                Icon(Icons.Filled.FolderOpen, "Extraer en otra carpeta…", tint = BD.CyanSoft)
             }
             IconButton(onClick = { vm.askDelete(vm.selected.toList()) }) {
                 Icon(Icons.Filled.Delete, "Borrar", tint = if (canWrite) BD.Danger else BD.TextLow)

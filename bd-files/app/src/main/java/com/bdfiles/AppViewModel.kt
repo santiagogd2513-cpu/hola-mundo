@@ -167,14 +167,53 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun extractSelection() {
         val tab = activeTab ?: return
         val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        extractItemsTo(selected.toList(), arc, arc.originSourceId, parentOf(arc.archiveFile.absolutePath) ?: "/")
+    }
+
+    /** Petición de elegir carpeta de destino con el explorador pequeño. */
+    class ExtractAsk(val title: String, val onPick: (sourceId: String, path: String) -> Unit)
+    var extractAsk by mutableStateOf<ExtractAsk?>(null)
+
+    fun askExtractDestination(title: String, onPick: (sourceId: String, path: String) -> Unit) {
+        extractAsk = ExtractAsk(title, onPick)
+    }
+
+    /** Dentro de un comprimido: elegir carpeta y sacar lo seleccionado allí. */
+    fun extractSelectionToChosen() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
         val items = selected.toList()
         if (items.isEmpty()) return
-        val dest = parentOf(arc.archiveFile.absolutePath) ?: "/"
+        askExtractDestination("Extraer ${items.size} elemento${if (items.size == 1) "" else "s"} en…") { sid, dest ->
+            extractItemsTo(items, arc, sid, dest)
+        }
+    }
+
+    /** Dentro de un comprimido o paquete: elegir carpeta y sacar todo el contenido allí. */
+    fun extractAllToChosen() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        askExtractDestination("Extraer todo “${arc.archiveFile.name}” en…") { sid, dest ->
+            runTask {
+                val items = arc.list(arc.rootPath)
+                val r = operations().copy(
+                    from = arc, items = items, to = source(sid), destDir = dest, move = false, conflict = Conflict.KEEP_BOTH,
+                )
+                withContext(Dispatchers.Main + NonCancellable) {
+                    selected.clear()
+                    result = OpResult("Extraído", "Todo el contenido se sacó a “${nameOf(dest)}”.", r.errors)
+                }
+            }
+        }
+    }
+
+    private fun extractItemsTo(items: List<FileItem>, arc: ArchiveSource, destSourceId: String, dest: String) {
+        if (items.isEmpty()) return
         runTask {
             val r = operations().copy(
                 from = arc,
                 items = items,
-                to = source(arc.originSourceId),
+                to = source(destSourceId),
                 destDir = dest,
                 move = false,
                 conflict = Conflict.KEEP_BOTH,
@@ -186,6 +225,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "Lo seleccionado se sacó a la carpeta “${nameOf(dest)}”.",
                     r.errors,
                 )
+            }
+        }
+    }
+
+    /** Desde la hoja del comprimido o paquete: elegir carpeta y extraer todo o solo lo marcado. */
+    fun extractSheetToChosen(item: FileItem, only: Set<String>?) {
+        askExtractDestination(if (only == null) "Extraer todo en…" else "Extraer lo marcado en…") { _, dest ->
+            val folder = File(dest)
+            val stfs = archiveIsStfs
+            closeArchive()
+            runTask {
+                val r = if (stfs) {
+                    StfsOps.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                } else {
+                    Archives.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                }
+                withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
             }
         }
     }
