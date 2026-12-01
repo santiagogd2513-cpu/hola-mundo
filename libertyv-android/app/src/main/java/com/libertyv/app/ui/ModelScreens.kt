@@ -41,8 +41,8 @@ import kotlinx.coroutines.withContext
 
 /** Visor 3D de un modelo (.xdr) a pantalla completa: un dedo gira, pellizcar acerca/aleja. */
 @Composable
-fun ModelDialog(name: String, model: DrawableModel, onClose: () -> Unit) {
-    val renderer = remember(model) { MeshRenderer(model) }
+fun ModelDialog(name: String, model: DrawableModel, textures: Map<Int, MeshRenderer.Tex>, note: String, onClose: () -> Unit) {
+    val renderer = remember(model) { MeshRenderer(model).also { it.textures = textures } }
     var yaw by remember { mutableFloatStateOf(0.6f) }
     var pitch by remember { mutableFloatStateOf(0.4f) }
     var zoom by remember { mutableFloatStateOf(1f) }
@@ -65,16 +65,17 @@ fun ModelDialog(name: String, model: DrawableModel, onClose: () -> Unit) {
 
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color(0xFF14171A)).statusBarsPadding().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "${model.meshes.size} malla(s) · ${model.triangleCount} triángulos. Un dedo gira, pellizca para acercar.",
-                        color = Color(0xFFB0B8C0), style = MaterialTheme.typography.bodySmall,
-                    )
+            Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                Text(name, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "${model.meshes.size} malla(s) · ${model.triangleCount} triángulos" + if (note.isNotEmpty()) " · $note" else "",
+                    color = Color(0xFFB0B8C0), style = MaterialTheme.typography.bodySmall,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Un dedo gira · pellizca para acercar", color = Color(0xFF8A939C), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { yaw = 0.6f; pitch = 0.4f; zoom = 1f; panX = 0f; panY = 0f }) { Text("Restablecer") }
+                    TextButton(onClick = onClose) { Text("Cerrar") }
                 }
-                TextButton(onClick = { yaw = 0.6f; pitch = 0.4f; zoom = 1f; panX = 0f; panY = 0f }) { Text("Restablecer") }
-                TextButton(onClick = onClose) { Text("Cerrar") }
             }
             Box(
                 Modifier.weight(1f).fillMaxWidth()

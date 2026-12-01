@@ -137,20 +137,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Texturas de un .xtd abierto para verlas. */
     var textures by mutableStateOf<Pair<String, com.libertyv.core.texture.XtdFile>?>(null)
 
-    /** Modelo 3D abierto para verlo. */
-    var model3d by mutableStateOf<Pair<String, com.libertyv.core.model.DrawableModel>?>(null)
+    /** Modelo 3D abierto para verlo, con sus texturas ya decodificadas. */
+    class ModelView(val name: String, val model: com.libertyv.core.model.DrawableModel, val textures: Map<Int, com.libertyv.core.model.MeshRenderer.Tex>, val note: String)
 
+    var model3d by mutableStateOf<ModelView?>(null)
+
+    /** Abre un .xdr (dibujable), .xdd (diccionario: se juntan todas sus piezas) o .xft (fragmento). */
     fun openModel(entry: RpfFileEntry) {
         val a = current?.archive ?: return
         if (entry !is RpfResource) return
+        val dir = entry.parent
         runTask("Leyendo el modelo ${entry.name}") {
             val bytes = a.openContent(entry).use { it.readBytes() }
+            var note = ""
             val m = try {
-                com.libertyv.core.model.XdrReader.parse(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+                when (entry.extension) {
+                    "xdd" -> {
+                        val list = com.libertyv.core.model.XdrReader.parseDictionary(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+                        note = "${list.size} pieza(s) juntas"
+                        com.libertyv.core.model.XdrReader.combine(list.map { it.second })
+                    }
+                    "xft" -> com.libertyv.core.model.XdrReader.parseFragment(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+                    else -> com.libertyv.core.model.XdrReader.parse(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+                }
             } catch (e: Throwable) {
                 throw UserMessage("No se pudo leer el modelo: ${e.message}")
             }
-            withContext(Dispatchers.Main) { model3d = entry.name to m }
+            // Texturas: el .xtd de la misma carpeta con el mismo nombre (o sin "_hi").
+            val base = entry.name.substringBeforeLast('.')
+            val candidates = listOf(base, base.removeSuffix("_hi"), base.removeSuffix("_lod"))
+            val tex = candidates.firstNotNullOfOrNull { c ->
+                dir?.children?.firstOrNull { it is RpfResource && it.name.equals("$c.xtd", true) } as? RpfResource
+            }
+            var textures = emptyMap<Int, com.libertyv.core.model.MeshRenderer.Tex>()
+            if (tex != null) {
+                val tb = a.openContent(tex).use { it.readBytes() }
+                val xtd = runCatching { com.libertyv.core.texture.XtdReader.parse(tb, 0, tex.systemFlag, tex.graphicsFlag) }.getOrNull()
+                textures = com.libertyv.core.model.MeshRenderer.texturesFor(m, xtd)
+                note += (if (note.isEmpty()) "" else " · ") + "texturas de ${tex.name}: ${textures.size} de ${m.shaderTextures.size}"
+            } else {
+                note += (if (note.isEmpty()) "" else " · ") + "sin .xtd con el mismo nombre en esta carpeta (se ve gris)"
+            }
+            withContext(Dispatchers.Main) { model3d = ModelView(entry.name, m, textures, note) }
         }
     }
 

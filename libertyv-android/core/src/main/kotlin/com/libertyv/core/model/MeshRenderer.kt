@@ -112,4 +112,19 @@ class MeshRenderer(private val model: DrawableModel) {
 
     private fun floorI(f: Float) = Math.floor(f.toDouble()).toInt()
     private fun ceilI(f: Float) = Math.ceil(f.toDouble()).toInt()
+
+    companion object {
+        /** Texturas difusas de cada material, buscadas por nombre en un diccionario .xtd. */
+        fun texturesFor(model: DrawableModel, xtd: com.libertyv.core.texture.XtdFile?): Map<Int, Tex> {
+            if (xtd == null) return emptyMap()
+            val byName = xtd.textures.associateBy { it.name.lowercase() }
+            val out = HashMap<Int, Tex>()
+            for ((i, name) in model.shaderTextures.withIndex()) {
+                val t = byName[name ?: continue] ?: continue
+                val px = com.libertyv.core.texture.XtdReader.decode(xtd, t) ?: continue
+                out[i] = Tex(px, t.width, t.height)
+            }
+            return out
+        }
+    }
 }

@@ -218,7 +218,7 @@ fun AppRoot(vm: AppViewModel) {
 
     vm.textPreview?.let { (name, text) -> PreviewDialog(name, text) { vm.textPreview = null } }
 
-    vm.model3d?.let { (name, m) -> ModelDialog(name, m) { vm.model3d = null } }
+    vm.model3d?.let { mv -> ModelDialog(mv.name, mv.model, mv.textures, mv.note) { vm.model3d = null } }
     val pickTextureImage = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.replaceTexture(uri) }
     val createTexturePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> vm.exportTexturePng(uri) }
     vm.textures?.let { (name, file) ->
@@ -645,7 +645,7 @@ private fun iconFor(e: RpfEntry): String = when {
     e.extension == "rpf" -> "📦"
     e.extension == "awc" -> "🎵"
     e.extension == "xtd" -> "🖼️"
-    e.extension == "xdr" -> "🧊"
+    e.extension in setOf("xdr", "xdd", "xft") -> "🧊"
     e is RpfResource -> "🧩"
     e.extension in setOf("xml", "meta", "txt", "dat", "ide", "ipl", "ymt", "cfg", "ini", "csv", "lua") -> "📝"
     else -> "📄"
@@ -731,7 +731,7 @@ private fun FileSheet(vm: AppViewModel, e: RpfFileEntry, actions: BrowserActions
                     Text("Abrir este RPF")
                 }
             }
-            if (e is RpfResource && e.extension == "xdr") {
+            if (e is RpfResource && e.extension in setOf("xdr", "xdd", "xft")) {
                 Button(onClick = { vm.selected = null; vm.openModel(e) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Ver modelo 3D")
                 }
