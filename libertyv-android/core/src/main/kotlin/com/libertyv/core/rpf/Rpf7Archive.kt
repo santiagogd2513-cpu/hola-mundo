@@ -381,6 +381,9 @@ class Rpf7Archive private constructor(
         return entry
     }
 
+    /** Entrada original (con datos en el RPF) a la que sustituye un archivo importado, si la hay. */
+    internal fun originalOf(e: RpfFileEntry): RpfFileEntry? = replaced[e]
+
     /** Marca el archivo como guardado (lo usa el escritor al terminar). */
     internal fun markSaved() {
         isModified = false

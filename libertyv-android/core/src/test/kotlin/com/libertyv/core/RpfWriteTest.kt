@@ -63,6 +63,24 @@ class RpfWriteTest {
         return h + payload
     }
 
+    @Test
+    fun replacedResourceKeepsOriginalHeader() {
+        val platform = ConsolePlatform.XBOX360
+        val (f, a) = save(sampleArchive(platform))
+        val orig = a.root.get("adder.xft") as RpfResource
+        // Simula la cabecera "aleatoria" de un recurso oficial.
+        val marker = ByteArray(16) { (0xA0 + it).toByte() }
+        RandomAccessFile(f, "rw").use { it.seek(orig.offset); it.write(marker) }
+        val raf = RandomAccessFile(f, "r")
+        val b = Rpf7Archive.open(FileChannelSource(raf.channel, raf), platform, key, f.name)
+        val e = b.root.get("adder.xft") as RpfResource
+        val payload = ByteArray(platform.systemPageBase + platform.graphicsPageBase) { (it % 7).toByte() }
+        b.putFile(b.root, "adder.xft", ByteArraySource(rsc7(platform, payload, e.systemFlag, e.graphicsFlag)))
+        val (_, c) = save(b)
+        val n = c.root.get("adder.xft") as RpfResource
+        assertArrayEquals(marker, c.source.readFully(n.offset, 16))
+    }
+
     @Test fun editAndSaveXbox() = editAndSave(ConsolePlatform.XBOX360)
 
     @Test fun editAndSavePs3() = editAndSave(ConsolePlatform.PS3)

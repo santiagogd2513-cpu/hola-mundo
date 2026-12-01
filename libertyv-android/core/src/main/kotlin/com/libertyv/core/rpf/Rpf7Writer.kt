@@ -225,8 +225,9 @@ object Rpf7Writer {
             is RpfResource -> {
                 // Los 16 bytes internos de un recurso oficial no son ceros (parecen aleatorios). LibertyV los pone a cero;
                 // aquí se conservan los del recurso original si existe, por si el juego los comprueba.
-                val header = if (e.storedSize >= 16 && e.offset > 0) {
-                    runCatching { archive.source.readFully(e.offset, 16) }.getOrNull()
+                val src = if (e.offset > 0) e else archive.originalOf(e)
+                val header = if (src != null && src.storedSize >= 16 && src.offset > 0) {
+                    runCatching { archive.source.readFully(src.offset, 16) }.getOrNull()
                 } else null
                 out.write(header ?: ByteArray(16))
                 val sink = NonClosingOutputStream(out)
