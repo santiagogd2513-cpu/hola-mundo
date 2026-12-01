@@ -22,6 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -226,24 +229,33 @@ private fun AppRoot(vm: AppViewModel) {
             Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
         }
         if (vm.pickMode) {
-            // Aviso abajo a la izquierda (deja libre el botón + de la derecha).
+            // Aviso pequeño arriba a la derecha, junto a los iconos de la barra: no tapa la lista de archivos.
             androidx.compose.material3.Surface(
                 modifier = Modifier
-                    .align(androidx.compose.ui.Alignment.BottomStart)
-                    .navigationBarsPadding()
-                    .padding(start = 12.dp, bottom = 14.dp)
-                    .fillMaxWidth(0.74f),
-                shape = RoundedCornerShape(16.dp),
-                color = com.bdfiles.ui.theme.BD.SurfaceCard,
-                shadowElevation = 8.dp,
+                    .align(androidx.compose.ui.Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(top = 10.dp, end = 104.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = com.bdfiles.ui.theme.BD.SurfaceHigh.copy(alpha = 0.94f),
+                shadowElevation = 4.dp,
+                onClick = { vm.pickCancel?.invoke() },
             ) {
-                Column(Modifier.padding(14.dp)) {
-                    Text("Otra app te pide un archivo", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                androidx.compose.foundation.layout.Row(
+                    Modifier.padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
                     Text(
-                        "Entra en las carpetas y toca el archivo que quieras mandarle.",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Una app pide\nun archivo",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = com.bdfiles.ui.theme.BD.TextHigh,
+                        lineHeight = 13.sp,
                     )
-                    TextButton(onClick = { vm.pickCancel?.invoke() }) { Text("Cancelar") }
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Filled.Close,
+                        contentDescription = "Cancelar",
+                        tint = com.bdfiles.ui.theme.BD.Danger,
+                        modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                    )
                 }
             }
         }
