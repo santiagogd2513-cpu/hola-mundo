@@ -133,6 +133,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var selected by mutableStateOf<RpfFileEntry?>(null)
     var message by mutableStateOf<String?>(null)
     var textPreview by mutableStateOf<Pair<String, String>?>(null)
+
+    /** Texturas de un .xtd abierto para verlas. */
+    var textures by mutableStateOf<Pair<String, com.libertyv.core.texture.XtdFile>?>(null)
+
+    fun openTextures(entry: RpfFileEntry) {
+        val a = current?.archive ?: return
+        if (entry !is RpfResource) return
+        runTask("Leyendo texturas de ${entry.name}") {
+            val bytes = a.openContent(entry).use { it.readBytes() }
+            val file = try {
+                com.libertyv.core.texture.XtdReader.parse(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+            } catch (e: Throwable) {
+                throw UserMessage("No se pudieron leer las texturas: ${e.message}")
+            }
+            withContext(Dispatchers.Main) { textures = entry.name to file }
+        }
+    }
     var awcState by mutableStateOf<AwcState?>(null)
         private set
     var playingTrack by mutableStateOf<Int?>(null)

@@ -218,6 +218,8 @@ fun AppRoot(vm: AppViewModel) {
 
     vm.textPreview?.let { (name, text) -> PreviewDialog(name, text) { vm.textPreview = null } }
 
+    vm.textures?.let { (name, file) -> TextureDialog(name, file) { vm.textures = null } }
+
     vm.importPlan?.let { ImportDialog(vm, it) }
     vm.renaming?.let { e ->
         NameDialog("Renombrar", e.name, "Renombrar", onDismiss = { vm.renaming = null }) { vm.rename(e, it) }
@@ -632,6 +634,7 @@ private fun iconFor(e: RpfEntry): String = when {
     e is RpfDirectory -> "📁"
     e.extension == "rpf" -> "📦"
     e.extension == "awc" -> "🎵"
+    e.extension == "xtd" -> "🖼️"
     e is RpfResource -> "🧩"
     e.extension in setOf("xml", "meta", "txt", "dat", "ide", "ipl", "ymt", "cfg", "ini", "csv", "lua") -> "📝"
     else -> "📄"
@@ -715,6 +718,11 @@ private fun FileSheet(vm: AppViewModel, e: RpfFileEntry, actions: BrowserActions
             if (e.extension == "rpf") {
                 Button(onClick = { vm.selected = null; vm.openNestedRpf(e) }, modifier = Modifier.fillMaxWidth()) {
                     Text("Abrir este RPF")
+                }
+            }
+            if (e is RpfResource && e.extension == "xtd") {
+                Button(onClick = { vm.selected = null; vm.openTextures(e) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ver texturas")
                 }
             }
             if (e.extension == "awc") {
