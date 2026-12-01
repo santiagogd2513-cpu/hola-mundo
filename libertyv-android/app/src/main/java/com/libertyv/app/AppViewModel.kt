@@ -137,6 +137,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Texturas de un .xtd abierto para verlas. */
     var textures by mutableStateOf<Pair<String, com.libertyv.core.texture.XtdFile>?>(null)
 
+    /** Modelo 3D abierto para verlo. */
+    var model3d by mutableStateOf<Pair<String, com.libertyv.core.model.DrawableModel>?>(null)
+
+    fun openModel(entry: RpfFileEntry) {
+        val a = current?.archive ?: return
+        if (entry !is RpfResource) return
+        runTask("Leyendo el modelo ${entry.name}") {
+            val bytes = a.openContent(entry).use { it.readBytes() }
+            val m = try {
+                com.libertyv.core.model.XdrReader.parse(bytes, 0, entry.systemFlag, entry.graphicsFlag)
+            } catch (e: Throwable) {
+                throw UserMessage("No se pudo leer el modelo: ${e.message}")
+            }
+            withContext(Dispatchers.Main) { model3d = entry.name to m }
+        }
+    }
+
     private var texturesEntry: RpfFileEntry? = null
     var textureVersion by mutableIntStateOf(0)
     /** Textura elegida para exportar o reemplazar (mientras se abre el selector). */

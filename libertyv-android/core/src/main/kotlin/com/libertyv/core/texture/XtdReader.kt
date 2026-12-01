@@ -47,7 +47,7 @@ object XtdReader {
         ((b[o].toInt() and 0xFF) shl 24) or ((b[o + 1].toInt() and 0xFF) shl 16) or
             ((b[o + 2].toInt() and 0xFF) shl 8) or (b[o + 3].toInt() and 0xFF)
 
-    private fun segmentSize(flag: Int, baseSize: Int): Int {
+    internal fun segmentSize(flag: Int, baseSize: Int): Int {
         val b = baseSize shl (flag and 0xF)
         var sz = (((flag ushr 17) and 0x7F) + (((flag ushr 11) and 0x3F) shl 1) + (((flag ushr 7) and 0xF) shl 2) +
             (((flag ushr 5) and 3) shl 3) + (((flag ushr 4) and 1) shl 4)) * b

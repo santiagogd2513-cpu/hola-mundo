@@ -30,6 +30,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -65,6 +67,7 @@ fun TextureDialog(name: String, file: XtdFile, version: Int, onExport: (XtdTextu
 private fun TextureCard(file: XtdFile, t: XtdTexture, version: Int, onExport: (XtdTexture) -> Unit, onReplace: (XtdTexture) -> Unit) {
     var bitmap by remember(t) { mutableStateOf<Bitmap?>(null) }
     var big by remember(t) { mutableStateOf(false) }
+    var full by remember(t) { mutableStateOf(false) }
     LaunchedEffect(t, version) {
         bitmap = withContext(Dispatchers.Default) {
             runCatching {
@@ -93,12 +96,51 @@ private fun TextureCard(file: XtdFile, t: XtdTexture, version: Int, onExport: (X
                     )
                 }
             }
+            if (full && bitmap != null) TextureFullDialog(t.name, bitmap!!) { full = false }
             if (t.supported) {
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { full = true }) { Text("Pantalla completa") }
                     TextButton(onClick = { onExport(t) }) { Text("Guardar PNG") }
                     if (XtdWriter.canWrite(t)) TextButton(onClick = { onReplace(t) }) { Text("Reemplazar…") }
                     else Text("No se puede reemplazar (${t.formatName})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
                 }
+            }
+        }
+    }
+}
+
+/** Una textura a pantalla completa: pellizcar para acercar, arrastrar para moverla, doble toque para restablecer. */
+@Composable
+fun TextureFullDialog(name: String, bitmap: Bitmap, onClose: () -> Unit) {
+    var zoom by remember { mutableStateOf(1f) }
+    var offX by remember { mutableStateOf(0f) }
+    var offY by remember { mutableStateOf(0f) }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF14171A)).statusBarsPadding().navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleMedium)
+                    Text("${bitmap.width}×${bitmap.height}. Pellizca para acercar, arrastra para mover.", color = androidx.compose.ui.graphics.Color(0xFFB0B8C0), style = MaterialTheme.typography.bodySmall)
+                }
+                TextButton(onClick = { zoom = 1f; offX = 0f; offY = 0f }) { Text("Restablecer") }
+                TextButton(onClick = onClose) { Text("Cerrar") }
+            }
+            Box(
+                Modifier.weight(1f).fillMaxWidth()
+                    .background(androidx.compose.ui.graphics.Color(0xFF444444))
+                    .pointerInput(Unit) {
+                        androidx.compose.foundation.gestures.detectTransformGestures { _, pan, z, _ ->
+                            zoom = (zoom * z).coerceIn(0.5f, 24f)
+                            offX += pan.x; offY += pan.y
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(), contentDescription = name,
+                    contentScale = ContentScale.Fit, filterQuality = FilterQuality.None,
+                    modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom, translationX = offX, translationY = offY),
+                )
             }
         }
     }
