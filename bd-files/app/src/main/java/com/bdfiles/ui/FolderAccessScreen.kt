@@ -55,6 +55,7 @@ import com.bdfiles.ui.theme.BD
 @Composable
 fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     // Se vuelve a leer la lista cada vez que cambia algo.
+    val pickerContext = androidx.compose.ui.platform.LocalContext.current
     val revision = vm.uiRevision
     val folders = remember(revision) { vm.grantedFolders() }
     var changing by remember { mutableStateOf<Uri?>(null) }
@@ -70,13 +71,16 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 
     fun launchPicker(initial: Uri?) {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-            )
-            if (initial != null) putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
-        }
+        val intent = com.bdfiles.SystemPicker.route(
+            pickerContext,
+            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                addFlags(
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                )
+                if (initial != null) putExtra(DocumentsContract.EXTRA_INITIAL_URI, initial)
+            },
+        )
         runCatching { picker.launch(intent) }.onFailure { vm.message = "Este móvil no deja elegir carpetas desde aquí." }
     }
 

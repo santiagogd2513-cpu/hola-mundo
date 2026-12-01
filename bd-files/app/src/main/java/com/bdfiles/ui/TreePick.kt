@@ -28,6 +28,7 @@ import com.bdfiles.ui.theme.BD
 /** Otra app pide una carpeta: se le puede dar una de las que BD Files ya tiene, o elegir otra. */
 @Composable
 fun TreePickDialog(vm: AppViewModel, onPick: (Uri) -> Unit, onCancel: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val folders = remember(vm.uiRevision) { vm.grantedFolders().filter { it.canWrite } }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
@@ -57,18 +58,17 @@ fun TreePickDialog(vm: AppViewModel, onPick: (Uri) -> Unit, onCancel: () -> Unit
                 }
                 Button(
                     onClick = {
-                        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                            addFlags(
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
-                            )
-                            // sin esto Android volvería a ofrecer BD Files como selector y se quedaría dando vueltas
-                            setPackage("com.android.documentsui")
-                        }
-                        runCatching { picker.launch(intent) }.onFailure {
-                            runCatching { picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) }
-                                .onFailure { vm.message = "Este móvil no deja elegir carpetas desde aquí." }
-                        }
+                        val intent = com.bdfiles.SystemPicker.route(
+                            ctx,
+                            Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                                addFlags(
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                                        Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                                )
+                            },
+                        )
+                        runCatching { picker.launch(intent) }
+                            .onFailure { vm.message = "Este móvil no deja elegir carpetas desde aquí." }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Elegir otra carpeta…") }

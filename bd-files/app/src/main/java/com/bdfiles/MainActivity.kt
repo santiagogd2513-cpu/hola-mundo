@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
                     }.onFailure { vm.message = "No se pudo mandar el archivo: ${it.message}" }
                 }
                 vm.pickCancel = {
+                    vm.pickMode = false
                     setResult(RESULT_CANCELED)
                     finish()
                 }
@@ -153,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     finish()
                 }
                 vm.pickCancel = {
+                    vm.treePickMode = false
                     setResult(RESULT_CANCELED)
                     finish()
                 }
@@ -176,6 +178,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot(vm: AppViewModel) {
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     var askedPermission by remember { mutableStateOf(false) }
 
     // Para pedirle a Android acceso a una memoria USB o tarjeta.
@@ -192,7 +195,7 @@ private fun AppRoot(vm: AppViewModel) {
 
     fun askVolumeAccess(v: com.bdfiles.core.StorageVolumes.Volume) {
         vm.pendingVolume = v
-        val intent = v.accessIntent ?: StorageVolumes.genericAccessIntent()
+        val intent = com.bdfiles.SystemPicker.route(appContext, v.accessIntent ?: StorageVolumes.genericAccessIntent())
         intent.addFlags(
             android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                 android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or

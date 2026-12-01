@@ -90,12 +90,6 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <!-- Elegir una carpeta para otra app (emuladores y demás) -->
-            <intent-filter>
-                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-
             <!-- "Abrir esta carpeta" desde otras apps (Android 11 en adelante) -->
             <intent-filter>
                 <action android:name="android.provider.action.BROWSE" />
@@ -103,6 +97,19 @@
                 <data android:scheme="content" android:mimeType="vnd.android.document/directory" />
             </intent-filter>
         </activity>
+
+        <!-- Elegir una carpeta para otra app (emuladores y demás). Apagado de fábrica: se activa en Ajustes. -->
+        <activity-alias
+            android:name=".FolderPickerAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Mantiene las copias y las conexiones FTP vivas con la app en segundo plano -->
         <service
