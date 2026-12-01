@@ -121,9 +121,11 @@ class MainActivity : ComponentActivity() {
                         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
                         setResult(
                             RESULT_OK,
-                            Intent().setData(uri).setClipData(android.content.ClipData.newRawUri(file.name, uri))
+                            Intent().setData(uri).apply {
+                                clipData = android.content.ClipData.newRawUri(file.name, uri)
                                 // Lectura y escritura: así LibertyV puede guardar encima del archivo que eligió.
-                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            },
                         )
                         finish()
                     }.onFailure { vm.message = "No se pudo mandar el archivo: ${it.message}" }
