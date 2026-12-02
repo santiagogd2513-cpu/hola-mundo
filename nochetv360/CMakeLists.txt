@@ -52,4 +52,4 @@ target_link_libraries(nochetv360 PRIVATE
 	${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswresample.a ${DEPS}/lib/libavutil.a
 	${DEPS}/lib/libmbedtls.a ${DEPS}/lib/libmbedx509.a ${DEPS}/lib/libmbedcrypto.a)
 
-xsdk_add_xex(nochetv360 TITLE_ID 4E545631 NAME "NocheTV 360" VERSION 0.6.0.0)
+xsdk_add_xex(nochetv360 TITLE_ID 4E545631 NAME "NocheTV 360" VERSION 0.6.1.0)

@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.6.0"
+#define APP_VERSION "0.6.1"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40
@@ -61,6 +61,9 @@ typedef struct {
 
 /* ui.c */
 void ui_draw_player_overlay(const player_ui *u);
+/* Pantalla de carga al abrir un video (step 0-2, frame para animar). */
+void ui_draw_video_loading(const char *title, const char *channel, const thumb_t *thumb,
+			   const char *step_text, int step, int frame);
 void ui_draw(const app_t *a);
 void ui_draw_loading(const app_t *a, const char *msg);
 void ui_draw_splash(const char *msg, const char *detail);

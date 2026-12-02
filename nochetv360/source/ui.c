@@ -1,4 +1,5 @@
 /* Todo lo que se dibuja. No toca red ni control: solo lee el estado. */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -519,4 +520,53 @@ void ui_draw_player_overlay(const player_ui *u)
 		gfx_rect(cx - 16, cy - 20, 10, 40, COL_TEXT);
 		gfx_rect(cx + 6, cy - 20, 10, 40, COL_TEXT);
 	}
+}
+
+/* --- Pantalla de carga de un video ------------------------------------------ */
+
+void ui_draw_video_loading(const char *title, const char *channel, const thumb_t *thumb,
+			   const char *step_text, int step, int frame)
+{
+	int W = gfx_width(), H = gfx_height();
+	gfx_clear(COL_BG);
+
+	/* Miniatura grande y oscurecida de fondo, si la tenemos. */
+	int tw = W * 9 / 20, th = tw * 9 / 16;
+	int tx = (W - tw) / 2, ty = H / 2 - th / 2 - 70;
+	if (thumb && thumb->state == 1) {
+		gfx_image(tx, ty, tw, th, 18, thumb->rgb, thumb->w, thumb->h);
+		vid_darken(tx, ty, tw, th);
+		vid_darken(tx, ty, tw, th);
+	} else {
+		gfx_round_rect(tx, ty, tw, th, 18, COL_THUMB);
+	}
+
+	/* Rueda de carga: 10 puntos, uno brillante que gira. */
+	int cx = W / 2, cy = ty + th / 2, R = 34;
+	gfx_circle(cx, cy, R + 22, COL_SURFACE);
+	for (int i = 0; i < 10; i++) {
+		double a = i * 2 * M_PI / 10 - M_PI / 2;
+		int d = ((frame / 2) - i) % 10;
+		if (d < 0) d += 10;
+		color_t c = d == 0 ? COL_ACCENT : d == 1 ? 0x6A5FC0 : d == 2 ? 0x4A437F : 0x3A3A3A;
+		gfx_circle(cx + (int)(R * cos(a)), cy + (int)(R * sin(a)), d == 0 ? 7 : 5, c);
+	}
+
+	/* Titulo, canal y paso actual */
+	int y = ty + th + 28;
+	if (title) gfx_text_wrap(tx, y, title, 1, COL_TEXT, tw, 2, 20);
+	if (channel && channel[0]) gfx_text_fit(tx, y + 44, channel, 1, COL_TEXT_DIM, tw);
+
+	char line[96];
+	int dots = (frame / 8) % 4;
+	snprintf(line, sizeof(line), "%s%.*s", step_text ? step_text : "", dots, "...");
+	gfx_text(tx, y + 82, line, 1, COL_ACCENT);
+
+	/* Barrita de pasos (1 de 3, 2 de 3, 3 de 3) */
+	int bw = (tw - 16) / 3;
+	for (int i = 0; i < 3; i++)
+		gfx_round_rect(tx + i * (bw + 8), y + 110, bw, 6, 3, i <= step ? COL_ACCENT : 0x333333);
+
+	gfx_text(tx, H - 40, "B  Cancelar", 1, COL_TEXT_FAINT);
+	gfx_present();
 }

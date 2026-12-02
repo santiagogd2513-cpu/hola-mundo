@@ -4,7 +4,9 @@
  * (Wi-Fi o cable), busca en YouTube, muestra miniaturas, tiene Ajustes y el
  * diagnostico de reproduccion de la fase 3.
  */
+#include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "platform.h"
@@ -158,56 +160,119 @@ static char *refresh_url(void *ctx)
 
 enum { PLAY_BACK, PLAY_NEXT };
 
-/* Reproduce un video. next: el que sigue en la lista (o NULL). */
-static int play_video(const yt_video *v, const yt_video *next)
-{
-	char err[160];
+/*
+ * Abrir un video tarda unos segundos (pedir el enlace a YouTube, conectarse,
+ * leer el inicio del MP4). Eso lo hace un hilo aparte mientras la pantalla
+ * de carga se anima, para que no parezca que la app se congelo.
+ */
+struct open_job {
+	const yt_video *v;
+	int quality;
 	yt_stream ys;
+	stream_t *sv, *sa;
+	player_t *pl;
+	struct refresh_ctx rv, ra;
+	char err[160];
+	volatile int stage;     /* 0 enlace, 1 conectar, 2 preparar */
+	volatile int done;
+	int ok;
+};
+
+static void *open_worker(void *arg)
+{
+	struct open_job *j = arg;
+	plat_thread_place(1);
+	if (yt_get_stream(j->v->id, j->quality, &j->ys, j->err, sizeof(j->err)) != 0) {
+		plat_log("nochetv: sin enlace para %s: %s", j->v->id, j->err);
+		goto out;
+	}
+	plat_log("nochetv: %s -> %dp%d via %s%s", j->v->id, j->ys.height, j->ys.fps, j->ys.client_name,
+		 j->ys.audio_url ? " (audio aparte)" : "");
+	j->rv = (struct refresh_ctx){ "", j->ys.client, j->ys.itag };
+	j->ra = (struct refresh_ctx){ "", j->ys.client, j->ys.audio_itag };
+	snprintf(j->rv.video_id, sizeof(j->rv.video_id), "%s", j->v->id);
+	snprintf(j->ra.video_id, sizeof(j->ra.video_id), "%s", j->v->id);
+
+	j->stage = 1;
+	j->sv = stream_open(j->ys.url, j->ys.headers, j->err, sizeof(j->err));
+	if (j->sv && j->ys.audio_url) {
+		j->sa = stream_open(j->ys.audio_url, j->ys.headers, j->err, sizeof(j->err));
+		if (!j->sa) { stream_close(j->sv); j->sv = NULL; }
+	}
+	if (!j->sv) {
+		plat_log("nochetv: stream_open: %s", j->err);
+		goto out;
+	}
+	stream_set_refresh(j->sv, refresh_url, &j->rv);
+	if (j->sa) stream_set_refresh(j->sa, refresh_url, &j->ra);
+
+	j->stage = 2;
+	pl_source srcv = { j->sv, src_read, src_seek, src_size };
+	pl_source srca = { j->sa, src_read, src_seek, src_size };
+	j->pl = player_open(srcv, j->sa ? &srca : NULL, j->err, sizeof(j->err));
+	if (!j->pl) {
+		plat_log("nochetv: player_open: %s", j->err);
+		goto out;
+	}
+	j->ok = 1;
+out:
+	j->done = 1;
+	return NULL;
+}
+
+static void job_free(struct open_job *j)
+{
+	if (j->pl) player_close(j->pl);
+	if (j->sv) stream_close(j->sv);
+	if (j->sa) stream_close(j->sa);
+	yt_stream_free(&j->ys);
+	free(j);
+}
+
+/* Reproduce un video. next: el que sigue en la lista (o NULL). */
+static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *next)
+{
 	if (!net_is_up()) {
 		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
 		return PLAY_BACK;
 	}
-	ui_draw_loading(&app, "Buscando el video...");
-	if (yt_get_stream(v->id, config_quality_height(), &ys, err, sizeof(err)) != 0) {
-		plat_log("nochetv: sin enlace para %s: %s", v->id, err);
-		snprintf(app.toast, sizeof(app.toast), "No se pudo: %.110s · prueba Ajustes > Probar reproducción", err);
+	struct open_job *job = calloc(1, sizeof(*job));
+	if (!job) return PLAY_BACK;
+	job->v = v;
+	job->quality = config_quality_height();
+
+	pthread_t th;
+	if (pthread_create(&th, NULL, open_worker, job) != 0) {
+		free(job);
 		return PLAY_BACK;
 	}
-	plat_log("nochetv: %s -> %dp%d via %s%s", v->id, ys.height, ys.fps, ys.client_name,
-		 ys.audio_url ? " (audio aparte)" : "");
 
-	struct refresh_ctx rv = { "", ys.client, ys.itag }, ra = { "", ys.client, ys.audio_itag };
-	snprintf(rv.video_id, sizeof(rv.video_id), "%s", v->id);
-	snprintf(ra.video_id, sizeof(ra.video_id), "%s", v->id);
-
-	ui_draw_loading(&app, "Conectando con el servidor de video...");
-	stream_t *sv = stream_open(ys.url, ys.headers, err, sizeof(err));
-	stream_t *sa = NULL;
-	if (sv && ys.audio_url) {
-		sa = stream_open(ys.audio_url, ys.headers, err, sizeof(err));
-		if (!sa) { stream_close(sv); sv = NULL; }
+	/* Pantalla de carga animada; B cancela. */
+	static const char *const steps[] = {
+		"Buscando el video en YouTube", "Conectando con el servidor de video", "Preparando la reproducción",
+	};
+	int cancelled = 0, lprev = plat_buttons(), frame = 0;
+	while (!job->done) {
+		int now = plat_buttons();
+		if ((now & ~lprev) & (BTN_B | BTN_BACK)) cancelled = 1;
+		lprev = now;
+		ui_draw_video_loading(v->title, v->channel, thumb, cancelled ? "Cancelando..." : steps[job->stage],
+				      job->stage, frame++);
+		plat_sleep_ms(40);
 	}
-	if (!sv) {
-		plat_log("nochetv: stream_open: %s", err);
-		snprintf(app.toast, sizeof(app.toast), "No se pudo bajar el video: %.120s", err);
-		yt_stream_free(&ys);
+	pthread_join(th, NULL);
+
+	if (cancelled || !job->ok) {
+		if (!cancelled && !job->ys.url)
+			snprintf(app.toast, sizeof(app.toast), "No se pudo: %.110s · prueba Ajustes > Probar reproducción", job->err);
+		else if (!cancelled)
+			snprintf(app.toast, sizeof(app.toast), "No se pudo abrir el video: %.120s", job->err);
+		job_free(job);
 		return PLAY_BACK;
 	}
-	stream_set_refresh(sv, refresh_url, &rv);
-	if (sa) stream_set_refresh(sa, refresh_url, &ra);
-
-	ui_draw_loading(&app, "Preparando el video...");
-	pl_source srcv = { sv, src_read, src_seek, src_size };
-	pl_source srca = { sa, src_read, src_seek, src_size };
-	player_t *pl = player_open(srcv, sa ? &srca : NULL, err, sizeof(err));
-	if (!pl) {
-		plat_log("nochetv: player_open: %s", err);
-		snprintf(app.toast, sizeof(app.toast), "%s", err);
-		stream_close(sv);
-		if (sa) stream_close(sa);
-		yt_stream_free(&ys);
-		return PLAY_BACK;
-	}
+	player_t *pl = job->pl;
+	stream_t *sv = job->sv;
+	yt_stream ys = job->ys;   /* copia para leer (los punteros siguen siendo del job) */
 
 	int W = gfx_width(), H = gfx_height();
 	player_ui u;
@@ -281,10 +346,7 @@ static int play_video(const yt_video *v, const yt_video *next)
 		plat_sleep_ms(2);
 	}
 
-	player_close(pl);
-	stream_close(sv);
-	if (sa) stream_close(sa);
-	yt_stream_free(&ys);
+	job_free(job);
 	return result;
 }
 
@@ -294,7 +356,7 @@ static void play_from_list(results_t *r, int idx)
 {
 	while (idx >= 0 && idx < r->count) {
 		const yt_video *next = idx + 1 < r->count ? &r->items[idx + 1] : NULL;
-		int act = play_video(&r->items[idx], next);
+		int act = play_video(&r->items[idx], &r->thumbs[idx], next);
 		if (act != PLAY_NEXT || !next) break;
 		idx++;
 		r->sel = idx;
