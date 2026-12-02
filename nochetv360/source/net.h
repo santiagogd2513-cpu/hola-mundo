@@ -7,23 +7,22 @@
 #define NET_TIMEOUT   -2
 #define NET_CLOSED     0
 
-/* Arranca la tarjeta de red y pide IP por DHCP. 0 = ok. */
+/* Espera a que la consola tenga IP (Wi-Fi o cable). 0 = ok. */
 int  net_start(void);
 int  net_is_up(void);
 void net_ip_string(char *out, int len);
 
-/* Servidor DNS: 0 = usar el router (puerta de enlace). IP en orden de red. */
-void net_set_dns(uint32_t ip);
+/* Resuelve un nombre con el DNS de la consola. IP en orden normal (a<<24|...). */
 int  net_resolve(const char *host, uint32_t *ip_out, int timeout_ms);
 
-/* Conexion TCP bloqueante sobre la API "raw" de lwIP. */
+/* Conexion TCP bloqueante. */
 typedef struct net_conn net_conn;
 net_conn *net_connect(uint32_t ip, uint16_t port, int timeout_ms);
 int  net_send(net_conn *c, const void *data, int len, int timeout_ms);
 int  net_recv(net_conn *c, void *data, int len, int timeout_ms);
 void net_close(net_conn *c);
 
-/* Mantiene viva la pila de red; llamarlo seguido mientras se espera. */
+/* No hace nada con xsdk (la red la mueve el sistema); se deja por compatibilidad. */
 void net_poll(void);
 
 #define NET_IP(a, b, c, d) \

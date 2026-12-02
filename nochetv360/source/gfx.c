@@ -8,8 +8,8 @@
 #include "gfx.h"
 #include "gfx_hw.h"
 
-/* La fuente 8x16 (CP437) ya viene dentro de libxenon (driver de consola). */
-extern const unsigned char fontdata_8x16[];
+/* Fuente X11 misc-fixed 8x13 (dominio publico) en celdas de 8x16: font.h */
+#include "font.h"
 
 #define pset gfx_hw_put
 
@@ -95,41 +95,19 @@ void gfx_image(int x, int y, int w, int h, int radius,
 
 /* --- Texto --------------------------------------------------------- */
 
-/* UTF-8 -> CP437. 0 = no se dibuja (emojis y simbolos raros). */
-static unsigned char cp437(uint32_t u)
+typedef uint16_t glyph_t;   /* indice en font_rows */
+#define NO_GLYPH 0xFFFF
+
+static glyph_t glyph_of(uint32_t u)
 {
-	if (u >= 0x20 && u < 0x7F) return (unsigned char)u;
-	switch (u) {
-	case 0xE1: return 0xA0; case 0xE9: return 0x82; case 0xED: return 0xA1;
-	case 0xF3: return 0xA2; case 0xFA: return 0xA3; case 0xF1: return 0xA4;
-	case 0xD1: return 0xA5; case 0xBF: return 0xA8; case 0xA1: return 0xAD;
-	case 0xFC: return 0x81; case 0xDC: return 0x9A; case 0xC9: return 0x90;
-	case 0xE0: return 0x85; case 0xE8: return 0x8A; case 0xEC: return 0x8D;
-	case 0xF2: return 0x95; case 0xF9: return 0x97; case 0xE2: return 0x83;
-	case 0xEA: return 0x88; case 0xEE: return 0x8C; case 0xF4: return 0x93;
-	case 0xFB: return 0x96; case 0xE4: return 0x84; case 0xEB: return 0x89;
-	case 0xEF: return 0x8B; case 0xF6: return 0x94; case 0xE7: return 0x87;
-	case 0xC7: return 0x80; case 0xC4: return 0x8E; case 0xD6: return 0x99;
-	case 0xE5: return 0x86; case 0xC5: return 0x8F; case 0xE6: return 0x91;
-	case 0xAA: return 0xA6; case 0xBA: return 0xA7; case 0xB0: return 0xF8;
-	case 0xAB: return 0xAE; case 0xBB: return 0xAF; case 0xB7: return 0xFA;
-	case 0xA3: return 0x9C; case 0xA5: return 0x9D; case 0xB1: return 0xF1;
-	/* mayusculas acentuadas que CP437 no tiene: sin tilde */
-	case 0xC1: case 0xC0: case 0xC2: return 'A';
-	case 0xC8: case 0xCA: return 'E';
-	case 0xCD: case 0xCC: case 0xCE: return 'I';
-	case 0xD3: case 0xD2: case 0xD4: return 'O';
-	case 0xDA: case 0xD9: case 0xDB: return 'U';
-	case 0xE3: return 'a'; case 0xF5: return 'o'; case 0xC3: return 'A'; case 0xD5: return 'O';
-	case 0x2022: return 0x07;                       /* • */
-	case 0x2013: case 0x2014: return '-';           /* – — */
-	case 0x2018: case 0x2019: return '\'';
-	case 0x201C: case 0x201D: return '"';
-	case 0x2026: return 0;                           /* … se expande aparte */
-	case 0xA0: case 0x2009: case 0x202F: return ' ';
-	case 0x20AC: return 'E';                        /* € */
-	default: return 0;
+	if (u > 0xFFFF) return NO_GLYPH;   /* emojis y demas: no se dibujan */
+	int lo = 0, hi = FONT_GLYPHS - 1;
+	while (lo <= hi) {
+		int mid = (lo + hi) / 2;
+		if (font_points[mid] == u) return (glyph_t)mid;
+		if (font_points[mid] < u) lo = mid + 1; else hi = mid - 1;
 	}
+	return NO_GLYPH;
 }
 
 static const char *utf8_next(const char *s, uint32_t *out)
@@ -152,33 +130,33 @@ static const char *utf8_next(const char *s, uint32_t *out)
 	return s + 1;
 }
 
-/* Convierte a una cadena de glifos CP437 (sin emojis). */
-static int to_glyphs(const char *s, unsigned char *out, int max)
+#define MAX_GLYPHS 512
+
+/* Convierte UTF-8 a letras de la fuente (lo que no exista, como emojis, se salta). */
+static int to_glyphs(const char *s, glyph_t *out, int max)
 {
+	glyph_t space = glyph_of(' ');
 	int n = 0;
 	uint32_t u;
 	while (*s && n < max) {
 		s = utf8_next(s, &u);
-		if (u == 0x2026) {   /* … */
-			for (int k = 0; k < 3 && n < max; k++) out[n++] = '.';
-			continue;
-		}
-		unsigned char g = cp437(u);
-		if (!g) continue;
-		if (g == ' ' && n == 0) continue;
+		if (u == 0xA0 || u == 0x2009 || u == 0x202F) u = ' ';   /* espacios raros */
+		glyph_t g = glyph_of(u);
+		if (g == NO_GLYPH) continue;
+		if (g == space && n == 0) continue;
 		out[n++] = g;
 	}
-	while (n > 0 && out[n - 1] == ' ') n--;
+	while (n > 0 && out[n - 1] == space) n--;
 	return n;
 }
 
-static void draw_glyphs(int x, int y, const unsigned char *g, int n, int scale, color_t c)
+static void draw_glyphs(int x, int y, const glyph_t *g, int n, int scale, color_t c)
 {
 	uint32_t v = gfx_hw_native(c);
 	for (int k = 0; k < n; k++) {
-		const unsigned char *bm = &fontdata_8x16[g[k] * 16];
+		const uint8_t *bm = font_rows[g[k]];
 		for (int ly = 0; ly < 16; ly++) {
-			unsigned char row = bm[ly];
+			uint8_t row = bm[ly];
 			if (!row) continue;
 			for (int lx = 0; lx < 8; lx++)
 				if ((row >> (7 - lx)) & 1)
@@ -190,30 +168,36 @@ static void draw_glyphs(int x, int y, const unsigned char *g, int n, int scale, 
 	}
 }
 
-#define MAX_GLYPHS 512
+static int add_dots(glyph_t *g, int n)
+{
+	glyph_t dot = glyph_of('.');
+	g[n++] = dot; g[n++] = dot; g[n++] = dot;
+	return n;
+}
 
 int gfx_text_width(const char *s, int scale)
 {
-	unsigned char g[MAX_GLYPHS];
+	glyph_t g[MAX_GLYPHS];
 	return to_glyphs(s, g, MAX_GLYPHS) * 8 * scale;
 }
 
 void gfx_text(int x, int y, const char *s, int scale, color_t c)
 {
-	unsigned char g[MAX_GLYPHS];
+	glyph_t g[MAX_GLYPHS];
 	int n = to_glyphs(s, g, MAX_GLYPHS);
 	draw_glyphs(x, y, g, n, scale, c);
 }
 
 void gfx_text_fit(int x, int y, const char *s, int scale, color_t c, int max_w)
 {
-	unsigned char g[MAX_GLYPHS];
+	glyph_t g[MAX_GLYPHS + 3];
+	glyph_t space = glyph_of(' ');
 	int n = to_glyphs(s, g, MAX_GLYPHS);
 	int fit = max_w / (8 * scale);
 	if (n > fit && fit > 3) {
 		n = fit - 3;
-		while (n > 0 && g[n - 1] == ' ') n--;
-		g[n++] = '.'; g[n++] = '.'; g[n++] = '.';
+		while (n > 0 && g[n - 1] == space) n--;
+		n = add_dots(g, n);
 	}
 	draw_glyphs(x, y, g, n, scale, c);
 }
@@ -221,7 +205,8 @@ void gfx_text_fit(int x, int y, const char *s, int scale, color_t c, int max_w)
 int gfx_text_wrap(int x, int y, const char *s, int scale, color_t c,
 		  int max_w, int max_lines, int line_h)
 {
-	unsigned char g[MAX_GLYPHS];
+	glyph_t g[MAX_GLYPHS];
+	glyph_t space = glyph_of(' ');
 	int n = to_glyphs(s, g, MAX_GLYPHS);
 	int per_line = max_w / (8 * scale);
 	int pos = 0, line = 0;
@@ -234,19 +219,19 @@ int gfx_text_wrap(int x, int y, const char *s, int scale, color_t c,
 			take = per_line;
 			/* cortar en el ultimo espacio */
 			for (int k = per_line; k > per_line / 2; k--)
-				if (g[pos + k] == ' ') { take = k; break; }
+				if (g[pos + k] == space) { take = k; break; }
 		}
-		unsigned char tmp[MAX_GLYPHS];
-		memcpy(tmp, g + pos, take);
+		glyph_t tmp[MAX_GLYPHS + 3];
+		memcpy(tmp, g + pos, take * sizeof(glyph_t));
 		int tn = take;
 		if (last && pos + take < n) {   /* ultima linea y sobra texto */
 			tn = per_line - 3 < take ? per_line - 3 : take;
-			while (tn > 0 && tmp[tn - 1] == ' ') tn--;
-			tmp[tn++] = '.'; tmp[tn++] = '.'; tmp[tn++] = '.';
+			while (tn > 0 && tmp[tn - 1] == space) tn--;
+			tn = add_dots(tmp, tn);
 		}
 		draw_glyphs(x, y + line * line_h, tmp, tn, scale, c);
 		pos += take;
-		while (pos < n && g[pos] == ' ') pos++;
+		while (pos < n && g[pos] == space) pos++;
 		line++;
 	}
 	return line;

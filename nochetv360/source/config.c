@@ -1,15 +1,12 @@
 /*
- * Ajustes de la app, guardados como texto (clave=valor) en la raiz de la
- * memoria USB: nochetv360.cfg
+ * Ajustes de la app, guardados como texto (clave=valor) en nochetv360.cfg,
+ * junto al .xex.
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include <xenos/xenos.h>
-
 #include "config.h"
-#include "net.h"
 
 config_t cfg;
 
@@ -19,14 +16,9 @@ const char *const quality_labels[] = { "240p", "360p", "480p", "720p (experiment
 static const int quality_heights[] = { 240, 360, 480, 720 };
 const int quality_count = COUNT(quality_labels);
 
-const char *const display_labels[] = {
-	"Automática", "720p (HDMI)", "720p (componente)", "480p (componente)",
-	"VGA 1280x720", "VGA 640x480",
-};
-static const int display_modes[] = {
-	VIDEO_MODE_AUTO, VIDEO_MODE_HDMI_720P, VIDEO_MODE_YUV_720P,
-	VIDEO_MODE_YUV_480P, VIDEO_MODE_VGA_1280x720, VIDEO_MODE_VGA_640x480,
-};
+/* Con xsdk la app dibuja a 720p y la consola la escala a la salida que tenga
+ * configurada en sus propios ajustes. */
+const char *const display_labels[] = { "720p (la consola la escala)" };
 const int display_count = COUNT(display_labels);
 
 const char *const margin_labels[] = { "Automático", "Sin margen", "Pequeño (3%)", "Mediano (5%)", "Grande (8%)" };
@@ -40,17 +32,11 @@ const char *const region_labels[] = {
 static const char *const region_codes[] = { "CO", "MX", "ES", "AR", "CL", "PE", "VE", "EC", "US" };
 const int region_count = COUNT(region_labels);
 
-const char *const dns_labels[] = { "Router", "Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "Quad9 (9.9.9.9)" };
-static const uint32_t dns_ips[] = { 0, NET_IP(1, 1, 1, 1), NET_IP(8, 8, 8, 8), NET_IP(9, 9, 9, 9) };
-const int dns_count = COUNT(dns_labels);
-
 static char device[16];
 
-int config_video_mode(void)       { return display_modes[cfg.display_mode]; }
 int config_margin_percent(void)   { return margin_percents[cfg.margin]; }
 const char *config_region_code(void) { return region_codes[cfg.region]; }
 const char *config_region_name(void) { return region_labels[cfg.region]; }
-uint32_t config_dns_ip(void)      { return dns_ips[cfg.dns]; }
 int config_quality_height(void)   { return quality_heights[cfg.video_quality]; }
 const char *config_device(void)   { return device[0] ? device : NULL; }
 
@@ -61,7 +47,6 @@ void config_defaults(void)
 	cfg.display_mode = 0;
 	cfg.margin = 0;
 	cfg.region = 0;          /* Colombia */
-	cfg.dns = 1;             /* Cloudflare */
 	cfg.autoplay = 1;
 }
 
@@ -70,20 +55,11 @@ static void clamp(int *v, int count)
 	if (*v < 0 || *v >= count) *v = 0;
 }
 
-int bdev_enum(int handle, const char **name);   /* libxenon (newlib.c) */
-
+/* Los ajustes van junto al .xex: game:/ es la carpeta desde donde se abrio. */
 static int find_usb(void)
 {
-	const char *name;
-	int h = -1;
-	device[0] = 0;
-	while ((h = bdev_enum(h, &name)) >= 0) {
-		if (!strncmp(name, "ud", 2)) {
-			snprintf(device, sizeof(device), "%s", name);
-			return 0;
-		}
-	}
-	return -1;
+	snprintf(device, sizeof(device), "game");
+	return 0;
 }
 
 static void cfg_path(char *out, int len)
@@ -109,7 +85,6 @@ int config_load(void)
 		else if (!strcmp(line, "display_mode")) cfg.display_mode = atoi(v);
 		else if (!strcmp(line, "margin")) cfg.margin = atoi(v);
 		else if (!strcmp(line, "region")) cfg.region = atoi(v);
-		else if (!strcmp(line, "dns")) cfg.dns = atoi(v);
 		else if (!strcmp(line, "autoplay")) cfg.autoplay = atoi(v) ? 1 : 0;
 		else if (!strcmp(line, "last_query")) snprintf(cfg.last_query, sizeof(cfg.last_query), "%s", v);
 	}
@@ -118,7 +93,6 @@ int config_load(void)
 	clamp(&cfg.display_mode, display_count);
 	clamp(&cfg.margin, margin_count);
 	clamp(&cfg.region, region_count);
-	clamp(&cfg.dns, dns_count);
 	return 0;
 }
 
@@ -134,7 +108,6 @@ int config_save(void)
 	fprintf(f, "display_mode=%d\n", cfg.display_mode);
 	fprintf(f, "margin=%d\n", cfg.margin);
 	fprintf(f, "region=%d\n", cfg.region);
-	fprintf(f, "dns=%d\n", cfg.dns);
 	fprintf(f, "autoplay=%d\n", cfg.autoplay);
 	fprintf(f, "last_query=%s\n", cfg.last_query);
 	fclose(f);

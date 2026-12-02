@@ -1,19 +1,13 @@
 /*
- * NocheTV 360 - Fase 2
- * Red + HTTPS en la consola, busqueda en YouTube, miniaturas y Ajustes.
+ * NocheTV 360 - v0.4 (xsdk)
+ * Un .xex que corre sobre el sistema normal de la consola: usa su red
+ * (Wi-Fi o cable), busca en YouTube, muestra miniaturas, tiene Ajustes y el
+ * diagnostico de reproduccion de la fase 3.
  */
 #include <stdio.h>
 #include <string.h>
 
-#include <xenos/xenos.h>
-#include <console/console.h>
-#include <input/input.h>
-#include <usb/usbmain.h>
-#include <time/time.h>
-#include <ppc/timebase.h>
-#include <xenon_soc/xenon_power.h>
-#include <libfat/fat.h>
-
+#include "platform.h"
 #include "gfx.h"
 #include "input.h"
 #include "net.h"
@@ -22,35 +16,8 @@
 #include "config.h"
 #include "app.h"
 
-#define STICK_THRESHOLD 20000
-
 static app_t app;
-
-extern void (*stdout_hook)(const char *buf, int len);
-
-/* --- Control --------------------------------------------------------- */
-
-static int read_buttons(void)
-{
-	struct controller_data_s pad;
-	memset(&pad, 0, sizeof(pad));
-	get_controller_data(&pad, 0);
-	int b = 0;
-	if (pad.up    || pad.s1_y >  STICK_THRESHOLD) b |= BTN_UP;
-	if (pad.down  || pad.s1_y < -STICK_THRESHOLD) b |= BTN_DOWN;
-	if (pad.left  || pad.s1_x < -STICK_THRESHOLD) b |= BTN_LEFT;
-	if (pad.right || pad.s1_x >  STICK_THRESHOLD) b |= BTN_RIGHT;
-	if (pad.a) b |= BTN_A;
-	if (pad.b) b |= BTN_B;
-	if (pad.x) b |= BTN_X;
-	if (pad.y) b |= BTN_Y;
-	if (pad.start) b |= BTN_START;
-	if (pad.back) b |= BTN_BACK;
-	if (pad.logo) b |= BTN_GUIDE;
-	if (pad.lb) b |= BTN_LB;
-	if (pad.rb) b |= BTN_RB;
-	return b;
-}
+static int quit_armed;   /* Back en el menu: una vez avisa, dos veces sale */
 
 /* --- Estado de red ---------------------------------------------------- */
 
@@ -85,8 +52,8 @@ static void load_results(results_t *r, const char *query)
 	r->loaded = 1;
 	if (!net_is_up()) {
 		snprintf(r->error, sizeof(r->error),
-			 "La consola no tiene internet. Conecta el cable de red y vuelve "
-			 "a abrir la app. (El wifi no funciona en modo homebrew.)");
+			 "La consola no tiene internet. Revisa la conexión (Wi-Fi o cable) en "
+			 "los ajustes de red de la Xbox y vuelve a abrir la app.");
 		return;
 	}
 	ui_draw_loading(&app, "Buscando videos...");
@@ -150,7 +117,7 @@ static void run_diag(void)
 	app.diag_open = 1;
 	app.diag_count = 0;
 	if (!net_is_up()) {
-		snprintf(app.toast, sizeof(app.toast), "Sin red: conecta el cable para probar");
+		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
 		app.diag_open = 0;
 		return;
 	}
@@ -179,17 +146,17 @@ static void connection_test(void)
 	char err[160];
 	uint32_t ip;
 	if (!net_is_up()) {
-		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa el cable");
+		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
 		return;
 	}
 	ui_draw_loading(&app, "Probando conexión...");
-	uint64_t t0 = mftb();
+	uint64_t t0 = plat_ms();
 	if (net_resolve("www.youtube.com", &ip, 4000) != 0) {
-		snprintf(app.toast, sizeof(app.toast), "DNS falló: prueba otro servidor DNS");
+		snprintf(app.toast, sizeof(app.toast), "DNS falló: no se encontró www.youtube.com");
 		return;
 	}
-	unsigned dns_ms = tb_diff_msec(mftb(), t0);
-	t0 = mftb();
+	unsigned dns_ms = (unsigned)(plat_ms() - t0);
+	t0 = plat_ms();
 	http_close_all();
 	http_response res;
 	if (http_request("GET", "https://www.youtube.com/generate_204", NULL, NULL, 0,
@@ -197,7 +164,7 @@ static void connection_test(void)
 		snprintf(app.toast, sizeof(app.toast), "%s", err);
 		return;
 	}
-	unsigned tls_ms = tb_diff_msec(mftb(), t0);
+	unsigned tls_ms = (unsigned)(plat_ms() - t0);
 	snprintf(app.toast, sizeof(app.toast), "Todo bien · DNS %u ms · HTTPS %u ms · respuesta %d",
 		 dns_ms, tls_ms, res.status);
 	http_response_free(&res);
@@ -213,16 +180,15 @@ static void change_setting(int dir)
 	int region_before = cfg.region;
 	switch (app.set_sel) {
 	case SET_QUALITY:  cfg.video_quality = cycle(cfg.video_quality, quality_count, dir); break;
-	case SET_DISPLAY:  cfg.display_mode = cycle(cfg.display_mode, display_count, dir); break;
+	case SET_DISPLAY:
+		snprintf(app.toast, sizeof(app.toast),
+			 "La resolución de salida se cambia en Ajustes del sistema de la Xbox");
+		return;
 	case SET_MARGIN:
 		cfg.margin = cycle(cfg.margin, margin_count, dir);
 		gfx_set_margin(config_margin_percent());
 		break;
 	case SET_REGION:   cfg.region = cycle(cfg.region, region_count, dir); break;
-	case SET_DNS:
-		cfg.dns = cycle(cfg.dns, dns_count, dir);
-		net_set_dns(config_dns_ip());
-		break;
 	case SET_AUTOPLAY: cfg.autoplay = !cfg.autoplay; break;
 	case SET_TEST:     connection_test(); return;
 	case SET_PLAYTEST:
@@ -236,9 +202,7 @@ static void change_setting(int dir)
 		app.home.loaded = 0;   /* se recarga al volver a Inicio */
 
 	if (config_save() != 0)
-		snprintf(app.toast, sizeof(app.toast), "Conecta una USB para guardar los ajustes");
-	else if (app.set_sel == SET_DISPLAY)
-		snprintf(app.toast, sizeof(app.toast), "Guardado. Se aplica al volver a abrir la app");
+		snprintf(app.toast, sizeof(app.toast), "No se pudieron guardar los ajustes");
 	else
 		app.toast[0] = 0;
 }
@@ -335,6 +299,12 @@ static int handle_input(int pressed)
 			return 1;
 		}
 		if (pressed & BTN_Y) { open_keyboard(); return 1; }
+		if (pressed & BTN_BACK) {
+			if (quit_armed) return -1;   /* salir */
+			quit_armed = 1;
+			snprintf(app.toast, sizeof(app.toast), "Pulsa Back otra vez para salir de NocheTV");
+			return 1;
+		}
 		return 0;
 	}
 
@@ -355,7 +325,10 @@ static int handle_input(int pressed)
 		if (pressed & BTN_RIGHT) { change_setting(+1); return 1; }
 		if (pressed & BTN_A) { change_setting(+1); return 1; }
 		if (pressed & BTN_LEFT) {
-			if (app.set_sel == SET_TEST || app.set_sel == SET_PLAYTEST) { app.zone = ZONE_MENU; return 1; }
+			if (app.set_sel == SET_TEST || app.set_sel == SET_PLAYTEST || app.set_sel == SET_DISPLAY) {
+				app.zone = ZONE_MENU;
+				return 1;
+			}
 			change_setting(-1);
 			return 1;
 		}
@@ -371,32 +344,25 @@ static int handle_input(int pressed)
 
 int main(void)
 {
-	xenon_make_it_faster(XENON_SPEED_FULL);
+	char err[160];
 
-	/* USB primero: ahi estan los ajustes (incluida la resolucion). */
-	usb_init();
-	for (int i = 0; i < 40; i++) { usb_do_poll(); mdelay(10); }
-	fatInitDefault();
+	plat_log("nochetv: NocheTV 360 v" APP_VERSION " arrancando");
 	config_load();
-
-	/* Mantener LB al arrancar = resolucion automatica (modo seguro). */
-	int safe_mode = (read_buttons() & BTN_LB) != 0;
-	xenos_init(safe_mode ? VIDEO_MODE_AUTO : config_video_mode());
-	console_init();
-	stdout_hook = NULL;   /* que los mensajes de libxenon no ensucien la pantalla */
-
+	if (plat_init(err, sizeof(err)) != 0) {
+		plat_log("nochetv: %s", err);
+		return 1;
+	}
 	gfx_init();
 	gfx_set_margin(config_margin_percent());
 
-	ui_draw_splash("Conectando a la red...", "Usa cable de red: el wifi no funciona en homebrew");
-	net_set_dns(config_dns_ip());
+	ui_draw_splash("Conectando a la red...", "Usa la conexión de la consola (Wi-Fi o cable)");
 	net_start();
 	update_net_status();
 
 	if (net_is_up()) {
-		char err[160];
 		ui_draw_splash("Preparando conexión segura...", "");
 		if (tls_global_init(err, sizeof(err)) != 0) {
+			plat_log("nochetv: HTTPS: %s", err);
 			snprintf(app.toast, sizeof(app.toast), "Error HTTPS: %s", err);
 		}
 	}
@@ -404,15 +370,11 @@ int main(void)
 	app.section = SEC_HOME;
 	app.zone = ZONE_MENU;
 	load_home();
-	if (safe_mode)
-		snprintf(app.toast, sizeof(app.toast), "Modo seguro: resolución automática");
 	ui_draw(&app);
 
-	int prev = read_buttons(), hold = 0;
+	int prev = plat_buttons(), hold = 0;
 	for (;;) {
-		usb_do_poll();
-		net_poll();
-		int now = read_buttons();
+		int now = plat_buttons();
 		int pressed = now & ~prev;
 
 		/* repetir al mantener una direccion */
@@ -424,18 +386,15 @@ int main(void)
 		}
 		prev = now;
 
-		if (pressed & BTN_GUIDE) {
-			http_close_all();
-			return 0;   /* vuelve a XeLL */
-		}
-
 		if (pressed) {
 			int had_toast = app.toast[0] != 0;
 			app.toast[0] = 0;
-			int dirty = handle_input(pressed) || had_toast;
+			int r = handle_input(pressed);
+			if (r < 0) break;                     /* salir */
+			if (!(pressed & BTN_BACK)) quit_armed = 0;
 			if (app.section == SEC_HOME && !app.home.loaded)
 				load_home();
-			if (dirty) ui_draw(&app);
+			if (r || had_toast) ui_draw(&app);
 			continue;
 		}
 
@@ -443,7 +402,11 @@ int main(void)
 			ui_draw(&app);
 			continue;
 		}
-		mdelay(16);
+		plat_sleep_ms(16);
 	}
+
+	plat_log("nochetv: saliendo");
+	http_close_all();
+	plat_shutdown();
 	return 0;
 }

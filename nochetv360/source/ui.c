@@ -102,8 +102,11 @@ static void draw_chrome(const app_t *a, const char *hints)
 
 	/* Pie */
 	gfx_text(content_x(), H - FOOT_H + 14, hints, 1, COL_TEXT_DIM);
+}
 
-	/* Aviso flotante */
+static void draw_toast(const app_t *a)
+{
+	int H = gfx_height();
 	if (a->toast[0]) {
 		int tw = gfx_text_width(a->toast, 1);
 		int maxw = content_w();
@@ -245,7 +248,6 @@ static const char *setting_name(int i)
 	case SET_DISPLAY:  return "Resolución de pantalla";
 	case SET_MARGIN:   return "Margen de pantalla";
 	case SET_REGION:   return "Región";
-	case SET_DNS:      return "Servidor DNS";
 	case SET_AUTOPLAY: return "Reproducción automática";
 	case SET_PLAYTEST: return "Probar reproducción";
 	case SET_TEST:     return "Probar conexión";
@@ -260,7 +262,6 @@ static const char *setting_value(int i)
 	case SET_DISPLAY:  return display_labels[cfg.display_mode];
 	case SET_MARGIN:   return margin_labels[cfg.margin];
 	case SET_REGION:   return region_labels[cfg.region];
-	case SET_DNS:      return dns_labels[cfg.dns];
 	case SET_AUTOPLAY: return cfg.autoplay ? "Sí" : "No";
 	case SET_PLAYTEST: return "Pulsa A";
 	case SET_TEST:     return "Pulsa A";
@@ -272,10 +273,9 @@ static const char *setting_note(int i)
 {
 	switch (i) {
 	case SET_QUALITY:  return "Se usará al reproducir (fase 3)";
-	case SET_DISPLAY:  return "Se aplica al volver a abrir la app";
+	case SET_DISPLAY:  return "La salida (HDMI, 1080p...) se elige en los ajustes de la Xbox";
 	case SET_MARGIN:   return "Súbelo si tu tele corta los bordes";
 	case SET_REGION:   return "Idioma y videos de Inicio";
-	case SET_DNS:      return "Cámbialo si no encuentra servidores";
 	case SET_AUTOPLAY: return "Siguiente video al terminar (fase 3)";
 	case SET_PLAYTEST: return "¿YouTube deja descargar videos desde tu casa?";
 	case SET_TEST:     return "Revisa red, DNS y conexión segura";
@@ -302,7 +302,7 @@ static void draw_settings(const app_t *a)
 		int vw = gfx_text_width(val, 1);
 		int vx = x + w - vw - 28;
 		color_t vc = focus ? COL_ACCENT : COL_TEXT_DIM;
-		if (i != SET_TEST && i != SET_PLAYTEST && focus) {
+		if (i != SET_TEST && i != SET_PLAYTEST && i != SET_DISPLAY && focus) {
 			gfx_text(vx - 20, y + 14, "<", 1, vc);
 			gfx_text(x + w - 16, y + 14, ">", 1, vc);
 		}
@@ -320,10 +320,8 @@ static void draw_settings(const app_t *a)
 	int ix = x + w / 2;
 	gfx_text(ix, y + 18, "Versión " APP_VERSION, 1, COL_TEXT);
 	gfx_text(ix, y + 40, "Autor: " APP_AUTHOR, 1, COL_TEXT);
-	const char *dev = config_device();
 	char store[96];
-	if (dev) snprintf(store, sizeof(store), "Ajustes guardados en la USB (%s)", dev);
-	else snprintf(store, sizeof(store), "Sin USB: los ajustes no se guardan");
+	snprintf(store, sizeof(store), "Ajustes guardados junto a la app");
 	gfx_text_fit(ix, y + 62, store, 1, COL_TEXT_FAINT, w / 2 - 20);
 }
 
@@ -360,6 +358,7 @@ void ui_draw(const app_t *a)
 	if (a->diag_open) {
 		draw_chrome(a, "A  Repetir prueba    B  Volver");
 		draw_diag(a);
+		draw_toast(a);
 		gfx_present();
 		return;
 	}
@@ -368,7 +367,7 @@ void ui_draw(const app_t *a)
 	if (a->kb_open)
 		hints = "";
 	else if (a->zone == ZONE_MENU)
-		hints = "A  Entrar    Cruceta  Moverse    Guía  Salir";
+		hints = "A  Entrar    Cruceta  Moverse    Back  Salir";
 	else if (a->section == SEC_SETTINGS)
 		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
@@ -396,7 +395,7 @@ void ui_draw(const app_t *a)
 	case SEC_SUBS:
 		draw_header("Suscripciones", "Tus canales, guardados en la consola");
 		draw_message(TOP_H + 100, "Llega en la fase 4",
-			     "Podrás seguir canales sin iniciar sesión. Se guardarán en tu USB.");
+			     "Podrás seguir canales sin iniciar sesión. Se guardarán en la consola.");
 		break;
 	case SEC_HISTORY:
 		draw_header("Historial", "Lo último que viste");
@@ -408,6 +407,7 @@ void ui_draw(const app_t *a)
 		draw_settings(a);
 		break;
 	}
+	draw_toast(a);
 	gfx_present();
 }
 

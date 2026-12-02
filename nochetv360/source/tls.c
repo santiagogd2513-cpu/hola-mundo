@@ -6,8 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include <ppc/timebase.h>
+#include <unistd.h>
 
 #include <mbedtls/ssl.h>
 #include <mbedtls/entropy.h>
@@ -37,30 +36,18 @@ struct tls_conn {
 	int handshake_done;
 };
 
-/*
- * Entropia: la consola no expone un generador de numeros aleatorios por
- * hardware en libxenon, asi que medimos el "temblor" del contador de
- * tiempo del CPU mientras hace trabajo de duracion variable.
- */
+/* Entropia: getentropy() del sistema (en la consola, el generador del kernel). */
 int mbedtls_hardware_poll(void *data, unsigned char *output, size_t len, size_t *olen)
 {
-	static volatile uint32_t sink;
 	(void)data;
-	for (size_t i = 0; i < len; i++) {
-		uint8_t acc = 0;
-		for (int bit = 0; bit < 8; bit++) {
-			uint64_t t0 = mftb();
-			uint32_t x = (uint32_t)t0;
-			for (int k = 0; k < 64 + (int)(t0 & 63); k++)
-				x = x * 1103515245u + 12345u;
-			sink ^= x;
-			uint64_t t1 = mftb();
-			acc = (uint8_t)((acc << 1) | ((t1 ^ (t1 >> 3) ^ x) & 1));
-		}
-		output[i] = acc ^ (uint8_t)sink;
+	size_t done = 0;
+	while (done < len) {
+		size_t n = len - done > 256 ? 256 : len - done;   /* getentropy da hasta 256 */
+		if (getentropy(output + done, n) != 0) break;
+		done += n;
 	}
-	*olen = len;
-	return 0;
+	*olen = done;
+	return done == len ? 0 : -1;
 }
 
 static void errstr(int ret, char *err, int errlen, const char *what)

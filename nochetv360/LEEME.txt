@@ -1,59 +1,47 @@
-NocheTV 360 - v0.3.0 (fase 3a: diagnostico)
+NocheTV 360 - v0.4.0 (ahora en .xex, hecho con xsdk)
 Autor: Santiago
-=============================
+====================================================
 
 Que hay en esta version
 -----------------------
-- Conexion a internet y HTTPS directo desde la consola.
+- NUEVO: es un .xex normal. Se abre desde Aurora o el dashboard, sin XeLL.
+- NUEVO: usa la red de la consola, asi que funciona con tu Wi-Fi.
+- NUEVO: los ajustes se guardan junto a la app (ya no hace falta USB).
 - Busqueda de videos con teclado en pantalla.
-- Inicio con videos populares de tu region.
-- Miniaturas reales.
-- Ajustes: calidad de video, resolucion de pantalla, margen de pantalla,
-  region, servidor DNS, reproduccion automatica y prueba de conexion.
-- NUEVO: prueba de reproduccion. Pulsa A sobre un video, o ve a
-  Ajustes > Probar reproduccion. Revisa si YouTube deja descargar videos
-  desde tu red con 6 clientes distintos. Manda una foto del resultado.
+- Inicio con videos populares de tu region y miniaturas reales.
+- Ajustes: calidad de video, margen de pantalla, region, reproduccion
+  automatica, prueba de reproduccion y prueba de conexion.
+- Prueba de reproduccion: pulsa A sobre un video (o Ajustes > Probar
+  reproduccion). Revisa si YouTube deja descargar videos desde tu red.
+  MANDA UNA FOTO DEL RESULTADO.
 - Todavia NO reproduce videos: eso es el resto de la fase 3.
 
-IMPORTANTE: internet
---------------------
-Conecta la consola con CABLE DE RED. En modo homebrew (libxenon) el wifi
-de la consola no funciona.
-
-Como abrirlo en la consola
---------------------------
-Opcion facil (probada): desde Aurora
-1. Copia "xenon.elf" a la consola (USB o disco duro).
-2. En Aurora abre el gestor de archivos, busca "xenon.elf" y abrelo.
-
-Opcion XeLL: copia "xenon.elf" a la raiz de una USB en FAT32 y enciende
-la consola con el boton de expulsar. (Desconecta discos externos grandes:
-pueden colgar a XeLL.)
-
-Los ajustes se guardan en la primera memoria USB que encuentre
-(nochetv360.cfg).
+Como abrirlo
+------------
+1. Copia "nochetv360.xex" a una carpeta propia en la consola, por ejemplo
+   Hdd1:\NocheTV\ (por FTP o con una USB y el gestor de archivos de Aurora).
+2. Abrelo desde el gestor de archivos de Aurora.
+3. La primera vez la app crea ahi mismo:
+   - nochetv360.cfg  (tus ajustes)
+   - nochetv360.log  (registro: si algo falla, sirve para saber que paso)
 
 Controles
 ---------
 Cruceta / stick : moverse
-A               : entrar / elegir
+A               : entrar / elegir / probar video
 B               : volver
 Y               : buscar (abre el teclado)
 X               : recargar
-Guia (Xbox)     : salir a XeLL
+Back (en menu)  : salir (pulsalo dos veces)
 
 En el teclado: A escribe, X espacio, B borra, Start busca, Back cierra.
 En Ajustes: izquierda/derecha cambian el valor.
 
-Si la pantalla sale negra o rara
---------------------------------
-Manten LB apretado mientras arranca la app: entra en "modo seguro"
-con resolucion automatica. Luego cambia la resolucion en Ajustes.
-
 Que reportar
 ------------
-- ¿Dice "Conectado" arriba a la derecha?
+- ¿Arriba a la derecha dice "Conectado" con una IP?
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Si algo falla, una foto de la pantalla.
+- Prueba de reproduccion: foto de la pantalla.
+- Si algo falla: foto, y si puedes, el archivo nochetv360.log.
