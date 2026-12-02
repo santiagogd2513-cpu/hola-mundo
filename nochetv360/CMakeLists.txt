@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.25)
 project(nochetv360 C ASM)
 
 set(DEPS ${CMAKE_CURRENT_SOURCE_DIR}/deps/out)
-if(NOT EXISTS ${DEPS}/lib/libmbedtls.a)
+if(NOT EXISTS ${DEPS}/lib/libmbedtls.a OR NOT EXISTS ${DEPS}/lib/libavcodec.a)
 	message(FATAL_ERROR "Faltan las dependencias: corre deps/build-deps.sh primero")
 endif()
 
@@ -22,6 +22,9 @@ add_executable(nochetv360
 	source/tls.c
 	source/yt.c
 	source/thumbs.c
+	source/stream.c
+	source/player.c
+	source/vid.c
 	source/cacert.S
 	source/xsdk/platform_xsdk.c
 	source/xsdk/net_xsdk.c
@@ -44,6 +47,7 @@ set_source_files_properties(${DEPS}/src/cJSON.c ${DEPS}/src/zlib/adler32.c ${DEP
 	${DEPS}/src/zlib/inflate.c ${DEPS}/src/zlib/inftrees.c ${DEPS}/src/zlib/inffast.c
 	${DEPS}/src/zlib/zutil.c PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(nochetv360 PRIVATE
+	${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswresample.a ${DEPS}/lib/libavutil.a
 	${DEPS}/lib/libmbedtls.a ${DEPS}/lib/libmbedx509.a ${DEPS}/lib/libmbedcrypto.a)
 
-xsdk_add_xex(nochetv360 TITLE_ID 4E545631 NAME "NocheTV 360" VERSION 0.4.0.0)
+xsdk_add_xex(nochetv360 TITLE_ID 4E545631 NAME "NocheTV 360" VERSION 0.5.0.0)

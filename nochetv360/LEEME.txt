@@ -1,20 +1,24 @@
-NocheTV 360 - v0.4.0 (ahora en .xex, hecho con xsdk)
+NocheTV 360 - v0.5.0 (fase 3: primer reproductor)
 Autor: Santiago
 ====================================================
 
 Que hay en esta version
 -----------------------
-- NUEVO: es un .xex normal. Se abre desde Aurora o el dashboard, sin XeLL.
+- NUEVO (fase 3): REPRODUCE VIDEOS. Pulsa A sobre un video.
+  Por ahora en 360p (video y audio juntos en un MP4 que da YouTube).
+  Controles del reproductor: A pausa, izquierda/derecha 10 s,
+  LB/RB 1 minuto, B volver. Los controles se esconden solos.
+  Si YouTube bloquea el video, sale un aviso: ahi sirve la
+  Prueba de reproduccion (Ajustes) para ver que paso.
+- Es un .xex normal. Se abre desde Aurora o el dashboard, sin XeLL.
 - NUEVO: usa la red de la consola, asi que funciona con tu Wi-Fi.
 - NUEVO: los ajustes se guardan junto a la app (ya no hace falta USB).
 - Busqueda de videos con teclado en pantalla.
 - Inicio con videos populares de tu region y miniaturas reales.
 - Ajustes: calidad de video, margen de pantalla, region, reproduccion
   automatica, prueba de reproduccion y prueba de conexion.
-- Prueba de reproduccion: pulsa A sobre un video (o Ajustes > Probar
-  reproduccion). Revisa si YouTube deja descargar videos desde tu red.
-  MANDA UNA FOTO DEL RESULTADO.
-- Todavia NO reproduce videos: eso es el resto de la fase 3.
+- Prueba de reproduccion (Ajustes > Probar reproduccion): revisa si
+  YouTube deja descargar videos desde tu red con 6 clientes distintos.
 
 Como abrirlo
 ------------
@@ -28,7 +32,7 @@ Como abrirlo
 Controles
 ---------
 Cruceta / stick : moverse
-A               : entrar / elegir / probar video
+A               : entrar / elegir / ver video
 B               : volver
 Y               : buscar (abre el teclado)
 X               : recargar
@@ -43,5 +47,6 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Prueba de reproduccion: foto de la pantalla.
+- ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
+- Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.
 - Si algo falla: foto, y si puedes, el archivo nochetv360.log.

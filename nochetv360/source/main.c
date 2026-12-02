@@ -15,6 +15,8 @@
 #include "http.h"
 #include "config.h"
 #include "app.h"
+#include "stream.h"
+#include "player.h"
 
 static app_t app;
 static int quit_armed;   /* Back en el menu: una vez avisa, dos veces sale */
@@ -139,6 +141,104 @@ static void open_diag(const char *video_id, const char *title)
 	run_diag();
 }
 
+/* --- Reproduccion (fase 3) -------------------------------------------- */
+
+static int src_read(void *c, uint8_t *b, int n) { return stream_read(c, b, n); }
+static int64_t src_seek(void *c, int64_t pos) { return stream_seek(c, pos); }
+static int64_t src_size(void *c) { return stream_size(c); }
+
+static void play_video(const yt_video *v)
+{
+	char err[160];
+	yt_stream ys;
+	if (!net_is_up()) {
+		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
+		return;
+	}
+	ui_draw_loading(&app, "Buscando el video...");
+	if (yt_get_stream(v->id, &ys, err, sizeof(err)) != 0) {
+		plat_log("nochetv: sin enlace para %s: %s", v->id, err);
+		snprintf(app.toast, sizeof(app.toast), "No se pudo: %.110s · prueba Ajustes > Probar reproducción", err);
+		return;
+	}
+	plat_log("nochetv: %s -> %dp via %s", v->id, ys.height, ys.client);
+
+	ui_draw_loading(&app, "Conectando con el servidor de video...");
+	stream_t *st = stream_open(ys.url, ys.headers, err, sizeof(err));
+	if (!st) {
+		plat_log("nochetv: stream_open: %s", err);
+		snprintf(app.toast, sizeof(app.toast), "No se pudo bajar el video: %.120s", err);
+		yt_stream_free(&ys);
+		return;
+	}
+	ui_draw_loading(&app, "Preparando el video...");
+	pl_source src = { st, src_read, src_seek, src_size };
+	player_t *pl = player_open(src, err, sizeof(err));
+	if (!pl) {
+		plat_log("nochetv: player_open: %s", err);
+		snprintf(app.toast, sizeof(app.toast), "%s", err);
+		stream_close(st);
+		yt_stream_free(&ys);
+		return;
+	}
+
+	int W = gfx_width(), H = gfx_height();
+	player_ui u;
+	char info[64];
+	memset(&u, 0, sizeof(u));
+	u.title = v->title[0] ? v->title : ys.title;
+	u.channel = v->channel;
+	u.info = info;
+
+	gfx_clear(0x000000);
+	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0;
+	int prev = plat_buttons(), hold = 0, overlay_was = 0;
+	for (;;) {
+		int now = plat_buttons();
+		int pressed = now & ~prev;
+		int dirs = now & (BTN_LEFT | BTN_RIGHT);
+		if (dirs && dirs == (prev & dirs)) {
+			if (++hold > 30 && hold % 12 == 0) pressed |= dirs;
+		} else {
+			hold = 0;
+		}
+		prev = now;
+
+		if (pressed) overlay_until = plat_ms() + 4000;
+		if (pressed & (BTN_B | BTN_BACK)) break;
+		if (pressed & (BTN_A | BTN_START)) player_toggle_pause(pl);
+		if (pressed & BTN_LEFT)  player_seek_rel(pl, -10);
+		if (pressed & BTN_RIGHT) player_seek_rel(pl, +10);
+		if (pressed & BTN_LB)    player_seek_rel(pl, -60);
+		if (pressed & BTN_RB)    player_seek_rel(pl, +60);
+
+		int drew = player_tick(pl, 0, 0, W, H);
+		pl_state stt = player_state(pl);
+		u.time = player_time(pl);
+		u.duration = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
+		u.paused = stt == PL_PAUSED;
+		u.ended = stt == PL_ENDED;
+		u.buffering = player_buffering(pl) && !u.ended;
+		u.error = stt == PL_ERROR ? player_error(pl) : NULL;
+		snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(st));
+
+		int show = plat_ms() < overlay_until || stt != PL_PLAYING || u.buffering;
+		uint64_t t = plat_ms();
+		if (drew || show != overlay_was || (show && t - last_overlay > 250)) {
+			if (!drew) player_redraw(pl, 0, 0, W, H);
+			if (show) ui_draw_player_overlay(&u);
+			gfx_present();
+			last_overlay = t;
+			overlay_was = show;
+		}
+		plat_sleep_ms(2);
+	}
+
+	player_close(pl);
+	stream_close(st);
+	yt_stream_free(&ys);
+}
+
 /* --- Ajustes ---------------------------------------------------------- */
 
 static void connection_test(void)
@@ -252,7 +352,7 @@ static int grid_input(results_t *r, int pressed, int is_search)
 		if (r->sel + cols < r->count) { r->sel += cols; moved = 1; }
 		else if ((r->count - 1) / cols > row) { r->sel = r->count - 1; moved = 1; }
 	} else if (pressed & BTN_A) {
-		open_diag(r->items[r->sel].id, r->items[r->sel].title);
+		play_video(&r->items[r->sel]);
 		return 1;
 	}
 	if (moved) {

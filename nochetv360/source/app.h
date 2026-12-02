@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.4.0"
+#define APP_VERSION "0.5.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40
@@ -47,7 +47,18 @@ typedef struct {
 	int diag_count;
 } app_t;
 
+/* Lo que muestran los controles del reproductor. */
+typedef struct {
+	const char *title;
+	const char *channel;
+	const char *info;       /* "360p · 512 KB/s" */
+	double time, duration;
+	int paused, buffering, ended;
+	const char *error;      /* NULL si no hay */
+} player_ui;
+
 /* ui.c */
+void ui_draw_player_overlay(const player_ui *u);
 void ui_draw(const app_t *a);
 void ui_draw_loading(const app_t *a, const char *msg);
 void ui_draw_splash(const char *msg, const char *detail);

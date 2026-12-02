@@ -18,6 +18,20 @@ int      plat_buttons(void);
 uint64_t plat_ms(void);          /* milisegundos desde algun momento fijo */
 void     plat_sleep_ms(int ms);
 
+/* Mueve el hilo que la llama a un hilo de hardware (0-5 en la consola). */
+void     plat_thread_place(int hw_thread);
+
+/* --- Audio: 48 kHz, estereo, floats intercalados (L, R, L, R...) --- */
+#define PLAT_AUDIO_RATE 48000
+int      plat_audio_open(void);
+void     plat_audio_close(void);
+/* Encola hasta frames muestras estereo; devuelve cuantas acepto (0 si esta lleno). */
+int      plat_audio_write(const float *lr, int frames);
+int      plat_audio_space(void);             /* muestras estereo libres */
+int64_t  plat_audio_played(void);            /* muestras que ya sonaron */
+void     plat_audio_flush(void);             /* descarta lo encolado */
+void     plat_audio_pause(int paused);
+
 /* Escribe una linea en el registro de la app (nochetv360.log junto al .xex). */
 void     plat_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 

@@ -5,6 +5,8 @@
 #
 # XSDK_TOOLCHAIN = donde esta instalado el compilador de xsdk
 # (por defecto ~/xsdk-gcc, igual que en la guia de xsdk).
+# XSDK_ROOT = el repositorio de xsdk ya compilado (build/libxsdk.a),
+# por defecto ~/xsdk. FFmpeg lo necesita para sus pruebas de configure.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -19,6 +21,8 @@ CJSON_C_SHA=298581a04a36c0165da4b0aade235c23088cb2faa58651d720ea2f3706ed0b0d
 CJSON_H_SHA=25b0145150d500498e4d209cec69c18c42cf818bffcc54690be3b895a2a16dee
 STB_COMMIT=6b5799bae8a1fe3792691ef4b72ae26434c3e799
 STB_SHA=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
+FFMPEG_VER=7.1.2
+FFMPEG_SHA=089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304
 ZLIB_VER=1.3.1
 ZLIB_SHA=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 CACERT_DATE=2025-12-02
@@ -39,6 +43,7 @@ fetch "https://raw.githubusercontent.com/DaveGamble/cJSON/v$CJSON_VER/cJSON.c" "
 fetch "https://raw.githubusercontent.com/DaveGamble/cJSON/v$CJSON_VER/cJSON.h" "cJSON.h" "$CJSON_H_SHA"
 fetch "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_image.h" \
 	"stb_image.h" "$STB_SHA"
+fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VER.tar.xz" "ffmpeg-$FFMPEG_VER.tar.xz" "$FFMPEG_SHA"
 fetch "https://zlib.net/fossils/zlib-$ZLIB_VER.tar.gz" "zlib-$ZLIB_VER.tar.gz" "$ZLIB_SHA"
 fetch "https://curl.se/ca/cacert-$CACERT_DATE.pem" "cacert.pem" "$CACERT_SHA"
 
@@ -46,6 +51,8 @@ XSDK_TOOLCHAIN="${XSDK_TOOLCHAIN:-$HOME/xsdk-gcc}"
 CC="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-gcc"
 AR="$XSDK_TOOLCHAIN/bin/powerpc-xsdk-elf-ar"
 [ -x "$CC" ] || { echo "[deps] no encuentro el compilador de xsdk en $CC"; exit 1; }
+XSDK_ROOT="${XSDK_ROOT:-$HOME/xsdk}"
+[ -f "$XSDK_ROOT/build/libxsdk.a" ] || { echo "[deps] falta $XSDK_ROOT/build/libxsdk.a (compila xsdk primero)"; exit 1; }
 
 # --- mbedTLS -----------------------------------------------------------
 if [ ! -f "$OUT/lib/libmbedtls.a" ]; then
@@ -61,6 +68,32 @@ if [ ! -f "$OUT/lib/libmbedtls.a" ]; then
 	cp "$DL/mbedtls-$MBEDTLS_VER"/library/lib*.a "$OUT/lib/"
 	cp -r "$DL/mbedtls-$MBEDTLS_VER/include/mbedtls" "$DL/mbedtls-$MBEDTLS_VER/include/psa" "$OUT/include/"
 	cp "$HERE/mbedtls_user_config.h" "$OUT/include/"
+fi
+
+# --- FFmpeg: solo H.264 + AAC dentro de MP4 -----------------------------
+if [ ! -f "$OUT/lib/libavcodec.a" ]; then
+	rm -rf "$DL/ffmpeg-$FFMPEG_VER"
+	tar -xJf "$DL/ffmpeg-$FFMPEG_VER.tar.xz" -C "$DL"
+	echo "[deps] compilando FFmpeg $FFMPEG_VER (H.264, AAC, MP4)"
+	(
+		cd "$DL/ffmpeg-$FFMPEG_VER"
+		PATH="$XSDK_TOOLCHAIN/bin:$PATH" ./configure --prefix="$OUT/ffmpeg" \
+			--enable-cross-compile --cross-prefix=powerpc-xsdk-elf- --arch=ppc --target-os=none \
+			--disable-asm --disable-altivec --disable-vsx --disable-power8 \
+			--disable-everything --disable-programs --disable-doc --disable-network \
+			--disable-avdevice --disable-avfilter --disable-swscale \
+			--enable-avcodec --enable-avformat --enable-swresample \
+			--enable-decoder=h264,aac --enable-demuxer=mov --enable-parser=h264,aac \
+			--enable-pthreads --disable-w32threads --disable-os2threads --disable-iconv \
+			--disable-zlib --disable-bzlib --disable-lzma --disable-debug --pkg-config=false \
+			--extra-cflags="-mcpu=cell -fno-pic -O2 -isystem $XSDK_ROOT/include" \
+			--extra-ldflags="-static -nostdlib -T $XSDK_ROOT/src/xsdk.ld" \
+			--extra-libs="-Wl,--start-group $XSDK_ROOT/build/libxsdk.a -lc -lm -lgcc -Wl,--end-group"
+		PATH="$XSDK_TOOLCHAIN/bin:$PATH" make -j"$(nproc)"
+		PATH="$XSDK_TOOLCHAIN/bin:$PATH" make install
+	) > "$DL/ffmpeg-build.log" 2>&1 || { tail -60 "$DL/ffmpeg-build.log"; exit 1; }
+	cp "$OUT"/ffmpeg/lib/*.a "$OUT/lib/"
+	cp -r "$OUT"/ffmpeg/include/* "$OUT/include/"
 fi
 
 # --- cJSON y stb_image (se compilan junto con la app) -------------------

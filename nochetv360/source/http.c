@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <zlib.h>
+#include <pthread.h>
 
 #include "http.h"
 #include "tls.h"
@@ -26,6 +27,7 @@ struct conn {
 };
 
 static struct conn pool[POOL];
+static pthread_mutex_t http_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned use_counter;
 
 /* --- Utilidades de lectura ------------------------------------------ */
@@ -111,8 +113,10 @@ static void conn_drop(struct conn *c)
 
 void http_close_all(void)
 {
+	pthread_mutex_lock(&http_lock);
 	for (int i = 0; i < POOL; i++)
 		conn_drop(&pool[i]);
+	pthread_mutex_unlock(&http_lock);
 }
 
 static struct conn *conn_get(const char *host, int fresh, char *err, int errlen)
@@ -243,6 +247,10 @@ static int do_request(struct conn *c, const char *method, const char *host,
 		else if (!strcasecmp(line, "Connection") && strcasestr(v, "close")) *keep_alive = 0;
 		else if (!strcasecmp(line, "Location")) snprintf(location, loclen, "%s", v);
 		else if (!strcasecmp(line, "Content-Type")) snprintf(res->content_type, sizeof(res->content_type), "%s", v);
+		else if (!strcasecmp(line, "Content-Range")) {
+			const char *slash = strchr(v, '/');
+			if (slash && slash[1] != '*') res->total_size = atoll(slash + 1);
+		}
 	}
 
 	size_t len = 0, cap = 0;
@@ -288,7 +296,7 @@ static int do_request(struct conn *c, const char *method, const char *host,
 	return 0;
 }
 
-int http_request(const char *method, const char *url, const char *extra_headers,
+static int http_request_unlocked(const char *method, const char *url, const char *extra_headers,
 		 const void *body, size_t body_len, http_response *res,
 		 char *err, int errlen)
 {
@@ -296,6 +304,7 @@ int http_request(const char *method, const char *url, const char *extra_headers,
 	char host[128];
 	snprintf(cur, sizeof(cur), "%s", url);
 	memset(res, 0, sizeof(*res));
+	res->total_size = -1;
 
 	for (int redirects = 0; redirects < 4; redirects++) {
 		const char *path;
@@ -308,6 +317,7 @@ int http_request(const char *method, const char *url, const char *extra_headers,
 			struct conn *c = conn_get(host, attempt > 0, err, errlen);
 			if (!c) return -1;
 			memset(res, 0, sizeof(*res));
+			res->total_size = -1;
 			r = do_request(c, method, host, path, extra_headers, body, body_len,
 				       res, location, sizeof(location), &keep);
 			if (r != 0 || !keep) conn_drop(c);
@@ -334,6 +344,16 @@ int http_request(const char *method, const char *url, const char *extra_headers,
 	}
 	snprintf(err, errlen, "Demasiadas redirecciones");
 	return -1;
+}
+
+int http_request(const char *method, const char *url, const char *extra_headers,
+		 const void *body, size_t body_len, http_response *res,
+		 char *err, int errlen)
+{
+	pthread_mutex_lock(&http_lock);
+	int r = http_request_unlocked(method, url, extra_headers, body, body_len, res, err, errlen);
+	pthread_mutex_unlock(&http_lock);
+	return r;
 }
 
 void http_response_free(http_response *res)

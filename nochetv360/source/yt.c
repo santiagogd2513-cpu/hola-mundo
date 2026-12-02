@@ -183,13 +183,13 @@ static int int_of(const cJSON *f, const char *key)
 	return cJSON_IsNumber(v) ? v->valueint : 0;
 }
 
-void yt_probe(const char *video_id, int idx, yt_probe_result *r)
+/*
+ * Le pide a YouTube los datos de reproduccion del video, haciendose pasar por
+ * el cliente c. Devuelve el JSON si el video se puede reproducir (status OK);
+ * si no, NULL y el motivo en err.
+ */
+static cJSON *player_call(const char *video_id, const struct client_def *c, char *err, int errlen)
 {
-	const struct client_def *c = &clients[idx];
-	char err[160];
-	memset(r, 0, sizeof(*r));
-	snprintf(r->client, sizeof(r->client), "%s", c->label);
-
 	/* Cuerpo de la peticion */
 	cJSON *req = cJSON_CreateObject();
 	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
@@ -208,7 +208,7 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 	cJSON_AddBoolToObject(req, "racyCheckOk", 1);
 	char *body = cJSON_PrintUnformatted(req);
 	cJSON_Delete(req);
-	if (!body) { snprintf(r->detail, sizeof(r->detail), "Sin memoria"); return; }
+	if (!body) { snprintf(err, errlen, "Sin memoria"); return NULL; }
 
 	char headers[768];
 	int n = snprintf(headers, sizeof(headers),
@@ -221,18 +221,19 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 		snprintf(headers + n, sizeof(headers) - n, "X-Goog-Visitor-Id: %s\r\n", visitor_data);
 
 	http_response res;
+	char herr[160];
 	int rr = http_request("POST", "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
-			      headers, body, strlen(body), &res, err, sizeof(err));
+			      headers, body, strlen(body), &res, herr, sizeof(herr));
 	free(body);
-	if (rr != 0) { snprintf(r->detail, sizeof(r->detail), "Sin respuesta: %.120s", err); return; }
+	if (rr != 0) { snprintf(err, errlen, "Sin respuesta: %.120s", herr); return NULL; }
 	if (res.status != 200) {
-		snprintf(r->detail, sizeof(r->detail), "YouTube respondió HTTP %d", res.status);
+		snprintf(err, errlen, "YouTube respondió HTTP %d", res.status);
 		http_response_free(&res);
-		return;
+		return NULL;
 	}
 	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
 	http_response_free(&res);
-	if (!json) { snprintf(r->detail, sizeof(r->detail), "Respuesta ilegible"); return; }
+	if (!json) { snprintf(err, errlen, "Respuesta ilegible"); return NULL; }
 
 	const cJSON *ps = cJSON_GetObjectItemCaseSensitive(json, "playabilityStatus");
 	const cJSON *st = cJSON_GetObjectItemCaseSensitive(ps, "status");
@@ -240,13 +241,26 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 	if (!cJSON_IsString(st) || strcmp(st->valuestring, "OK") != 0) {
 		const char *s = cJSON_IsString(st) ? st->valuestring : "?";
 		if (!strcmp(s, "LOGIN_REQUIRED"))
-			snprintf(r->detail, sizeof(r->detail), "Bloqueado: pide iniciar sesión (antibots)");
+			snprintf(err, errlen, "Bloqueado: pide iniciar sesión (antibots)");
 		else
-			snprintf(r->detail, sizeof(r->detail), "%s: %s", s,
+			snprintf(err, errlen, "%s: %.100s", s,
 				 cJSON_IsString(reason) ? reason->valuestring : "sin motivo");
 		cJSON_Delete(json);
-		return;
+		return NULL;
 	}
+
+	return json;
+}
+
+void yt_probe(const char *video_id, int idx, yt_probe_result *r)
+{
+	const struct client_def *c = &clients[idx];
+	char err[160];
+	memset(r, 0, sizeof(*r));
+	snprintf(r->client, sizeof(r->client), "%s", c->label);
+
+	cJSON *json = player_call(video_id, c, r->detail, sizeof(r->detail));
+	if (!json) return;
 
 	const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
 	const cJSON *lists[2] = {
@@ -292,7 +306,8 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 	snprintf(rng, sizeof(rng), "Range: bytes=0-65535\r\n%s%s%s",
 		 c->user_agent ? "User-Agent: " : "", c->user_agent ? c->user_agent : "",
 		 c->user_agent ? "\r\n" : "");
-	rr = http_request("GET", url, rng, NULL, 0, &res, err, sizeof(err));
+	http_response res;
+	int rr = http_request("GET", url, rng, NULL, 0, &res, err, sizeof(err));
 	free(url);
 	if (rr != 0) {
 		snprintf(r->detail, sizeof(r->detail), "Enlace OK pero la descarga falló: %.100s", err);
@@ -311,4 +326,57 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 		snprintf(r->detail, sizeof(r->detail), "Enlace entregado pero bloqueado (HTTP %d)", res.status);
 	}
 	http_response_free(&res);
+}
+
+/* ------------------------------------------------------------------ */
+/* Enlace para reproducir                                              */
+/* ------------------------------------------------------------------ */
+
+int yt_get_stream(const char *video_id, yt_stream *out, char *err, int errlen)
+{
+	char why[160] = "";
+	memset(out, 0, sizeof(*out));
+	for (int i = 0; i < CLIENT_COUNT; i++) {
+		const struct client_def *c = &clients[i];
+		char e[160];
+		cJSON *json = player_call(video_id, c, e, sizeof(e));
+		if (!json) {
+			if (!why[0]) snprintf(why, sizeof(why), "%s: %.120s", c->label, e);
+			continue;
+		}
+		const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
+		const cJSON *f, *best = NULL;
+		int best_h = 0;
+		cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(sd, "formats")) {
+			const cJSON *url = cJSON_GetObjectItemCaseSensitive(f, "url");
+			if (!cJSON_IsString(url) || !strstr(mime_of(f), "avc1")) continue;
+			int h = int_of(f, "height");
+			if (h > best_h) { best_h = h; best = f; }
+		}
+		if (!best) {
+			if (!why[0]) snprintf(why, sizeof(why), "%s: sin MP4 directo", c->label);
+			cJSON_Delete(json);
+			continue;
+		}
+		out->url = strdup(cJSON_GetObjectItemCaseSensitive(best, "url")->valuestring);
+		out->height = best_h;
+		snprintf(out->client, sizeof(out->client), "%s", c->label);
+		if (c->user_agent)
+			snprintf(out->headers, sizeof(out->headers), "User-Agent: %s\r\n", c->user_agent);
+		const cJSON *vd = cJSON_GetObjectItemCaseSensitive(json, "videoDetails");
+		const cJSON *t = cJSON_GetObjectItemCaseSensitive(vd, "title");
+		const cJSON *l = cJSON_GetObjectItemCaseSensitive(vd, "lengthSeconds");
+		if (cJSON_IsString(t)) snprintf(out->title, sizeof(out->title), "%s", t->valuestring);
+		if (cJSON_IsString(l)) out->length_s = atoi(l->valuestring);
+		cJSON_Delete(json);
+		return 0;
+	}
+	snprintf(err, errlen, "%s", why[0] ? why : "Ningún cliente dio el video");
+	return -1;
+}
+
+void yt_stream_free(yt_stream *s)
+{
+	free(s->url);
+	s->url = NULL;
 }

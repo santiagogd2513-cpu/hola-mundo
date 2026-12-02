@@ -6,6 +6,7 @@
 #include "theme.h"
 #include "config.h"
 #include "app.h"
+#include "vid.h"
 
 #define TOP_H   72
 #define FOOT_H  44
@@ -371,7 +372,7 @@ void ui_draw(const app_t *a)
 	else if (a->section == SEC_SETTINGS)
 		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
-		hints = "A  Probar video    Y  Buscar    X  Recargar    B  Volver";
+		hints = "A  Ver video    Y  Buscar    X  Recargar    B  Volver";
 	else
 		hints = "B  Volver";
 
@@ -437,4 +438,75 @@ void ui_draw_splash(const char *msg, const char *detail)
 	gfx_text((W - gfx_text_width("v" APP_VERSION " · " APP_AUTHOR, 1)) / 2, H - 50,
 		 "v" APP_VERSION " · " APP_AUTHOR, 1, COL_TEXT_FAINT);
 	gfx_present();
+}
+
+/* --- Controles del reproductor --------------------------------------------- */
+
+static void fmt_time(double t, char *out, int len)
+{
+	if (t < 0) t = 0;
+	int s = (int)t, h = s / 3600, m = (s / 60) % 60;
+	if (h) snprintf(out, len, "%d:%02d:%02d", h, m, s % 60);
+	else snprintf(out, len, "%d:%02d", m, s % 60);
+}
+
+void ui_draw_player_overlay(const player_ui *u)
+{
+	int W = gfx_width(), H = gfx_height();
+
+	/* Arriba: titulo y canal sobre una franja oscurecida */
+	vid_darken(0, 0, W, 76);
+	vid_darken(0, 0, W, 76);
+	gfx_text_fit(40, 18, u->title ? u->title : "", 1, COL_TEXT, W - 80);
+	if (u->channel && u->channel[0])
+		gfx_text_fit(40, 42, u->channel, 1, COL_TEXT_DIM, W - 80);
+
+	/* Abajo: barra de progreso, tiempos y botones */
+	int by = H - 112;
+	vid_darken(0, by, W, H - by);
+	vid_darken(0, by, W, H - by);
+	int bx = 40, bw = W - 80, bar_y = by + 26;
+	gfx_round_rect(bx, bar_y, bw, 6, 3, 0x4A4A4A);
+	double frac = u->duration > 0 ? u->time / u->duration : 0;
+	if (frac < 0) frac = 0;
+	if (frac > 1) frac = 1;
+	int fw = (int)(bw * frac);
+	if (fw > 0) gfx_round_rect(bx, bar_y, fw, 6, 3, COL_ACCENT);
+	gfx_circle(bx + fw, bar_y + 3, 8, COL_TEXT);
+
+	char t1[16], t2[16];
+	fmt_time(u->time, t1, sizeof(t1));
+	fmt_time(u->duration, t2, sizeof(t2));
+	gfx_text(bx, bar_y + 18, t1, 1, COL_TEXT);
+	gfx_text(bx + bw - gfx_text_width(t2, 1), bar_y + 18, t2, 1, COL_TEXT_DIM);
+	if (u->info && u->info[0])
+		gfx_text((W - gfx_text_width(u->info, 1)) / 2, bar_y + 18, u->info, 1, COL_TEXT_FAINT);
+
+	const char *hints = u->ended ? "A  Repetir    B  Volver"
+				     : "A  Pausa    Izq/Der  10 s    LB/RB  1 min    B  Volver";
+	gfx_text(bx, H - 34, hints, 1, COL_TEXT_DIM);
+
+	/* Centro: pausa, cargando, fin o error */
+	int cx = W / 2, cy = H / 2;
+	if (u->error && u->error[0]) {
+		int w = gfx_text_width(u->error, 1) + 60;
+		if (w > W - 80) w = W - 80;
+		gfx_round_rect(cx - w / 2, cy - 30, w, 60, 18, COL_SURFACE);
+		gfx_round_rect_outline(cx - w / 2, cy - 30, w, 60, 18, 2, COL_BAD);
+		gfx_text_fit(cx - w / 2 + 30, cy - 8, u->error, 1, COL_TEXT, w - 60);
+	} else if (u->ended) {
+		const char *m = "Terminó";
+		gfx_round_rect(cx - 90, cy - 30, 180, 60, 18, COL_SURFACE);
+		gfx_text(cx - gfx_text_width(m, 2) / 2, cy - 16, m, 2, COL_TEXT);
+	} else if (u->buffering) {
+		const char *m = "Cargando...";
+		int w = gfx_text_width(m, 1) + 70;
+		gfx_round_rect(cx - w / 2, cy - 26, w, 52, 26, COL_SURFACE);
+		gfx_circle(cx - w / 2 + 28, cy, 6, COL_ACCENT);
+		gfx_text(cx - w / 2 + 46, cy - 8, m, 1, COL_TEXT);
+	} else if (u->paused) {
+		gfx_circle(cx, cy, 44, COL_SURFACE);
+		gfx_rect(cx - 16, cy - 20, 10, 40, COL_TEXT);
+		gfx_rect(cx + 6, cy - 20, 10, 40, COL_TEXT);
+	}
 }
