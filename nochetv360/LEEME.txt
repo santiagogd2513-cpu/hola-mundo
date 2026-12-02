@@ -19,11 +19,16 @@ de la consola no funciona.
 
 Como abrirlo en la consola
 --------------------------
-1. Copia "xenon.elf" a la raiz de una memoria USB (FAT32).
-   (Ya viene con el nombre que XeLL busca.)
-2. Conecta la USB a la consola y arranca XeLL como lo haces siempre
-   (por ejemplo con XeLLLaunch desde Aurora/FSD).
-3. Deja la USB conectada: ahi se guardan tus ajustes (nochetv360.cfg).
+Opcion facil (probada): desde Aurora
+1. Copia "xenon.elf" a la consola (USB o disco duro).
+2. En Aurora abre el gestor de archivos, busca "xenon.elf" y abrelo.
+
+Opcion XeLL: copia "xenon.elf" a la raiz de una USB en FAT32 y enciende
+la consola con el boton de expulsar. (Desconecta discos externos grandes:
+pueden colgar a XeLL.)
+
+Los ajustes se guardan en la primera memoria USB que encuentre
+(nochetv360.cfg).
 
 Controles
 ---------
