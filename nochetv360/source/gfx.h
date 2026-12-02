@@ -17,7 +17,10 @@ void gfx_rect(int x, int y, int w, int h, color_t c);
 void gfx_round_rect(int x, int y, int w, int h, int r, color_t c);
 void gfx_round_rect_outline(int x, int y, int w, int h, int r, int t, color_t c);
 void gfx_circle(int cx, int cy, int r, color_t c);
+/* Rectangulo redondeado con degradado horizontal de c0 (izquierda) a c1 (derecha). */
+void gfx_round_rect_hgrad(int x, int y, int w, int h, int r, color_t c0, color_t c1);
 void gfx_triangle_right(int x, int y, int size, color_t c);
+void gfx_triangle_left(int x, int y, int size, color_t c);
 
 /* Imagen RGB (3 bytes por pixel) escalada a w x h, con esquinas redondeadas. */
 void gfx_image(int x, int y, int w, int h, int radius,

@@ -34,6 +34,7 @@ void      player_redraw(player_t *p, int x, int y, int w, int h);
 
 void      player_toggle_pause(player_t *p);
 void      player_seek_rel(player_t *p, double seconds);
+void      player_seek_abs(player_t *p, double seconds);
 
 pl_state  player_state(player_t *p);
 const char *player_error(player_t *p);

@@ -158,7 +158,7 @@ static char *refresh_url(void *ctx)
 	return yt_refresh_url(r->video_id, r->client, r->itag);
 }
 
-enum { PLAY_BACK, PLAY_NEXT };
+enum { PLAY_BACK, PLAY_NEXT, PLAY_PICK };
 
 /*
  * Abrir un video tarda unos segundos (pedir el enlace a YouTube, conectarse,
@@ -229,8 +229,91 @@ static void job_free(struct open_job *j)
 	free(j);
 }
 
-/* Reproduce un video. next: el que sigue en la lista (o NULL). */
-static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *next)
+/* --- Recomendados (en segundo plano) --- */
+
+#define MAX_RELATED 12
+
+struct related_job {
+	char id[16];
+	yt_video items[MAX_RELATED];
+	thumb_t thumbs[MAX_RELATED];
+	int count;
+	int state;            /* 0 cargando, 1 listo, -1 fallo */
+	int stop;
+	int started;
+	pthread_t th;
+	pthread_mutex_t lock;
+};
+
+static void *related_worker(void *arg)
+{
+	struct related_job *j = arg;
+	char err[160];
+	yt_video tmp[MAX_RELATED];
+	plat_thread_place(1);
+	int n = yt_related(j->id, "es", config_region_code(), tmp, MAX_RELATED, err, sizeof(err));
+	pthread_mutex_lock(&j->lock);
+	if (n < 0) {
+		j->state = -1;
+		plat_log("nochetv: recomendados: %s", err);
+	} else {
+		memcpy(j->items, tmp, sizeof(yt_video) * n);
+		j->count = n;
+		j->state = 1;
+	}
+	pthread_mutex_unlock(&j->lock);
+	for (int i = 0; i < n && !j->stop; i++) {
+		thumb_t t = { 0 };
+		thumb_load(tmp[i].id, &t);
+		pthread_mutex_lock(&j->lock);
+		j->thumbs[i] = t;   /* se publica entera, ya cargada */
+		pthread_mutex_unlock(&j->lock);
+	}
+	return NULL;
+}
+
+static struct related_job *related_start(const char *id)
+{
+	struct related_job *j = calloc(1, sizeof(*j));
+	snprintf(j->id, sizeof(j->id), "%s", id);
+	pthread_mutex_init(&j->lock, NULL);
+	if (pthread_create(&j->th, NULL, related_worker, j) == 0) j->started = 1;
+	else j->state = -1;
+	return j;
+}
+
+/* Copia el recomendado i (y su miniatura) para reproducirlo despues. */
+static void related_pick(struct related_job *j, int i, yt_video *out, thumb_t *out_thumb)
+{
+	pthread_mutex_lock(&j->lock);
+	*out = j->items[i];
+	memset(out_thumb, 0, sizeof(*out_thumb));
+	if (j->thumbs[i].state == 1) {
+		size_t sz = (size_t)j->thumbs[i].w * j->thumbs[i].h * 3;
+		out_thumb->rgb = malloc(sz);
+		if (out_thumb->rgb) {
+			memcpy(out_thumb->rgb, j->thumbs[i].rgb, sz);
+			out_thumb->w = j->thumbs[i].w;
+			out_thumb->h = j->thumbs[i].h;
+			out_thumb->state = 1;
+		}
+	}
+	pthread_mutex_unlock(&j->lock);
+}
+
+static void related_stop(struct related_job *j)
+{
+	j->stop = 1;
+	if (j->started) pthread_join(j->th, NULL);
+	for (int i = 0; i < MAX_RELATED; i++) thumb_free(&j->thumbs[i]);
+	pthread_mutex_destroy(&j->lock);
+	free(j);
+}
+
+/* Reproduce un video. next: el que sigue en la lista (o NULL). Si se elige un
+ * recomendado, queda en out_pick/out_thumb y devuelve PLAY_PICK. */
+static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *next,
+		      yt_video *out_pick, thumb_t *out_thumb)
 {
 	if (!net_is_up()) {
 		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
@@ -274,6 +357,9 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	stream_t *sv = job->sv;
 	yt_stream ys = job->ys;   /* copia para leer (los punteros siguen siendo del job) */
 
+	/* Recomendados: se piden en segundo plano apenas arranca el video. */
+	struct related_job *rel = related_start(v->id);
+
 	int W = gfx_width(), H = gfx_height();
 	player_ui u;
 	char info[64];
@@ -281,41 +367,102 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	u.title = v->title[0] ? v->title : ys.title;
 	u.channel = v->channel;
 	u.info = info;
+	u.focus = PF_PLAY;
 
 	gfx_clear(0x000000);
 	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0, ended_at = 0;
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
-	int autoplay = cfg.autoplay && next != NULL;
+	int autoplay = cfg.autoplay;
 	for (;;) {
 		int now = plat_buttons();
 		int pressed = now & ~prev;
 		int dirs = now & (BTN_LEFT | BTN_RIGHT);
 		if (dirs && dirs == (prev & dirs)) {
-			if (++hold > 30 && hold % 12 == 0) pressed |= dirs;
+			hold++;
+			if (hold > 20 && hold % 6 == 0) pressed |= dirs;   /* repetir al mantener */
 		} else {
 			hold = 0;
 		}
 		prev = now;
 
 		pl_state stt = player_state(pl);
-		int counting = autoplay && stt == PL_ENDED;
+		double dur = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
 
-		if (pressed) overlay_until = plat_ms() + 4000;
-		if (counting) {
-			if (pressed & (BTN_A | BTN_START)) { result = PLAY_NEXT; break; }
-			if (pressed & (BTN_B | BTN_BACK)) { autoplay = 0; pressed = 0; }
+		/* El que sigue: el de la lista o, si no hay, el primer recomendado. */
+		const yt_video *auto_next = next;
+		pthread_mutex_lock(&rel->lock);
+		u.related_state = rel->state;
+		u.related_count = rel->count;
+		if (!auto_next && rel->state == 1 && rel->count > 0) auto_next = &rel->items[0];
+		pthread_mutex_unlock(&rel->lock);
+		int counting = autoplay && auto_next && stt == PL_ENDED;
+		int visible = plat_ms() < overlay_until || stt != PL_PLAYING || u.panel_open || u.scrubbing;
+
+		if (pressed) {
+			overlay_until = plat_ms() + 4000;
+			if (counting) {
+				if (pressed & (BTN_A | BTN_START)) { result = PLAY_NEXT; break; }
+				if (pressed & (BTN_B | BTN_BACK)) { autoplay = 0; pressed = 0; }
+			}
+			if (pressed & BTN_LB) player_seek_rel(pl, -60);
+			if (pressed & BTN_RB) player_seek_rel(pl, +60);
+
+			if (!visible) {
+				/* controles escondidos: atajos directos */
+				if (pressed & (BTN_B | BTN_BACK)) break;
+				if (pressed & (BTN_A | BTN_START)) player_toggle_pause(pl);
+				if (pressed & BTN_LEFT)  player_seek_rel(pl, -10);
+				if (pressed & BTN_RIGHT) player_seek_rel(pl, +10);
+				if (pressed & BTN_DOWN) u.panel_open = 1;
+				u.focus = PF_PLAY;
+			} else if (u.panel_open) {
+				int n = u.related_count;
+				if ((pressed & BTN_LEFT) && u.related_sel > 0) u.related_sel--;
+				if ((pressed & BTN_RIGHT) && u.related_sel < n - 1) u.related_sel++;
+				if (pressed & (BTN_B | BTN_BACK | BTN_UP)) u.panel_open = 0;
+				if ((pressed & BTN_A) && u.related_state == 1 && u.related_sel < n) {
+					related_pick(rel, u.related_sel, out_pick, out_thumb);
+					result = PLAY_PICK;
+					break;
+				}
+			} else if (u.scrubbing) {
+				double step = hold > 60 ? 30 : hold > 20 ? 15 : 5;
+				if (pressed & BTN_LEFT)  u.scrub_time -= step;
+				if (pressed & BTN_RIGHT) u.scrub_time += step;
+				if (u.scrub_time < 0) u.scrub_time = 0;
+				if (u.scrub_time > dur - 1) u.scrub_time = dur - 1;
+				if (pressed & (BTN_A | BTN_START)) { player_seek_abs(pl, u.scrub_time); u.scrubbing = 0; }
+				if (pressed & (BTN_B | BTN_BACK)) u.scrubbing = 0;
+				if (pressed & BTN_DOWN) { u.scrubbing = 0; u.focus = PF_PLAY; }
+			} else if (u.focus == PF_BAR) {
+				if (pressed & (BTN_LEFT | BTN_RIGHT | BTN_A)) {
+					u.scrubbing = 1;
+					u.scrub_time = player_time(pl);
+					if (pressed & BTN_LEFT)  u.scrub_time -= 5;
+					if (pressed & BTN_RIGHT) u.scrub_time += 5;
+					if (u.scrub_time < 0) u.scrub_time = 0;
+				}
+				if (pressed & (BTN_DOWN | BTN_B | BTN_BACK)) u.focus = PF_PLAY;
+			} else {
+				if ((pressed & BTN_LEFT) && u.focus > PF_REW) u.focus--;
+				if ((pressed & BTN_RIGHT) && u.focus < PF_FWD) u.focus++;
+				if (pressed & BTN_UP) u.focus = PF_BAR;
+				if (pressed & BTN_DOWN) u.panel_open = 1;
+				if (pressed & (BTN_A | BTN_START)) {
+					if (u.focus == PF_REW) player_seek_rel(pl, -10);
+					else if (u.focus == PF_FWD) player_seek_rel(pl, +10);
+					else player_toggle_pause(pl);
+				}
+				if (pressed & (BTN_B | BTN_BACK)) break;
+			}
 		}
-		if (pressed & (BTN_B | BTN_BACK)) break;
-		if (pressed & (BTN_A | BTN_START)) player_toggle_pause(pl);
-		if (pressed & BTN_LEFT)  player_seek_rel(pl, -10);
-		if (pressed & BTN_RIGHT) player_seek_rel(pl, +10);
-		if (pressed & BTN_LB)    player_seek_rel(pl, -60);
-		if (pressed & BTN_RB)    player_seek_rel(pl, +60);
 
 		int drew = player_tick(pl, 0, 0, W, H);
 		stt = player_state(pl);
 		u.time = player_time(pl);
-		u.duration = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
+		u.duration = dur;
+		int64_t size = stream_size(sv);
+		u.buffered = size > 0 && dur > 0 ? u.time + (double)stream_buffered_ahead(sv) * dur / size : u.time;
 		u.paused = stt == PL_PAUSED;
 		u.ended = stt == PL_ENDED;
 		u.buffering = player_buffering(pl) && !u.ended;
@@ -324,21 +471,28 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 
 		/* Reproduccion automatica: 5 segundos y al siguiente. */
 		u.next_title = NULL;
-		if (u.ended && autoplay) {
+		if (u.ended && autoplay && auto_next) {
 			if (!ended_at) ended_at = plat_ms();
 			int left = 5 - (int)((plat_ms() - ended_at) / 1000);
 			if (left <= 0) { result = PLAY_NEXT; break; }
-			u.next_title = next->title;
+			u.next_title = auto_next->title;
 			u.countdown = left;
 		} else if (!u.ended) {
 			ended_at = 0;
 		}
 
-		int show = plat_ms() < overlay_until || stt != PL_PLAYING || u.buffering;
+		int show = plat_ms() < overlay_until || stt != PL_PLAYING || u.buffering ||
+			   u.panel_open || u.scrubbing;
 		uint64_t t = plat_ms();
-		if (drew || show != overlay_was || (show && t - last_overlay > 250)) {
+		if (drew || show != overlay_was || (show && t - last_overlay > 200)) {
 			if (!drew) player_redraw(pl, 0, 0, W, H);
-			if (show) ui_draw_player_overlay(&u);
+			if (show) {
+				pthread_mutex_lock(&rel->lock);
+				u.related = rel->items;
+				u.related_thumbs = rel->thumbs;
+				ui_draw_player_overlay(&u);
+				pthread_mutex_unlock(&rel->lock);
+			}
 			gfx_present();
 			last_overlay = t;
 			overlay_was = show;
@@ -346,22 +500,50 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		plat_sleep_ms(2);
 	}
 
+	/* Si sigue con un recomendado (no hay siguiente en la lista). */
+	if (result == PLAY_NEXT && !next) {
+		pthread_mutex_lock(&rel->lock);
+		int ok = rel->state == 1 && rel->count > 0;
+		pthread_mutex_unlock(&rel->lock);
+		if (ok) { related_pick(rel, 0, out_pick, out_thumb); result = PLAY_PICK; }
+		else result = PLAY_BACK;
+	}
+
+	related_stop(rel);
 	job_free(job);
 	return result;
 }
 
-/* Reproduce desde la posicion idx de una lista, siguiendo con los demas si
- * la reproduccion automatica esta activada. */
+/* Reproduce desde la posicion idx de una lista. Sigue con el siguiente (o con
+ * un recomendado) si la reproduccion automatica esta activada. */
 static void play_from_list(results_t *r, int idx)
 {
-	while (idx >= 0 && idx < r->count) {
-		const yt_video *next = idx + 1 < r->count ? &r->items[idx + 1] : NULL;
-		int act = play_video(&r->items[idx], &r->thumbs[idx], next);
-		if (act != PLAY_NEXT || !next) break;
-		idx++;
-		r->sel = idx;
-		int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app), row = idx / cols;
-		if (row >= r->scroll + rows) r->scroll = row - rows + 1;
+	static yt_video picked[2];      /* dos, para no pisar el que se esta usando */
+	static thumb_t picked_thumb[2];
+	int slot = 0, in_list = 1;
+	const yt_video *cur = &r->items[idx];
+	const thumb_t *cur_thumb = &r->thumbs[idx];
+
+	for (;;) {
+		const yt_video *next = in_list && idx + 1 < r->count ? &r->items[idx + 1] : NULL;
+		int s2 = slot ^ 1;
+		thumb_free(&picked_thumb[s2]);
+		int act = play_video(cur, cur_thumb, next, &picked[s2], &picked_thumb[s2]);
+		if (act == PLAY_NEXT && next) {
+			idx++;
+			cur = &r->items[idx];
+			cur_thumb = &r->thumbs[idx];
+			r->sel = idx;
+			int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app), row = idx / cols;
+			if (row >= r->scroll + rows) r->scroll = row - rows + 1;
+		} else if (act == PLAY_PICK) {
+			slot = s2;
+			cur = &picked[slot];
+			cur_thumb = &picked_thumb[slot];
+			in_list = 0;
+		} else {
+			break;
+		}
 	}
 }
 

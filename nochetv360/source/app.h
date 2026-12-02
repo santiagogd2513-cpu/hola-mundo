@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.6.1"
+#define APP_VERSION "0.7.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40
@@ -48,15 +48,29 @@ typedef struct {
 } app_t;
 
 /* Lo que muestran los controles del reproductor. */
+enum { PF_BAR, PF_REW, PF_PLAY, PF_FWD };   /* que control tiene el foco */
+
 typedef struct {
 	const char *title;
 	const char *channel;
-	const char *info;       /* "360p · 512 KB/s" */
+	const char *info;       /* "480p · 512 KB/s" */
 	double time, duration;
+	double buffered;        /* hasta donde ya esta bajado (segundos) */
 	int paused, buffering, ended;
 	const char *error;      /* NULL si no hay */
 	const char *next_title; /* reproduccion automatica: lo que sigue */
 	int countdown;          /* segundos para pasar al siguiente */
+
+	int focus;              /* PF_* */
+	int scrubbing;          /* eligiendo un momento en la barra */
+	double scrub_time;
+
+	/* Panel de recomendados (flecha abajo) */
+	int panel_open;
+	int related_state;      /* 0 cargando, 1 listo, -1 fallo */
+	const yt_video *related;
+	const thumb_t *related_thumbs;
+	int related_count, related_sel;
 } player_ui;
 
 /* ui.c */

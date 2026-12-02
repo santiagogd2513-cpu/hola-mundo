@@ -451,6 +451,70 @@ static void fmt_time(double t, char *out, int len)
 	else snprintf(out, len, "%d:%02d", m, s % 60);
 }
 
+#define BAR_C0 0x5B4BD6   /* degradado de la barra: violeta oscuro... */
+#define BAR_C1 0xB9A8FF   /* ...a lila */
+
+static void draw_round_button(int cx, int cy, int r, int focused)
+{
+	if (focused) {
+		gfx_circle(cx, cy, r + 5, 0x3A3270);
+		gfx_circle(cx, cy, r, COL_ACCENT);
+	} else {
+		gfx_circle(cx, cy, r, 0x2A2A2A);
+	}
+}
+
+static void draw_skip_icon(int cx, int cy, int forward, color_t c)
+{
+	/* dos triangulos y un "10" debajo */
+	if (forward) {
+		gfx_triangle_right(cx - 11, cy - 13, 12, c);
+		gfx_triangle_right(cx - 1, cy - 13, 12, c);
+	} else {
+		gfx_triangle_left(cx - 11, cy - 13, 12, c);
+		gfx_triangle_left(cx - 1, cy - 13, 12, c);
+	}
+	gfx_text(cx - 8, cy + 1, "10", 1, c);
+}
+
+static void draw_related_panel(const player_ui *u, int W, int H)
+{
+	int ph = 330, py = H - ph;
+	vid_darken(0, py, W, ph);
+	vid_darken(0, py, W, ph);
+	vid_darken(0, py, W, ph);
+	gfx_text(40, py + 18, "Recomendados", 2, COL_TEXT);
+	if (u->related_state == 0) {
+		gfx_text(40, py + 70, "Cargando recomendados...", 1, COL_TEXT_DIM);
+	} else if (u->related_state < 0 || u->related_count == 0) {
+		gfx_text(40, py + 70, "No se pudieron cargar los recomendados.", 1, COL_TEXT_DIM);
+	} else {
+		int cw = 256, chh = 144, gap = 20;
+		int per_screen = (W - 80 + gap) / (cw + gap);
+		int first = u->related_sel - per_screen + 1;
+		if (first < 0) first = 0;
+		for (int k = 0; k < per_screen && first + k < u->related_count; k++) {
+			int i = first + k;
+			int x = 40 + k * (cw + gap), y = py + 58;
+			const thumb_t *t = &u->related_thumbs[i];
+			if (t->state == 1) gfx_image(x, y, cw, chh, 10, t->rgb, t->w, t->h);
+			else gfx_round_rect(x, y, cw, chh, 10, COL_THUMB);
+			const yt_video *v = &u->related[i];
+			if (v->length[0]) {
+				int lw = gfx_text_width(v->length, 1) + 10;
+				gfx_round_rect(x + cw - lw - 6, y + chh - 26, lw, 20, 5, 0x000000);
+				gfx_text(x + cw - lw - 1, y + chh - 24, v->length, 1, COL_TEXT);
+			}
+			if (i == u->related_sel)
+				gfx_round_rect_outline(x - 5, y - 5, cw + 10, chh + 10, 14, 3, COL_FOCUS);
+			gfx_text_wrap(x, y + chh + 10, v->title, 1, i == u->related_sel ? COL_TEXT : 0xCCCCCC,
+				      cw, 2, 18);
+			gfx_text_fit(x, y + chh + 46, v->channel, 1, COL_TEXT_FAINT, cw);
+		}
+	}
+	gfx_text(40, H - 28, "A  Ver    Izq/Der  Moverse    B  Cerrar", 1, COL_TEXT_DIM);
+}
+
 void ui_draw_player_overlay(const player_ui *u)
 {
 	int W = gfx_width(), H = gfx_height();
@@ -462,63 +526,99 @@ void ui_draw_player_overlay(const player_ui *u)
 	if (u->channel && u->channel[0])
 		gfx_text_fit(40, 42, u->channel, 1, COL_TEXT_DIM, W - 80);
 
-	/* Abajo: barra de progreso, tiempos y botones */
-	int by = H - 112;
+	if (u->panel_open) {
+		draw_related_panel(u, W, H);
+		return;
+	}
+
+	/* Abajo: barra, tiempos, botones */
+	int by = H - 150;
 	vid_darken(0, by, W, H - by);
 	vid_darken(0, by, W, H - by);
-	int bx = 40, bw = W - 80, bar_y = by + 26;
-	gfx_round_rect(bx, bar_y, bw, 6, 3, 0x4A4A4A);
-	double frac = u->duration > 0 ? u->time / u->duration : 0;
-	if (frac < 0) frac = 0;
-	if (frac > 1) frac = 1;
-	int fw = (int)(bw * frac);
-	if (fw > 0) gfx_round_rect(bx, bar_y, fw, 6, 3, COL_ACCENT);
-	gfx_circle(bx + fw, bar_y + 3, 8, COL_TEXT);
+	int bx = 40, bw = W - 80, bar_y = by + 30;
+	int bar_focus = u->focus == PF_BAR;
+	int th = bar_focus ? 10 : 6;
+	double dur = u->duration > 0 ? u->duration : 1;
+	double shown = u->scrubbing ? u->scrub_time : u->time;
+	double f_cur = shown / dur, f_buf = u->buffered / dur;
+	if (f_cur < 0) f_cur = 0;
+	if (f_cur > 1) f_cur = 1;
+	if (f_buf < f_cur) f_buf = f_cur;
+	if (f_buf > 1) f_buf = 1;
+
+	gfx_round_rect(bx, bar_y - th / 2, bw, th, th / 2, 0x3C3C3C);                   /* lo que falta */
+	gfx_round_rect(bx, bar_y - th / 2, (int)(bw * f_buf), th, th / 2, 0x6E6E6E);    /* ya bajado */
+	int px = bx + (int)(bw * (u->scrubbing ? u->time / dur : f_cur));
+	if (u->scrubbing) {
+		/* al elegir un momento: lo visto sigue donde va, la burbuja marca el destino */
+		if (px - bx > 0) gfx_round_rect_hgrad(bx, bar_y - th / 2, px - bx, th, th / 2, BAR_C0, BAR_C1);
+		int sx = bx + (int)(bw * f_cur);
+		char t[16];
+		fmt_time(u->scrub_time, t, sizeof(t));
+		int tw = gfx_text_width(t, 1) + 24;
+		gfx_round_rect(sx - tw / 2, bar_y - 52, tw, 30, 10, 0x232323);
+		gfx_round_rect_outline(sx - tw / 2, bar_y - 52, tw, 30, 10, 2, BAR_C1);
+		gfx_text(sx - tw / 2 + 12, bar_y - 45, t, 1, COL_TEXT);
+		gfx_rect(sx - 1, bar_y - 22, 2, 14, BAR_C1);
+		gfx_circle(sx, bar_y, 9, BAR_C1);
+		gfx_circle(sx, bar_y, 6, 0x232323);
+	} else if (px - bx > 0) {
+		gfx_round_rect_hgrad(bx, bar_y - th / 2, px - bx, th, th / 2, BAR_C0, BAR_C1);
+	}
+	if (bar_focus) gfx_circle(px, bar_y, 17, 0x3A3270);
+	gfx_circle(px, bar_y, bar_focus ? 11 : 8, 0xFFFFFF);
 
 	char t1[16], t2[16];
 	fmt_time(u->time, t1, sizeof(t1));
 	fmt_time(u->duration, t2, sizeof(t2));
 	gfx_text(bx, bar_y + 18, t1, 1, COL_TEXT);
 	gfx_text(bx + bw - gfx_text_width(t2, 1), bar_y + 18, t2, 1, COL_TEXT_DIM);
+
+	/* Botones: retroceder 10 · pausa/reproducir · adelantar 10 */
+	int cy = bar_y + 66, cx = W / 2;
+	draw_round_button(cx - 96, cy, 26, u->focus == PF_REW);
+	draw_skip_icon(cx - 96, cy, 0, COL_TEXT);
+	draw_round_button(cx, cy, 32, u->focus == PF_PLAY);
+	if (u->paused || u->ended) gfx_triangle_right(cx - 8, cy - 14, 28, COL_TEXT);
+	else { gfx_rect(cx - 11, cy - 13, 8, 26, COL_TEXT); gfx_rect(cx + 3, cy - 13, 8, 26, COL_TEXT); }
+	draw_round_button(cx + 96, cy, 26, u->focus == PF_FWD);
+	draw_skip_icon(cx + 96, cy, 1, COL_TEXT);
+
 	if (u->info && u->info[0])
-		gfx_text((W - gfx_text_width(u->info, 1)) / 2, bar_y + 18, u->info, 1, COL_TEXT_FAINT);
+		gfx_text(bx + bw - gfx_text_width(u->info, 1), cy - 8, u->info, 1, COL_TEXT_FAINT);
+	const char *hints = u->scrubbing ? "Izq/Der  Elegir momento    A  Ir ahí    B  Cancelar"
+			  : bar_focus ? "Izq/Der  Elegir momento    Abajo  Botones"
+			  : "Arriba  Barra    Abajo  Recomendados    B  Volver";
+	if (!(u->ended && u->next_title))
+		gfx_text(bx, cy - 8, hints, 1, COL_TEXT_DIM);
 
-	const char *hints = u->ended && u->next_title ? "" :
-			    u->ended ? "A  Repetir    B  Volver"
-				     : "A  Pausa    Izq/Der  10 s    LB/RB  1 min    B  Volver";
-	gfx_text(bx, H - 34, hints, 1, COL_TEXT_DIM);
-
-	/* Centro: pausa, cargando, fin o error */
-	int cx = W / 2, cy = H / 2;
+	/* Centro: cargando, fin, siguiente o error */
+	int mx = W / 2, my = H / 2 - 40;
 	if (u->error && u->error[0]) {
 		int w = gfx_text_width(u->error, 1) + 60;
 		if (w > W - 80) w = W - 80;
-		gfx_round_rect(cx - w / 2, cy - 30, w, 60, 18, COL_SURFACE);
-		gfx_round_rect_outline(cx - w / 2, cy - 30, w, 60, 18, 2, COL_BAD);
-		gfx_text_fit(cx - w / 2 + 30, cy - 8, u->error, 1, COL_TEXT, w - 60);
+		gfx_round_rect(mx - w / 2, my - 30, w, 60, 18, COL_SURFACE);
+		gfx_round_rect_outline(mx - w / 2, my - 30, w, 60, 18, 2, COL_BAD);
+		gfx_text_fit(mx - w / 2 + 30, my - 8, u->error, 1, COL_TEXT, w - 60);
 	} else if (u->ended && u->next_title) {
 		int w = W * 2 / 3, h = 120;
-		gfx_round_rect(cx - w / 2, cy - h / 2, w, h, 18, COL_SURFACE);
-		gfx_round_rect_outline(cx - w / 2, cy - h / 2, w, h, 18, 2, COL_ACCENT_DARK);
+		gfx_round_rect(mx - w / 2, my - h / 2, w, h, 18, COL_SURFACE);
+		gfx_round_rect_outline(mx - w / 2, my - h / 2, w, h, 18, 2, COL_ACCENT_DARK);
 		char line[64];
 		snprintf(line, sizeof(line), "A continuación, en %d s", u->countdown);
-		gfx_text(cx - w / 2 + 28, cy - h / 2 + 20, line, 1, COL_ACCENT);
-		gfx_text_fit(cx - w / 2 + 28, cy - h / 2 + 46, u->next_title, 1, COL_TEXT, w - 56);
-		gfx_text(cx - w / 2 + 28, cy - h / 2 + 82, "A  Ver ya    B  Cancelar", 1, COL_TEXT_DIM);
+		gfx_text(mx - w / 2 + 28, my - h / 2 + 20, line, 1, COL_ACCENT);
+		gfx_text_fit(mx - w / 2 + 28, my - h / 2 + 46, u->next_title, 1, COL_TEXT, w - 56);
+		gfx_text(mx - w / 2 + 28, my - h / 2 + 82, "A  Ver ya    B  Cancelar", 1, COL_TEXT_DIM);
 	} else if (u->ended) {
 		const char *m = "Terminó";
-		gfx_round_rect(cx - 90, cy - 30, 180, 60, 18, COL_SURFACE);
-		gfx_text(cx - gfx_text_width(m, 2) / 2, cy - 16, m, 2, COL_TEXT);
+		gfx_round_rect(mx - 90, my - 30, 180, 60, 18, COL_SURFACE);
+		gfx_text(mx - gfx_text_width(m, 2) / 2, my - 16, m, 2, COL_TEXT);
 	} else if (u->buffering) {
 		const char *m = "Cargando...";
 		int w = gfx_text_width(m, 1) + 70;
-		gfx_round_rect(cx - w / 2, cy - 26, w, 52, 26, COL_SURFACE);
-		gfx_circle(cx - w / 2 + 28, cy, 6, COL_ACCENT);
-		gfx_text(cx - w / 2 + 46, cy - 8, m, 1, COL_TEXT);
-	} else if (u->paused) {
-		gfx_circle(cx, cy, 44, COL_SURFACE);
-		gfx_rect(cx - 16, cy - 20, 10, 40, COL_TEXT);
-		gfx_rect(cx + 6, cy - 20, 10, 40, COL_TEXT);
+		gfx_round_rect(mx - w / 2, my - 26, w, 52, 26, COL_SURFACE);
+		gfx_circle(mx - w / 2 + 28, my, 6, COL_ACCENT);
+		gfx_text(mx - w / 2 + 46, my - 8, m, 1, COL_TEXT);
 	}
 }
 

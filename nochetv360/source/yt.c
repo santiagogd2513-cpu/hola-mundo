@@ -126,6 +126,50 @@ int yt_search(const char *query, const char *hl, const char *gl,
 	return count;
 }
 
+int yt_related(const char *video_id, const char *hl, const char *gl,
+	       yt_video *out, int max, char *err, int errlen)
+{
+	cJSON *req = cJSON_CreateObject();
+	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
+	cJSON *client = cJSON_AddObjectToObject(ctx, "client");
+	cJSON_AddStringToObject(client, "clientName", CLIENT_NAME);
+	cJSON_AddStringToObject(client, "clientVersion", CLIENT_VERSION);
+	cJSON_AddStringToObject(client, "hl", hl);
+	cJSON_AddStringToObject(client, "gl", gl);
+	if (visitor_data[0]) cJSON_AddStringToObject(client, "visitorData", visitor_data);
+	cJSON_AddStringToObject(req, "videoId", video_id);
+	char *body = cJSON_PrintUnformatted(req);
+	cJSON_Delete(req);
+	if (!body) { snprintf(err, errlen, "Sin memoria"); return -1; }
+
+	http_response res;
+	int r = http_request("POST", "https://www.youtube.com/youtubei/v1/next?prettyPrint=false",
+		"Content-Type: application/json\r\n"
+		"Origin: https://m.youtube.com\r\n"
+		"X-YouTube-Client-Name: " CLIENT_ID "\r\n"
+		"X-YouTube-Client-Version: " CLIENT_VERSION "\r\n",
+		body, strlen(body), &res, err, errlen);
+	free(body);
+	if (r != 0) return -1;
+	if (res.status != 200) {
+		snprintf(err, errlen, "YouTube respondió %d", res.status);
+		http_response_free(&res);
+		return -1;
+	}
+	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
+	http_response_free(&res);
+	if (!json) { snprintf(err, errlen, "No se entendió la respuesta"); return -1; }
+
+	/* Mismo formato que la busqueda; se saca el propio video si aparece. */
+	int count = 0;
+	walk(json, out, max, &count);
+	cJSON_Delete(json);
+	int k = 0;
+	for (int i = 0; i < count; i++)
+		if (strcmp(out[i].id, video_id) != 0) out[k++] = out[i];
+	return k;
+}
+
 void yt_thumb_url(const char *id, char *out, int len)
 {
 	snprintf(out, len, "https://i.ytimg.com/vi/%s/mqdefault.jpg", id);

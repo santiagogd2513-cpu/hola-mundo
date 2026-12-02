@@ -66,6 +66,34 @@ void gfx_circle(int cx, int cy, int r, color_t c)
 				pset(cx + i, cy + j, v);
 }
 
+void gfx_round_rect_hgrad(int x, int y, int w, int h, int r, color_t c0, color_t c1)
+{
+	if (w <= 0) return;
+	int r0 = (c0 >> 16) & 255, g0 = (c0 >> 8) & 255, b0 = c0 & 255;
+	int r1 = (c1 >> 16) & 255, g1 = (c1 >> 8) & 255, b1 = c1 & 255;
+	for (int i = x; i < x + w; i++) {
+		int t = w > 1 ? (i - x) * 256 / (w - 1) : 0;
+		color_t c = ((color_t)(r0 + (r1 - r0) * t / 256) << 16) |
+			    ((g0 + (g1 - g0) * t / 256) << 8) | (b0 + (b1 - b0) * t / 256);
+		uint32_t v = gfx_hw_native(c);
+		for (int j = y; j < y + h; j++)
+			if (inside_round(i, j, x, y, w, h, r))
+				pset(i, j, v);
+	}
+}
+
+void gfx_triangle_left(int x, int y, int size, color_t c)
+{
+	uint32_t v = gfx_hw_native(c);
+	int half = size / 2;
+	for (int j = 0; j < size; j++) {
+		int dist = j < half ? j : size - 1 - j;
+		int len = (dist * size * 7 / 8) / (half ? half : 1);
+		for (int i = 0; i < len; i++)
+			pset(x + size * 7 / 8 - 1 - i, y + j, v);
+	}
+}
+
 void gfx_triangle_right(int x, int y, int size, color_t c)
 {
 	uint32_t v = gfx_hw_native(c);

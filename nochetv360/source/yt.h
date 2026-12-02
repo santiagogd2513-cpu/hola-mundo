@@ -17,6 +17,10 @@ typedef struct {
 int yt_search(const char *query, const char *hl, const char *gl,
 	      yt_video *out, int max, char *err, int errlen);
 
+/* Videos relacionados con video_id ("que ver despues"). Devuelve cuantos o -1. */
+int yt_related(const char *video_id, const char *hl, const char *gl,
+	       yt_video *out, int max, char *err, int errlen);
+
 /* --- Diagnostico de reproduccion (fase 3a) --- */
 
 typedef struct {

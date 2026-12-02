@@ -544,6 +544,14 @@ void player_seek_rel(player_t *p, double seconds)
 	pthread_mutex_unlock(&p->lock);
 }
 
+void player_seek_abs(player_t *p, double t)
+{
+	pthread_mutex_lock(&p->lock);
+	double cur = p->seek_pending ? p->seek_target : p->cur_pts;
+	pthread_mutex_unlock(&p->lock);
+	player_seek_rel(p, t - cur);
+}
+
 pl_state player_state(player_t *p)
 {
 	pthread_mutex_lock(&p->lock);
