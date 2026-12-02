@@ -123,6 +123,7 @@ static void do_search(const char *q)
 static int load_next_thumb(void)
 {
 	results_t *r = NULL;
+	if (app.diag_open) return 0;
 	if (app.section == SEC_HOME) r = &app.home;
 	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
 	if (!r || !r->count) return 0;
@@ -137,6 +138,38 @@ static int load_next_thumb(void)
 		}
 	}
 	return 0;
+}
+
+/* --- Diagnostico de reproduccion (fase 3a) --- */
+
+#define DIAG_DEFAULT_VIDEO "jNQXAC9IVRw"   /* "Me at the zoo": siempre disponible */
+
+static void run_diag(void)
+{
+	char msg[96];
+	app.diag_open = 1;
+	app.diag_count = 0;
+	if (!net_is_up()) {
+		snprintf(app.toast, sizeof(app.toast), "Sin red: conecta el cable para probar");
+		app.diag_open = 0;
+		return;
+	}
+	int n = yt_probe_count();
+	if (n > (int)(sizeof(app.diag) / sizeof(app.diag[0])))
+		n = sizeof(app.diag) / sizeof(app.diag[0]);
+	for (int i = 0; i < n; i++) {
+		snprintf(msg, sizeof(msg), "Probando cliente %s (%d de %d)...", yt_probe_name(i), i + 1, n);
+		ui_draw_loading(&app, msg);
+		yt_probe(app.diag_video, i, &app.diag[i]);
+		app.diag_count = i + 1;
+	}
+}
+
+static void open_diag(const char *video_id, const char *title)
+{
+	snprintf(app.diag_video, sizeof(app.diag_video), "%s", video_id);
+	snprintf(app.diag_title, sizeof(app.diag_title), "Video: %.180s", title);
+	run_diag();
 }
 
 /* --- Ajustes ---------------------------------------------------------- */
@@ -192,6 +225,12 @@ static void change_setting(int dir)
 		break;
 	case SET_AUTOPLAY: cfg.autoplay = !cfg.autoplay; break;
 	case SET_TEST:     connection_test(); return;
+	case SET_PLAYTEST:
+		if (app.home.count)
+			open_diag(app.home.items[0].id, app.home.items[0].title);
+		else
+			open_diag(DIAG_DEFAULT_VIDEO, "Me at the zoo");
+		return;
 	}
 	if (cfg.region != region_before)
 		app.home.loaded = 0;   /* se recarga al volver a Inicio */
@@ -249,8 +288,7 @@ static int grid_input(results_t *r, int pressed, int is_search)
 		if (r->sel + cols < r->count) { r->sel += cols; moved = 1; }
 		else if ((r->count - 1) / cols > row) { r->sel = r->count - 1; moved = 1; }
 	} else if (pressed & BTN_A) {
-		snprintf(app.toast, sizeof(app.toast),
-			 "La reproducción llega en la fase 3 (video %s)", r->items[r->sel].id);
+		open_diag(r->items[r->sel].id, r->items[r->sel].title);
 		return 1;
 	}
 	if (moved) {
@@ -263,6 +301,12 @@ static int grid_input(results_t *r, int pressed, int is_search)
 
 static int handle_input(int pressed)
 {
+	if (app.diag_open) {
+		if (pressed & (BTN_B | BTN_BACK)) { app.diag_open = 0; return 1; }
+		if (pressed & BTN_A) { run_diag(); return 1; }
+		return 0;
+	}
+
 	if (app.kb_open) {
 		int r = keyboard_handle(&app.kb, pressed);
 		if (r == KB_SUBMIT) {
@@ -311,7 +355,7 @@ static int handle_input(int pressed)
 		if (pressed & BTN_RIGHT) { change_setting(+1); return 1; }
 		if (pressed & BTN_A) { change_setting(+1); return 1; }
 		if (pressed & BTN_LEFT) {
-			if (app.set_sel == SET_TEST) { app.zone = ZONE_MENU; return 1; }
+			if (app.set_sel == SET_TEST || app.set_sel == SET_PLAYTEST) { app.zone = ZONE_MENU; return 1; }
 			change_setting(-1);
 			return 1;
 		}

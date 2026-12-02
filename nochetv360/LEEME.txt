@@ -1,4 +1,4 @@
-NocheTV 360 - v0.2.0 (fase 2)
+NocheTV 360 - v0.3.0 (fase 3a: diagnostico)
 Autor: Santiago
 =============================
 
@@ -10,7 +10,10 @@ Que hay en esta version
 - Miniaturas reales.
 - Ajustes: calidad de video, resolucion de pantalla, margen de pantalla,
   region, servidor DNS, reproduccion automatica y prueba de conexion.
-- Todavia NO reproduce videos: eso es la fase 3.
+- NUEVO: prueba de reproduccion. Pulsa A sobre un video, o ve a
+  Ajustes > Probar reproduccion. Revisa si YouTube deja descargar videos
+  desde tu red con 6 clientes distintos. Manda una foto del resultado.
+- Todavia NO reproduce videos: eso es el resto de la fase 3.
 
 IMPORTANTE: internet
 --------------------

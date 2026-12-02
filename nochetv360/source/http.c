@@ -197,18 +197,20 @@ static int do_request(struct conn *c, const char *method, const char *host,
 		      size_t body_len, http_response *res, char *location, int loclen,
 		      int *keep_alive)
 {
-	char line[2048];
-	char *req = malloc(4096 + (extra ? strlen(extra) : 0));
+	static char line[8192];
+	char *req = malloc(2048 + strlen(path) + (extra ? strlen(extra) : 0));
 	if (!req) return -2;
 	int n = sprintf(req,
 		"%s %s HTTP/1.1\r\n"
 		"Host: %s\r\n"
-		"User-Agent: " USER_AGENT "\r\n"
 		"Accept: */*\r\n"
 		"Accept-Encoding: gzip\r\n"
 		"Accept-Language: es-419,es;q=0.9\r\n"
 		"Connection: keep-alive\r\n",
 		method, path, host);
+	/* Cada cliente de YouTube se presenta distinto: respetar el suyo. */
+	if (!extra || !strcasestr(extra, "User-Agent:"))
+		n += sprintf(req + n, "User-Agent: " USER_AGENT "\r\n");
 	if (body) n += sprintf(req + n, "Content-Length: %u\r\n", (unsigned)body_len);
 	if (extra) n += sprintf(req + n, "%s", extra);
 	n += sprintf(req + n, "\r\n");
@@ -290,7 +292,8 @@ int http_request(const char *method, const char *url, const char *extra_headers,
 		 const void *body, size_t body_len, http_response *res,
 		 char *err, int errlen)
 {
-	char cur[2048], host[128], location[1024];
+	static char cur[8192], location[8192];
+	char host[128];
 	snprintf(cur, sizeof(cur), "%s", url);
 	memset(res, 0, sizeof(*res));
 

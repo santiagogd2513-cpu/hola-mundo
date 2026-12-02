@@ -11,6 +11,9 @@
 #include "http.h"
 #include "yt.h"
 
+/* Identificador de visitante que YouTube nos da en la primera busqueda. */
+static char visitor_data[160];
+
 #define CLIENT_NAME     "MWEB"
 #define CLIENT_ID       "2"
 #define CLIENT_VERSION  "2.20251201.01.00"
@@ -112,6 +115,11 @@ int yt_search(const char *query, const char *hl, const char *gl,
 	http_response_free(&res);
 	if (!json) { snprintf(err, errlen, "No se entendio la respuesta"); return -1; }
 
+	const cJSON *rc = cJSON_GetObjectItemCaseSensitive(json, "responseContext");
+	const cJSON *vd = cJSON_GetObjectItemCaseSensitive(rc, "visitorData");
+	if (cJSON_IsString(vd))
+		snprintf(visitor_data, sizeof(visitor_data), "%s", vd->valuestring);
+
 	int count = 0;
 	walk(json, out, max, &count);
 	cJSON_Delete(json);
@@ -121,4 +129,186 @@ int yt_search(const char *query, const char *hl, const char *gl,
 void yt_thumb_url(const char *id, char *out, int len)
 {
 	snprintf(out, len, "https://i.ytimg.com/vi/%s/mqdefault.jpg", id);
+}
+
+/* ------------------------------------------------------------------ */
+/* Diagnostico de reproduccion                                         */
+/* ------------------------------------------------------------------ */
+
+struct client_def {
+	const char *label;
+	const char *name;
+	const char *version;
+	const char *id;
+	const char *user_agent;
+	const char *device_model;   /* NULL si no aplica */
+	const char *os_name;
+	const char *os_version;
+	int android_sdk;            /* 0 si no aplica */
+};
+
+static const struct client_def clients[] = {
+	{ "Android VR", "ANDROID_VR", "1.65.10", "28",
+	  "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; "
+	  "eureka-user Build/SQ3A.220605.009.A1) gzip",
+	  "Quest 3", "Android", "12L", 32 },
+	{ "iPhone", "IOS", "20.10.4", "5",
+	  "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+	  "iPhone16,2", "iPhone", "18.3.2.22D82", 0 },
+	{ "Android", "ANDROID", "20.10.38", "3",
+	  "com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
+	  NULL, "Android", "11", 30 },
+	{ "TV", "TVHTML5", "7.20250120.19.00", "7",
+	  "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+	  NULL, NULL, NULL, 0 },
+	{ "Web móvil", "MWEB", CLIENT_VERSION, CLIENT_ID,
+	  NULL, NULL, NULL, NULL, 0 },
+	{ "Web incrustado", "WEB_EMBEDDED_PLAYER", "1.20250120.01.00", "56",
+	  NULL, NULL, NULL, NULL, 0 },
+};
+#define CLIENT_COUNT (int)(sizeof(clients) / sizeof(clients[0]))
+
+int yt_probe_count(void) { return CLIENT_COUNT; }
+const char *yt_probe_name(int idx) { return clients[idx].label; }
+
+static const char *mime_of(const cJSON *f)
+{
+	const cJSON *m = cJSON_GetObjectItemCaseSensitive(f, "mimeType");
+	return cJSON_IsString(m) ? m->valuestring : "";
+}
+
+static int int_of(const cJSON *f, const char *key)
+{
+	const cJSON *v = cJSON_GetObjectItemCaseSensitive(f, key);
+	return cJSON_IsNumber(v) ? v->valueint : 0;
+}
+
+void yt_probe(const char *video_id, int idx, yt_probe_result *r)
+{
+	const struct client_def *c = &clients[idx];
+	char err[160];
+	memset(r, 0, sizeof(*r));
+	snprintf(r->client, sizeof(r->client), "%s", c->label);
+
+	/* Cuerpo de la peticion */
+	cJSON *req = cJSON_CreateObject();
+	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
+	cJSON *cl = cJSON_AddObjectToObject(ctx, "client");
+	cJSON_AddStringToObject(cl, "clientName", c->name);
+	cJSON_AddStringToObject(cl, "clientVersion", c->version);
+	cJSON_AddStringToObject(cl, "hl", "es");
+	cJSON_AddStringToObject(cl, "gl", "CO");
+	if (c->device_model) cJSON_AddStringToObject(cl, "deviceModel", c->device_model);
+	if (c->os_name) cJSON_AddStringToObject(cl, "osName", c->os_name);
+	if (c->os_version) cJSON_AddStringToObject(cl, "osVersion", c->os_version);
+	if (c->android_sdk) cJSON_AddNumberToObject(cl, "androidSdkVersion", c->android_sdk);
+	if (visitor_data[0]) cJSON_AddStringToObject(cl, "visitorData", visitor_data);
+	cJSON_AddStringToObject(req, "videoId", video_id);
+	cJSON_AddBoolToObject(req, "contentCheckOk", 1);
+	cJSON_AddBoolToObject(req, "racyCheckOk", 1);
+	char *body = cJSON_PrintUnformatted(req);
+	cJSON_Delete(req);
+	if (!body) { snprintf(r->detail, sizeof(r->detail), "Sin memoria"); return; }
+
+	char headers[768];
+	int n = snprintf(headers, sizeof(headers),
+		"Content-Type: application/json\r\n"
+		"X-YouTube-Client-Name: %s\r\n"
+		"X-YouTube-Client-Version: %s\r\n", c->id, c->version);
+	if (c->user_agent)
+		n += snprintf(headers + n, sizeof(headers) - n, "User-Agent: %s\r\n", c->user_agent);
+	if (visitor_data[0])
+		snprintf(headers + n, sizeof(headers) - n, "X-Goog-Visitor-Id: %s\r\n", visitor_data);
+
+	http_response res;
+	int rr = http_request("POST", "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+			      headers, body, strlen(body), &res, err, sizeof(err));
+	free(body);
+	if (rr != 0) { snprintf(r->detail, sizeof(r->detail), "Sin respuesta: %.120s", err); return; }
+	if (res.status != 200) {
+		snprintf(r->detail, sizeof(r->detail), "YouTube respondió HTTP %d", res.status);
+		http_response_free(&res);
+		return;
+	}
+	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
+	http_response_free(&res);
+	if (!json) { snprintf(r->detail, sizeof(r->detail), "Respuesta ilegible"); return; }
+
+	const cJSON *ps = cJSON_GetObjectItemCaseSensitive(json, "playabilityStatus");
+	const cJSON *st = cJSON_GetObjectItemCaseSensitive(ps, "status");
+	const cJSON *reason = cJSON_GetObjectItemCaseSensitive(ps, "reason");
+	if (!cJSON_IsString(st) || strcmp(st->valuestring, "OK") != 0) {
+		const char *s = cJSON_IsString(st) ? st->valuestring : "?";
+		if (!strcmp(s, "LOGIN_REQUIRED"))
+			snprintf(r->detail, sizeof(r->detail), "Bloqueado: pide iniciar sesión (antibots)");
+		else
+			snprintf(r->detail, sizeof(r->detail), "%s: %s", s,
+				 cJSON_IsString(reason) ? reason->valuestring : "sin motivo");
+		cJSON_Delete(json);
+		return;
+	}
+
+	const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
+	const cJSON *lists[2] = {
+		cJSON_GetObjectItemCaseSensitive(sd, "formats"),
+		cJSON_GetObjectItemCaseSensitive(sd, "adaptiveFormats"),
+	};
+	int direct = 0, ciphered = 0, best_adaptive = 0, muxed = 0;
+	const char *test_url = NULL;
+	for (int k = 0; k < 2; k++) {
+		const cJSON *f;
+		cJSON_ArrayForEach(f, lists[k]) {
+			const cJSON *url = cJSON_GetObjectItemCaseSensitive(f, "url");
+			if (cJSON_GetObjectItemCaseSensitive(f, "signatureCipher")) { ciphered++; continue; }
+			if (!cJSON_IsString(url)) continue;
+			direct++;
+			if (!strstr(mime_of(f), "avc1")) continue;
+			int h = int_of(f, "height");
+			if (k == 0) {                       /* video+audio en un archivo */
+				if (h > muxed) { muxed = h; test_url = url->valuestring; }
+			} else if (h <= 720 && h > best_adaptive) {
+				best_adaptive = h;
+				if (!test_url) test_url = url->valuestring;
+			}
+		}
+	}
+	int has_hls = cJSON_IsString(cJSON_GetObjectItemCaseSensitive(sd, "hlsManifestUrl"));
+
+	if (!test_url) {
+		if (ciphered)
+			snprintf(r->detail, sizeof(r->detail), "Enlaces cifrados (%d): hay que descifrarlos", ciphered);
+		else if (has_hls)
+			snprintf(r->detail, sizeof(r->detail), "Solo HLS (lista de pedazos), sin H.264 directo");
+		else
+			snprintf(r->detail, sizeof(r->detail), "Sin formatos H.264 directos (%d enlaces)", direct);
+		cJSON_Delete(json);
+		return;
+	}
+
+	/* Prueba real: bajar los primeros 64 KB. */
+	char *url = strdup(test_url);
+	cJSON_Delete(json);
+	char rng[512];
+	snprintf(rng, sizeof(rng), "Range: bytes=0-65535\r\n%s%s%s",
+		 c->user_agent ? "User-Agent: " : "", c->user_agent ? c->user_agent : "",
+		 c->user_agent ? "\r\n" : "");
+	rr = http_request("GET", url, rng, NULL, 0, &res, err, sizeof(err));
+	free(url);
+	if (rr != 0) {
+		snprintf(r->detail, sizeof(r->detail), "Enlace OK pero la descarga falló: %.100s", err);
+		return;
+	}
+	if (res.status == 200 || res.status == 206) {
+		r->ok = 1;
+		if (muxed && best_adaptive)
+			snprintf(r->detail, sizeof(r->detail),
+				 "¡Funciona! %dp en un archivo, y hasta %dp por separado", muxed, best_adaptive);
+		else if (muxed)
+			snprintf(r->detail, sizeof(r->detail), "¡Funciona! %dp en un archivo", muxed);
+		else
+			snprintf(r->detail, sizeof(r->detail), "¡Funciona! Video aparte hasta %dp", best_adaptive);
+	} else {
+		snprintf(r->detail, sizeof(r->detail), "Enlace entregado pero bloqueado (HTTP %d)", res.status);
+	}
+	http_response_free(&res);
 }

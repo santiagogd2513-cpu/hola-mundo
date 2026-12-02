@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.2.0"
+#define APP_VERSION "0.3.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40
@@ -25,7 +25,7 @@ enum { ZONE_MENU, ZONE_CONTENT };
 
 enum {
 	SET_QUALITY, SET_DISPLAY, SET_MARGIN, SET_REGION, SET_DNS, SET_AUTOPLAY,
-	SET_TEST, SET_COUNT
+	SET_PLAYTEST, SET_TEST, SET_COUNT
 };
 
 typedef struct {
@@ -38,6 +38,13 @@ typedef struct {
 	char toast[200];
 	int net_ok;
 	char net_status[64];
+
+	/* Diagnostico de reproduccion (fase 3a) */
+	int diag_open;
+	char diag_title[200];
+	char diag_video[16];
+	yt_probe_result diag[8];
+	int diag_count;
 } app_t;
 
 /* ui.c */

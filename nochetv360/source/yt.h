@@ -17,6 +17,19 @@ typedef struct {
 int yt_search(const char *query, const char *hl, const char *gl,
 	      yt_video *out, int max, char *err, int errlen);
 
+/* --- Diagnostico de reproduccion (fase 3a) --- */
+
+typedef struct {
+	char client[24];     /* nombre amigable del cliente */
+	int ok;              /* 1 = entrego enlace y se pudo descargar */
+	char detail[160];
+} yt_probe_result;
+
+int  yt_probe_count(void);
+const char *yt_probe_name(int idx);
+/* Pide el video haciendose pasar por el cliente idx y prueba la descarga. */
+void yt_probe(const char *video_id, int idx, yt_probe_result *r);
+
 /* URL de la miniatura de 320x180. */
 void yt_thumb_url(const char *id, char *out, int len);
 

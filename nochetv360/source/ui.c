@@ -247,6 +247,7 @@ static const char *setting_name(int i)
 	case SET_REGION:   return "Región";
 	case SET_DNS:      return "Servidor DNS";
 	case SET_AUTOPLAY: return "Reproducción automática";
+	case SET_PLAYTEST: return "Probar reproducción";
 	case SET_TEST:     return "Probar conexión";
 	}
 	return "";
@@ -261,6 +262,7 @@ static const char *setting_value(int i)
 	case SET_REGION:   return region_labels[cfg.region];
 	case SET_DNS:      return dns_labels[cfg.dns];
 	case SET_AUTOPLAY: return cfg.autoplay ? "Sí" : "No";
+	case SET_PLAYTEST: return "Pulsa A";
 	case SET_TEST:     return "Pulsa A";
 	}
 	return "";
@@ -275,6 +277,7 @@ static const char *setting_note(int i)
 	case SET_REGION:   return "Idioma y videos de Inicio";
 	case SET_DNS:      return "Cámbialo si no encuentra servidores";
 	case SET_AUTOPLAY: return "Siguiente video al terminar (fase 3)";
+	case SET_PLAYTEST: return "¿YouTube deja descargar videos desde tu casa?";
 	case SET_TEST:     return "Revisa red, DNS y conexión segura";
 	}
 	return "";
@@ -299,7 +302,7 @@ static void draw_settings(const app_t *a)
 		int vw = gfx_text_width(val, 1);
 		int vx = x + w - vw - 28;
 		color_t vc = focus ? COL_ACCENT : COL_TEXT_DIM;
-		if (i != SET_TEST && focus) {
+		if (i != SET_TEST && i != SET_PLAYTEST && focus) {
 			gfx_text(vx - 20, y + 14, "<", 1, vc);
 			gfx_text(x + w - 16, y + 14, ">", 1, vc);
 		}
@@ -324,8 +327,43 @@ static void draw_settings(const app_t *a)
 	gfx_text_fit(ix, y + 62, store, 1, COL_TEXT_FAINT, w / 2 - 20);
 }
 
+static void draw_diag(const app_t *a)
+{
+	int x = content_x(), w = content_w();
+	draw_header("Prueba de reproducción", a->diag_title);
+	int y = TOP_H + 96;
+	int oks = 0;
+	for (int i = 0; i < a->diag_count; i++) {
+		const yt_probe_result *r = &a->diag[i];
+		oks += r->ok;
+		gfx_round_rect(x, y, w, 46, 10, COL_CARD);
+		gfx_circle(x + 22, y + 23, 6, r->ok ? COL_OK : COL_BAD);
+		gfx_text(x + 42, y + 15, r->client, 1, COL_TEXT);
+		gfx_text_fit(x + 200, y + 15, r->detail, 1, r->ok ? COL_TEXT : COL_TEXT_DIM, w - 220);
+		y += 54;
+	}
+	y += 8;
+	gfx_round_rect(x, y, w, 84, 14, oks ? 0x1C2A22 : 0x2A1C1C);
+	if (oks) {
+		gfx_text(x + 24, y + 18, "¡Buenas noticias! YouTube deja descargar videos desde tu red.", 1, COL_TEXT);
+		gfx_text_wrap(x + 24, y + 44, "La fase 3 (reproducir) es posible con los clientes en verde. "
+			      "Mándale una foto de esta pantalla a Claude.", 1, COL_TEXT_DIM, w - 48, 2, 18);
+	} else if (a->diag_count) {
+		gfx_text(x + 24, y + 18, "YouTube no entregó videos a ningún cliente.", 1, COL_TEXT);
+		gfx_text_wrap(x + 24, y + 44, "Toca buscar otra salida antes de hacer el reproductor. "
+			      "Mándale una foto de esta pantalla a Claude.", 1, COL_TEXT_DIM, w - 48, 2, 18);
+	}
+}
+
 void ui_draw(const app_t *a)
 {
+	if (a->diag_open) {
+		draw_chrome(a, "A  Repetir prueba    B  Volver");
+		draw_diag(a);
+		gfx_present();
+		return;
+	}
+
 	const char *hints;
 	if (a->kb_open)
 		hints = "";
@@ -334,7 +372,7 @@ void ui_draw(const app_t *a)
 	else if (a->section == SEC_SETTINGS)
 		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
-		hints = "A  Ver    Y  Buscar    X  Recargar    B  Volver";
+		hints = "A  Probar video    Y  Buscar    X  Recargar    B  Volver";
 	else
 		hints = "B  Volver";
 
