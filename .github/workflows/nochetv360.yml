@@ -69,6 +69,13 @@ jobs:
           mkdir -p ../dist
           cp build/nochetv360.xex LEEME.txt ../dist/
 
+      - name: Imagenes para Aurora (portada, banner, fondo)
+        working-directory: nochetv360
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/make_aurora_assets.py assets/aurora ../dist/aurora 4E545631
+          cp assets/aurora/*.png ../dist/aurora/
+
       - uses: actions/upload-artifact@v4
         with:
           name: nochetv360
