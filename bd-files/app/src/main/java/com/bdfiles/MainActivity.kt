@@ -231,6 +231,7 @@ private fun AppRoot(vm: AppViewModel) {
             Screen.CLOUD -> CloudScreen(vm) { vm.screen = Screen.HOME }
             Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
             Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
+            Screen.USB_TOOLS -> com.bdfiles.ui.UsbToolsScreen(vm) { vm.screen = Screen.HOME }
         }
         if (vm.pickMode) {
             // Aviso pequeño arriba a la derecha, junto a los iconos de la barra: no tapa la lista de archivos.

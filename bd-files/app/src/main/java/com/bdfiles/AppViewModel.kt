@@ -71,7 +71,7 @@ class Tab(sourceId: String, path: String, title: String, atHome: Boolean = true)
 class Clipboard(val sourceId: String, val items: List<FileItem>, val isMove: Boolean)
 
 /** Pantallas aparte del explorador. */
-enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS }
+enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS, USB_TOOLS }
 
 class ConfirmRequest(
     val title: String,

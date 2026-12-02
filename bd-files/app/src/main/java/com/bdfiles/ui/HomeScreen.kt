@@ -143,6 +143,15 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     showChevron = false,
                 ) { onAskVolumeAccess(usbPlaceholder()) }
             }
+            item {
+                HomeRow(
+                    emoji = "🛠️",
+                    title = "Herramientas de memorias USB",
+                    subtitle = "Formatear, información y detectar el tamaño real",
+                    tint = BD.Pink,
+                    showChevron = false,
+                ) { vm.screen = Screen.USB_TOOLS }
+            }
             if (vm.shizukuReady) {
                 item {
                     HomeRow(
