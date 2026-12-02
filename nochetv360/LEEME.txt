@@ -1,30 +1,51 @@
-NocheTV 360 - Fase 1 (prueba de interfaz)
-=========================================
+NocheTV 360 - v0.2.0 (fase 2)
+Autor: Santiago
+=============================
 
-Que es esto
------------
-Un cliente de video homebrew para Xbox 360 con RGH/JTAG, en modo oscuro.
-En esta fase solo se ve la pantalla de inicio y se navega con el control.
-Todavia no hay red ni videos.
+Que hay en esta version
+-----------------------
+- Conexion a internet y HTTPS directo desde la consola.
+- Busqueda de videos con teclado en pantalla.
+- Inicio con videos populares de tu region.
+- Miniaturas reales.
+- Ajustes: calidad de video, resolucion de pantalla, margen de pantalla,
+  region, servidor DNS, reproduccion automatica y prueba de conexion.
+- Todavia NO reproduce videos: eso es la fase 3.
+
+IMPORTANTE: internet
+--------------------
+Conecta la consola con CABLE DE RED. En modo homebrew (libxenon) el wifi
+de la consola no funciona.
 
 Como abrirlo en la consola
 --------------------------
-1. Copia "nochetv360.elf32" a la raiz de una memoria USB (FAT32).
-2. Renombralo a "xenon.elf"  (XeLL busca ese nombre al arrancar).
-3. Conecta la USB a la consola.
-4. Desde Aurora/FSD abre XeLLLaunch (o arranca XeLL como lo hagas
-   normalmente). XeLL encontrara xenon.elf en la USB y lo abrira.
+1. Copia "xenon.elf" a la raiz de una memoria USB (FAT32).
+   (Ya viene con el nombre que XeLL busca.)
+2. Conecta la USB a la consola y arranca XeLL como lo haces siempre
+   (por ejemplo con XeLLLaunch desde Aurora/FSD).
+3. Deja la USB conectada: ahi se guardan tus ajustes (nochetv360.cfg).
 
 Controles
 ---------
-Cruceta / stick izquierdo : moverse
-A                         : entrar a la cuadricula
-B                         : volver al menu
-Boton Guia (Xbox)         : salir a XeLL
+Cruceta / stick : moverse
+A               : entrar / elegir
+B               : volver
+Y               : buscar (abre el teclado)
+X               : recargar
+Guia (Xbox)     : salir a XeLL
+
+En el teclado: A escribe, X espacio, B borra, Start busca, Back cierra.
+En Ajustes: izquierda/derecha cambian el valor.
+
+Si la pantalla sale negra o rara
+--------------------------------
+Manten LB apretado mientras arranca la app: entra en "modo seguro"
+con resolucion automatica. Luego cambia la resolucion en Ajustes.
 
 Que reportar
 ------------
-- ¿Arranco? ¿Se ve la pantalla oscura con el logo rojo?
-- ¿Se ve cortada por los bordes de la TV?
-- ¿Responden la cruceta y los botones?
-- Si sale texto de error, una foto de la pantalla.
+- ¿Dice "Conectado" arriba a la derecha?
+- ¿Carga Inicio con videos y miniaturas?
+- ¿Funciona la busqueda?
+- Ajustes > Probar conexion: ¿que mensaje sale?
+- Si algo falla, una foto de la pantalla.

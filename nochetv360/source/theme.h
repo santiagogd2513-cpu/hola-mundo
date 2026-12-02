@@ -14,5 +14,8 @@
 #define COL_ACCENT_DARK 0x2A2350  /* fondo del logo */
 #define COL_FOCUS       0xF1F1F1  /* borde del elemento seleccionado */
 #define COL_SEL_BG      0x2C2C2C  /* fondo del item de menu seleccionado */
+#define COL_TOAST       0x262626
+#define COL_OK          0x4ADE80  /* conectado */
+#define COL_BAD         0xF87171  /* sin conexion */
 
 #endif

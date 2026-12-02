@@ -1,0 +1,11 @@
+#ifndef NOCHETV_GFX_HW_H
+#define NOCHETV_GFX_HW_H
+
+#include <stdint.h>
+#include "gfx.h"
+
+/* Lo unico que depende del hardware. Hay otra version para la vista previa en PC. */
+uint32_t gfx_hw_native(color_t c);
+void     gfx_hw_put(int x, int y, uint32_t native);   /* sin recorte */
+
+#endif

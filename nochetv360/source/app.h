@@ -1,0 +1,50 @@
+#ifndef NOCHETV_APP_H
+#define NOCHETV_APP_H
+
+#include "yt.h"
+#include "thumbs.h"
+#include "keyboard.h"
+
+#define APP_VERSION "0.2.0"
+#define APP_AUTHOR  "Santiago"
+
+#define MAX_RESULTS 40
+
+typedef struct {
+	yt_video items[MAX_RESULTS];
+	thumb_t thumbs[MAX_RESULTS];
+	int count, sel, scroll;
+	char title[96];
+	char subtitle[96];
+	char error[160];
+	int loaded;
+} results_t;
+
+enum { SEC_HOME, SEC_SEARCH, SEC_SUBS, SEC_HISTORY, SEC_SETTINGS, SEC_COUNT };
+enum { ZONE_MENU, ZONE_CONTENT };
+
+enum {
+	SET_QUALITY, SET_DISPLAY, SET_MARGIN, SET_REGION, SET_DNS, SET_AUTOPLAY,
+	SET_TEST, SET_COUNT
+};
+
+typedef struct {
+	int section, zone;
+	results_t home, search;
+	int search_box_focus;
+	int kb_open;
+	keyboard_t kb;
+	int set_sel;
+	char toast[200];
+	int net_ok;
+	char net_status[64];
+} app_t;
+
+/* ui.c */
+void ui_draw(const app_t *a);
+void ui_draw_loading(const app_t *a, const char *msg);
+void ui_draw_splash(const char *msg, const char *detail);
+int  ui_grid_cols(const app_t *a);
+int  ui_grid_rows(const app_t *a);
+
+#endif

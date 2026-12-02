@@ -1,8 +1,6 @@
 /*
- * NocheTV 360 - Fase 1
- * Pantalla de inicio en modo oscuro, navegable con el control.
- * Todavia no hay red ni video: esto prueba que la app compila, arranca
- * en la consola y que la interfaz se ve bien.
+ * NocheTV 360 - Fase 2
+ * Red + HTTPS en la consola, busqueda en YouTube, miniaturas y Ajustes.
  */
 #include <stdio.h>
 #include <string.h>
@@ -12,169 +10,25 @@
 #include <input/input.h>
 #include <usb/usbmain.h>
 #include <time/time.h>
+#include <ppc/timebase.h>
 #include <xenon_soc/xenon_power.h>
+#include <libfat/fat.h>
 
 #include "gfx.h"
-#include "theme.h"
+#include "input.h"
+#include "net.h"
+#include "tls.h"
+#include "http.h"
+#include "config.h"
+#include "app.h"
 
-#define VERSION "0.1.0"
 #define STICK_THRESHOLD 20000
 
-static const char *menu_items[] = {
-	"Inicio", "Buscar", "Suscripciones", "Historial", "Ajustes",
-};
-#define MENU_COUNT (int)(sizeof(menu_items) / sizeof(menu_items[0]))
+static app_t app;
 
-static const char *demo_titles[] = {
-	"Bienvenido a NocheTV",
-	"Modo oscuro activado",
-	"Próximamente: búsqueda",
-	"Próximamente: video 480p",
-	"Hecho para la Xbox 360",
-	"¿Ves esto? ¡Funciona!",
-};
-#define GRID_COLS 3
-#define GRID_ROWS 2
-#define GRID_COUNT (GRID_COLS * GRID_ROWS)
+extern void (*stdout_hook)(const char *buf, int len);
 
-enum zone { ZONE_MENU, ZONE_GRID };
-
-struct ui {
-	enum zone zone;
-	int menu_sel;
-	int grid_sel;
-};
-
-/* --- Dibujo ----------------------------------------------------------- */
-
-static void draw_logo(int x, int y, int h)
-{
-	/* Luna creciente sobre un cuadro violeta oscuro */
-	int w = h;
-	gfx_round_rect(x, y, w, h, h / 4, COL_ACCENT_DARK);
-	int r = h * 3 / 10;
-	gfx_circle(x + w / 2, y + h / 2, r, COL_ACCENT);
-	gfx_circle(x + w / 2 + r / 2, y + h / 2 - r / 3, r * 4 / 5, COL_ACCENT_DARK);
-	gfx_text(x + w + 14, y + (h - 32) / 2, "NocheTV", 2, COL_TEXT);
-	gfx_text(x + w + 14 + gfx_text_width("NocheTV", 2) + 8,
-		 y + (h - 32) / 2 + 14, "360", 1, COL_TEXT_DIM);
-}
-
-/* Iconitos dibujados con rectangulos, para no depender de imagenes. */
-static void draw_menu_icon(int idx, int x, int y, color_t c)
-{
-	switch (idx) {
-	case 0: /* casa */
-		for (int j = 0; j < 9; j++)          /* techo */
-			gfx_rect(x + 9 - j, y + j, j * 2, 1, c);
-		gfx_rect(x + 2, y + 9, 14, 9, c);    /* paredes */
-		gfx_rect(x + 7, y + 12, 4, 6, COL_SURFACE); /* puerta */
-		break;
-	case 1: /* lupa */
-		gfx_round_rect_outline(x, y, 14, 14, 7, 2, c);
-		gfx_rect(x + 12, y + 12, 6, 3, c);
-		break;
-	case 2: /* suscripciones: pila */
-		gfx_round_rect(x, y + 10, 18, 8, 2, c);
-		gfx_rect(x + 2, y + 5, 14, 2, c);
-		gfx_rect(x + 4, y + 1, 10, 2, c);
-		break;
-	case 3: /* historial: reloj */
-		gfx_round_rect_outline(x, y, 18, 18, 9, 2, c);
-		gfx_rect(x + 8, y + 4, 2, 6, c);
-		gfx_rect(x + 8, y + 8, 5, 2, c);
-		break;
-	case 4: /* ajustes: tres lineas */
-		gfx_rect(x, y + 2, 18, 2, c);
-		gfx_rect(x, y + 8, 18, 2, c);
-		gfx_rect(x, y + 14, 18, 2, c);
-		break;
-	}
-}
-
-static void draw(const struct ui *ui)
-{
-	int W = gfx_width(), H = gfx_height();
-	int top_h = 72;
-	int side_w = W >= 1000 ? 250 : 190;
-	int foot_h = 44;
-
-	gfx_clear(COL_BG);
-
-	/* Barra superior */
-	gfx_rect(0, 0, W, top_h, COL_SURFACE);
-	gfx_rect(0, top_h, W, 1, COL_DIVIDER);
-	draw_logo(28, 18, 36);
-	const char *ver = "v" VERSION;
-	gfx_text(W - 28 - gfx_text_width(ver, 1), 28, ver, 1, COL_TEXT_FAINT);
-
-	/* Barra lateral */
-	gfx_rect(0, top_h + 1, side_w, H - top_h - 1, COL_SURFACE);
-	gfx_rect(side_w, top_h + 1, 1, H - top_h - 1, COL_DIVIDER);
-	for (int i = 0; i < MENU_COUNT; i++) {
-		int iy = top_h + 24 + i * 52;
-		int sel = (i == ui->menu_sel);
-		if (sel) {
-			gfx_round_rect(12, iy, side_w - 24, 44, 10, COL_SEL_BG);
-			if (ui->zone == ZONE_MENU)
-				gfx_rect(12, iy + 10, 4, 24, COL_ACCENT);
-		}
-		color_t c = sel ? COL_TEXT : COL_TEXT_DIM;
-		draw_menu_icon(i, 32, iy + 13, c);
-		gfx_text(66, iy + 14, menu_items[i], 1, c);
-	}
-
-	/* Contenido: titulo de la seccion */
-	int cx = side_w + 36;
-	int cw = W - cx - 36;
-	gfx_text(cx, top_h + 26, menu_items[ui->menu_sel], 2, COL_TEXT);
-	gfx_text(cx, top_h + 66, "Fase 1 · prueba de interfaz", 1, COL_TEXT_FAINT);
-
-	/* Cuadricula de tarjetas */
-	int gap = 24;
-	int card_w = (cw - gap * (GRID_COLS - 1)) / GRID_COLS;
-	int thumb_h = card_w * 9 / 16;
-	int card_h = thumb_h + 64;
-	int gy = top_h + 104;
-	for (int i = 0; i < GRID_COUNT; i++) {
-		int col = i % GRID_COLS, row = i / GRID_COLS;
-		int x = cx + col * (card_w + gap);
-		int y = gy + row * (card_h + gap);
-		if (y + card_h > H - foot_h)
-			break;
-		int focused = (ui->zone == ZONE_GRID && i == ui->grid_sel);
-
-		gfx_round_rect(x, y, card_w, thumb_h, 12, COL_THUMB);
-		/* boton de play en el centro de la miniatura */
-		gfx_round_rect(x + card_w / 2 - 26, y + thumb_h / 2 - 18, 52, 36, 9,
-			       focused ? COL_ACCENT : 0x3A3A3A);
-		gfx_triangle_right(x + card_w / 2 - 6, y + thumb_h / 2 - 8, 16, COL_TEXT);
-		/* duracion falsa */
-		gfx_round_rect(x + card_w - 58, y + thumb_h - 30, 48, 22, 5, 0x000000);
-		gfx_text(x + card_w - 54, y + thumb_h - 27, "8:00", 1, COL_TEXT);
-
-		gfx_text(x + 4, y + thumb_h + 12, demo_titles[i], 1,
-			 focused ? COL_TEXT : 0xDDDDDD);
-		gfx_text(x + 4, y + thumb_h + 34, "NocheTV · ahora", 1, COL_TEXT_FAINT);
-
-		if (focused)
-			gfx_round_rect_outline(x - 5, y - 5, card_w + 10, thumb_h + 10,
-					       16, 3, COL_FOCUS);
-	}
-
-	/* Pie con ayuda de botones */
-	gfx_rect(side_w + 1, H - foot_h, W - side_w - 1, foot_h, COL_BG);
-	gfx_text(cx, H - foot_h + 14,
-		 "A  Abrir    B  Volver    Cruceta  Moverse    Guía  Salir",
-		 1, COL_TEXT_DIM);
-
-	gfx_present();
-}
-
-/* --- Entrada ---------------------------------------------------------- */
-
-enum { BTN_UP = 1, BTN_DOWN = 2, BTN_LEFT = 4, BTN_RIGHT = 8,
-       BTN_A = 16, BTN_B = 32, BTN_GUIDE = 64 };
+/* --- Control --------------------------------------------------------- */
 
 static int read_buttons(void)
 {
@@ -186,69 +40,365 @@ static int read_buttons(void)
 	if (pad.down  || pad.s1_y < -STICK_THRESHOLD) b |= BTN_DOWN;
 	if (pad.left  || pad.s1_x < -STICK_THRESHOLD) b |= BTN_LEFT;
 	if (pad.right || pad.s1_x >  STICK_THRESHOLD) b |= BTN_RIGHT;
-	if (pad.a)    b |= BTN_A;
-	if (pad.b)    b |= BTN_B;
+	if (pad.a) b |= BTN_A;
+	if (pad.b) b |= BTN_B;
+	if (pad.x) b |= BTN_X;
+	if (pad.y) b |= BTN_Y;
+	if (pad.start) b |= BTN_START;
+	if (pad.back) b |= BTN_BACK;
 	if (pad.logo) b |= BTN_GUIDE;
+	if (pad.lb) b |= BTN_LB;
+	if (pad.rb) b |= BTN_RB;
 	return b;
 }
 
-/* Devuelve 1 si hay que redibujar. */
-static int handle(struct ui *ui, int pressed)
+/* --- Estado de red ---------------------------------------------------- */
+
+static void update_net_status(void)
 {
-	if (ui->zone == ZONE_MENU) {
-		if ((pressed & BTN_UP) && ui->menu_sel > 0) { ui->menu_sel--; return 1; }
-		if ((pressed & BTN_DOWN) && ui->menu_sel < MENU_COUNT - 1) { ui->menu_sel++; return 1; }
-		if (pressed & (BTN_RIGHT | BTN_A)) { ui->zone = ZONE_GRID; return 1; }
+	if (net_is_up()) {
+		char ip[24];
+		net_ip_string(ip, sizeof(ip));
+		snprintf(app.net_status, sizeof(app.net_status), "Conectado · %s", ip);
+		app.net_ok = 1;
 	} else {
-		int col = ui->grid_sel % GRID_COLS, row = ui->grid_sel / GRID_COLS;
-		if (pressed & BTN_LEFT) {
-			if (col == 0) ui->zone = ZONE_MENU; else ui->grid_sel--;
+		snprintf(app.net_status, sizeof(app.net_status), "Sin conexión");
+		app.net_ok = 0;
+	}
+}
+
+/* --- Resultados ------------------------------------------------------- */
+
+static void results_clear(results_t *r)
+{
+	for (int i = 0; i < MAX_RESULTS; i++)
+		thumb_free(&r->thumbs[i]);
+	r->count = r->sel = r->scroll = 0;
+	r->error[0] = 0;
+	r->loaded = 0;
+}
+
+static void load_results(results_t *r, const char *query)
+{
+	char err[160];
+	results_clear(r);
+	r->loaded = 1;
+	if (!net_is_up()) {
+		snprintf(r->error, sizeof(r->error),
+			 "La consola no tiene internet. Conecta el cable de red y vuelve "
+			 "a abrir la app. (El wifi no funciona en modo homebrew.)");
+		return;
+	}
+	ui_draw_loading(&app, "Buscando videos...");
+	int n = yt_search(query, "es", config_region_code(), r->items, MAX_RESULTS,
+			  err, sizeof(err));
+	if (n < 0) {
+		snprintf(r->error, sizeof(r->error), "%s", err);
+		return;
+	}
+	r->count = n;
+}
+
+static void load_home(void)
+{
+	char q[96];
+	snprintf(q, sizeof(q), "tendencias %s", config_region_name());
+	snprintf(app.home.title, sizeof(app.home.title), "Inicio");
+	snprintf(app.home.subtitle, sizeof(app.home.subtitle), "Populares en %s",
+		 config_region_name());
+	load_results(&app.home, q);
+}
+
+static void do_search(const char *q)
+{
+	snprintf(cfg.last_query, sizeof(cfg.last_query), "%s", q);
+	config_save();
+	load_results(&app.search, q);
+	snprintf(app.search.subtitle, sizeof(app.search.subtitle),
+		 "%d resultados para \"%s\"", app.search.count, q);
+	app.search_box_focus = app.search.count == 0;
+}
+
+/* Carga una miniatura pendiente que este en pantalla. 1 si cargo algo. */
+static int load_next_thumb(void)
+{
+	results_t *r = NULL;
+	if (app.section == SEC_HOME) r = &app.home;
+	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
+	if (!r || !r->count) return 0;
+
+	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
+	int first = r->scroll * cols;
+	int last = first + (rows + 1) * cols;   /* una fila extra de adelanto */
+	for (int i = first; i < r->count && i < last; i++) {
+		if (r->thumbs[i].state == 0) {
+			thumb_load(r->items[i].id, &r->thumbs[i]);
 			return 1;
 		}
-		if ((pressed & BTN_RIGHT) && col < GRID_COLS - 1) { ui->grid_sel++; return 1; }
-		if ((pressed & BTN_UP) && row > 0) { ui->grid_sel -= GRID_COLS; return 1; }
-		if ((pressed & BTN_DOWN) && row < GRID_ROWS - 1) { ui->grid_sel += GRID_COLS; return 1; }
-		if (pressed & BTN_B) { ui->zone = ZONE_MENU; return 1; }
 	}
 	return 0;
 }
 
+/* --- Ajustes ---------------------------------------------------------- */
+
+static void connection_test(void)
+{
+	char err[160];
+	uint32_t ip;
+	if (!net_is_up()) {
+		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa el cable");
+		return;
+	}
+	ui_draw_loading(&app, "Probando conexión...");
+	uint64_t t0 = mftb();
+	if (net_resolve("www.youtube.com", &ip, 4000) != 0) {
+		snprintf(app.toast, sizeof(app.toast), "DNS falló: prueba otro servidor DNS");
+		return;
+	}
+	unsigned dns_ms = tb_diff_msec(mftb(), t0);
+	t0 = mftb();
+	http_close_all();
+	http_response res;
+	if (http_request("GET", "https://www.youtube.com/generate_204", NULL, NULL, 0,
+			 &res, err, sizeof(err)) != 0) {
+		snprintf(app.toast, sizeof(app.toast), "%s", err);
+		return;
+	}
+	unsigned tls_ms = tb_diff_msec(mftb(), t0);
+	snprintf(app.toast, sizeof(app.toast), "Todo bien · DNS %u ms · HTTPS %u ms · respuesta %d",
+		 dns_ms, tls_ms, res.status);
+	http_response_free(&res);
+}
+
+static int cycle(int v, int count, int dir)
+{
+	return (v + dir + count) % count;
+}
+
+static void change_setting(int dir)
+{
+	int region_before = cfg.region;
+	switch (app.set_sel) {
+	case SET_QUALITY:  cfg.video_quality = cycle(cfg.video_quality, quality_count, dir); break;
+	case SET_DISPLAY:  cfg.display_mode = cycle(cfg.display_mode, display_count, dir); break;
+	case SET_MARGIN:
+		cfg.margin = cycle(cfg.margin, margin_count, dir);
+		gfx_set_margin(config_margin_percent());
+		break;
+	case SET_REGION:   cfg.region = cycle(cfg.region, region_count, dir); break;
+	case SET_DNS:
+		cfg.dns = cycle(cfg.dns, dns_count, dir);
+		net_set_dns(config_dns_ip());
+		break;
+	case SET_AUTOPLAY: cfg.autoplay = !cfg.autoplay; break;
+	case SET_TEST:     connection_test(); return;
+	}
+	if (cfg.region != region_before)
+		app.home.loaded = 0;   /* se recarga al volver a Inicio */
+
+	if (config_save() != 0)
+		snprintf(app.toast, sizeof(app.toast), "Conecta una USB para guardar los ajustes");
+	else if (app.set_sel == SET_DISPLAY)
+		snprintf(app.toast, sizeof(app.toast), "Guardado. Se aplica al volver a abrir la app");
+	else
+		app.toast[0] = 0;
+}
+
+/* --- Entrada por seccion ---------------------------------------------- */
+
+static void open_keyboard(void)
+{
+	app.section = SEC_SEARCH;
+	app.zone = ZONE_CONTENT;
+	app.kb_open = 1;
+	keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
+}
+
+static int grid_input(results_t *r, int pressed, int is_search)
+{
+	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
+
+	if (pressed & BTN_Y) { open_keyboard(); return 1; }
+	if (pressed & BTN_X) {
+		if (is_search) { if (cfg.last_query[0]) do_search(cfg.last_query); }
+		else load_home();
+		return 1;
+	}
+	if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
+	if (r->error[0] || r->count == 0) {
+		if (pressed & BTN_A) {
+			if (is_search) open_keyboard(); else load_home();
+			return 1;
+		}
+		if (pressed & BTN_LEFT) { app.zone = ZONE_MENU; return 1; }
+		if (is_search && (pressed & BTN_UP)) { app.search_box_focus = 1; return 1; }
+		return 0;
+	}
+
+	int col = r->sel % cols, row = r->sel / cols;
+	int moved = 0;
+	if (pressed & BTN_LEFT) {
+		if (col == 0) { app.zone = ZONE_MENU; return 1; }
+		r->sel--; moved = 1;
+	} else if (pressed & BTN_RIGHT) {
+		if (col < cols - 1 && r->sel + 1 < r->count) { r->sel++; moved = 1; }
+	} else if (pressed & BTN_UP) {
+		if (row > 0) { r->sel -= cols; moved = 1; }
+		else if (is_search) { app.search_box_focus = 1; return 1; }
+	} else if (pressed & BTN_DOWN) {
+		if (r->sel + cols < r->count) { r->sel += cols; moved = 1; }
+		else if ((r->count - 1) / cols > row) { r->sel = r->count - 1; moved = 1; }
+	} else if (pressed & BTN_A) {
+		snprintf(app.toast, sizeof(app.toast),
+			 "La reproducción llega en la fase 3 (video %s)", r->items[r->sel].id);
+		return 1;
+	}
+	if (moved) {
+		row = r->sel / cols;
+		if (row < r->scroll) r->scroll = row;
+		if (row >= r->scroll + rows) r->scroll = row - rows + 1;
+	}
+	return moved;
+}
+
+static int handle_input(int pressed)
+{
+	if (app.kb_open) {
+		int r = keyboard_handle(&app.kb, pressed);
+		if (r == KB_SUBMIT) {
+			app.kb_open = 0;
+			do_search(app.kb.text);
+			return 1;
+		}
+		if (r == KB_CANCEL) {
+			app.kb_open = 0;
+			if (!app.search.loaded) app.zone = ZONE_MENU;
+			return 1;
+		}
+		return r == KB_CHANGED;
+	}
+
+	if (app.zone == ZONE_MENU) {
+		if ((pressed & BTN_UP) && app.section > 0) { app.section--; return 1; }
+		if ((pressed & BTN_DOWN) && app.section < SEC_COUNT - 1) { app.section++; return 1; }
+		if (pressed & (BTN_RIGHT | BTN_A)) {
+			app.zone = ZONE_CONTENT;
+			if (app.section == SEC_SEARCH && !app.search.loaded) {
+				open_keyboard();
+			} else if (app.section == SEC_SEARCH) {
+				app.search_box_focus = app.search.count == 0;
+			}
+			return 1;
+		}
+		if (pressed & BTN_Y) { open_keyboard(); return 1; }
+		return 0;
+	}
+
+	switch (app.section) {
+	case SEC_HOME:
+		return grid_input(&app.home, pressed, 0);
+	case SEC_SEARCH:
+		if (app.search_box_focus) {
+			if (pressed & (BTN_A | BTN_Y)) { open_keyboard(); return 1; }
+			if ((pressed & BTN_DOWN) && app.search.count) { app.search_box_focus = 0; return 1; }
+			if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
+			return 0;
+		}
+		return grid_input(&app.search, pressed, 1);
+	case SEC_SETTINGS:
+		if ((pressed & BTN_UP) && app.set_sel > 0) { app.set_sel--; return 1; }
+		if ((pressed & BTN_DOWN) && app.set_sel < SET_COUNT - 1) { app.set_sel++; return 1; }
+		if (pressed & BTN_RIGHT) { change_setting(+1); return 1; }
+		if (pressed & BTN_A) { change_setting(+1); return 1; }
+		if (pressed & BTN_LEFT) {
+			if (app.set_sel == SET_TEST) { app.zone = ZONE_MENU; return 1; }
+			change_setting(-1);
+			return 1;
+		}
+		if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
+		return 0;
+	default:
+		if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
+		return 0;
+	}
+}
+
+/* --- Arranque --------------------------------------------------------- */
+
 int main(void)
 {
-	xenos_init(VIDEO_MODE_AUTO);
-	console_init();            /* por si algo falla, printf sale en pantalla */
 	xenon_make_it_faster(XENON_SPEED_FULL);
+
+	/* USB primero: ahi estan los ajustes (incluida la resolucion). */
 	usb_init();
-	usb_do_poll();
+	for (int i = 0; i < 40; i++) { usb_do_poll(); mdelay(10); }
+	fatInitDefault();
+	config_load();
+
+	/* Mantener LB al arrancar = resolucion automatica (modo seguro). */
+	int safe_mode = (read_buttons() & BTN_LB) != 0;
+	xenos_init(safe_mode ? VIDEO_MODE_AUTO : config_video_mode());
+	console_init();
+	stdout_hook = NULL;   /* que los mensajes de libxenon no ensucien la pantalla */
 
 	gfx_init();
+	gfx_set_margin(config_margin_percent());
 
-	struct ui ui = { ZONE_MENU, 0, 0 };
-	draw(&ui);
+	ui_draw_splash("Conectando a la red...", "Usa cable de red: el wifi no funciona en homebrew");
+	net_set_dns(config_dns_ip());
+	net_start();
+	update_net_status();
 
-	int prev = 0;
-	int hold = 0;
+	if (net_is_up()) {
+		char err[160];
+		ui_draw_splash("Preparando conexión segura...", "");
+		if (tls_global_init(err, sizeof(err)) != 0) {
+			snprintf(app.toast, sizeof(app.toast), "Error HTTPS: %s", err);
+		}
+	}
+
+	app.section = SEC_HOME;
+	app.zone = ZONE_MENU;
+	load_home();
+	if (safe_mode)
+		snprintf(app.toast, sizeof(app.toast), "Modo seguro: resolución automática");
+	ui_draw(&app);
+
+	int prev = read_buttons(), hold = 0;
 	for (;;) {
 		usb_do_poll();
+		net_poll();
 		int now = read_buttons();
 		int pressed = now & ~prev;
 
-		/* repeticion al mantener una direccion */
-		int dirs = now & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT);
+		/* repetir al mantener una direccion */
+		int dirs = now & BTN_DIRS;
 		if (dirs && dirs == (prev & dirs)) {
-			if (++hold > 25 && hold % 6 == 0)
-				pressed |= dirs;
+			if (++hold > 25 && hold % 5 == 0) pressed |= dirs;
 		} else {
 			hold = 0;
 		}
 		prev = now;
 
-		if (pressed & BTN_GUIDE)
+		if (pressed & BTN_GUIDE) {
+			http_close_all();
 			return 0;   /* vuelve a XeLL */
+		}
 
-		if (pressed && handle(&ui, pressed))
-			draw(&ui);
+		if (pressed) {
+			int had_toast = app.toast[0] != 0;
+			app.toast[0] = 0;
+			int dirty = handle_input(pressed) || had_toast;
+			if (app.section == SEC_HOME && !app.home.loaded)
+				load_home();
+			if (dirty) ui_draw(&app);
+			continue;
+		}
 
+		if (load_next_thumb()) {
+			ui_draw(&app);
+			continue;
+		}
 		mdelay(16);
 	}
 	return 0;

@@ -1,0 +1,402 @@
+/* Todo lo que se dibuja. No toca red ni control: solo lee el estado. */
+#include <stdio.h>
+#include <string.h>
+
+#include "gfx.h"
+#include "theme.h"
+#include "config.h"
+#include "app.h"
+
+#define TOP_H   72
+#define FOOT_H  44
+#define GAP     24
+
+static const char *const menu_items[SEC_COUNT] = {
+	"Inicio", "Buscar", "Suscripciones", "Historial", "Ajustes",
+};
+
+static int side_w(void) { return gfx_width() >= 1000 ? 250 : 190; }
+static int content_x(void) { return side_w() + 36; }
+static int content_w(void) { return gfx_width() - content_x() - 36; }
+
+/* --- Piezas comunes -------------------------------------------------- */
+
+static void draw_logo(int x, int y, int h, int scale)
+{
+	gfx_round_rect(x, y, h, h, h / 4, COL_ACCENT_DARK);
+	int r = h * 3 / 10;
+	gfx_circle(x + h / 2, y + h / 2, r, COL_ACCENT);
+	gfx_circle(x + h / 2 + r / 2, y + h / 2 - r / 3, r * 4 / 5, COL_ACCENT_DARK);
+	int ty = y + (h - 16 * scale) / 2;
+	gfx_text(x + h + 14, ty, "NocheTV", scale, COL_TEXT);
+	gfx_text(x + h + 14 + gfx_text_width("NocheTV", scale) + 8,
+		 ty + 16 * scale - 18, "360", 1, COL_TEXT_DIM);
+}
+
+static void draw_menu_icon(int idx, int x, int y, color_t c, color_t bg)
+{
+	switch (idx) {
+	case SEC_HOME:
+		for (int j = 0; j < 9; j++)
+			gfx_rect(x + 9 - j, y + j, j * 2, 1, c);
+		gfx_rect(x + 2, y + 9, 14, 9, c);
+		gfx_rect(x + 7, y + 12, 4, 6, bg);
+		break;
+	case SEC_SEARCH:
+		gfx_round_rect_outline(x, y, 14, 14, 7, 2, c);
+		gfx_rect(x + 12, y + 12, 6, 3, c);
+		break;
+	case SEC_SUBS:
+		gfx_round_rect(x, y + 10, 18, 8, 2, c);
+		gfx_rect(x + 2, y + 5, 14, 2, c);
+		gfx_rect(x + 4, y + 1, 10, 2, c);
+		break;
+	case SEC_HISTORY:
+		gfx_round_rect_outline(x, y, 18, 18, 9, 2, c);
+		gfx_rect(x + 8, y + 4, 2, 6, c);
+		gfx_rect(x + 8, y + 8, 5, 2, c);
+		break;
+	case SEC_SETTINGS:
+		gfx_rect(x, y + 2, 18, 2, c);
+		gfx_rect(x, y + 8, 18, 2, c);
+		gfx_rect(x, y + 14, 18, 2, c);
+		gfx_circle(x + 5, y + 3, 3, c);
+		gfx_circle(x + 13, y + 9, 3, c);
+		gfx_circle(x + 7, y + 15, 3, c);
+		break;
+	}
+}
+
+static void draw_chrome(const app_t *a, const char *hints)
+{
+	int W = gfx_width(), H = gfx_height(), sw = side_w();
+
+	gfx_clear(COL_BG);
+
+	/* Barra superior */
+	gfx_rect(0, 0, W, TOP_H, COL_SURFACE);
+	gfx_rect(0, TOP_H, W, 1, COL_DIVIDER);
+	draw_logo(28, 18, 36, 2);
+	int sx = W - 28 - gfx_text_width(a->net_status, 1);
+	gfx_circle(sx - 14, 36, 5, a->net_ok ? COL_OK : COL_BAD);
+	gfx_text(sx, 28, a->net_status, 1, COL_TEXT_DIM);
+
+	/* Barra lateral */
+	gfx_rect(0, TOP_H + 1, sw, H - TOP_H - 1, COL_SURFACE);
+	gfx_rect(sw, TOP_H + 1, 1, H - TOP_H - 1, COL_DIVIDER);
+	for (int i = 0; i < SEC_COUNT; i++) {
+		int iy = TOP_H + 24 + i * 52;
+		int sel = (i == a->section);
+		color_t bg = COL_SURFACE;
+		if (sel) {
+			bg = COL_SEL_BG;
+			gfx_round_rect(12, iy, sw - 24, 44, 10, bg);
+			if (a->zone == ZONE_MENU)
+				gfx_rect(12, iy + 10, 4, 24, COL_ACCENT);
+		}
+		color_t c = sel ? COL_TEXT : COL_TEXT_DIM;
+		draw_menu_icon(i, 32, iy + 13, c, bg);
+		gfx_text(66, iy + 14, menu_items[i], 1, c);
+	}
+	gfx_text(28, H - 30, "v" APP_VERSION, 1, COL_TEXT_FAINT);
+
+	/* Pie */
+	gfx_text(content_x(), H - FOOT_H + 14, hints, 1, COL_TEXT_DIM);
+
+	/* Aviso flotante */
+	if (a->toast[0]) {
+		int tw = gfx_text_width(a->toast, 1);
+		int maxw = content_w();
+		if (tw > maxw - 40) tw = maxw - 40;
+		int bw = tw + 40, bx = content_x() + (maxw - bw) / 2, by = H - FOOT_H - 56;
+		gfx_round_rect(bx, by, bw, 40, 20, COL_TOAST);
+		gfx_round_rect_outline(bx, by, bw, 40, 20, 1, COL_DIVIDER);
+		gfx_text_fit(bx + 20, by + 12, a->toast, 1, COL_TEXT, tw + 8);
+	}
+}
+
+static void draw_header(const char *title, const char *subtitle)
+{
+	gfx_text(content_x(), TOP_H + 20, title, 2, COL_TEXT);
+	if (subtitle && subtitle[0])
+		gfx_text_fit(content_x(), TOP_H + 58, subtitle, 1, COL_TEXT_FAINT, content_w());
+}
+
+static void draw_message(int y, const char *title, const char *body)
+{
+	int x = content_x(), w = content_w();
+	gfx_round_rect(x, y, w, 120, 16, COL_CARD);
+	gfx_text(x + 28, y + 28, title, 1, COL_TEXT);
+	gfx_text_wrap(x + 28, y + 56, body, 1, COL_TEXT_DIM, w - 56, 3, 20);
+}
+
+/* --- Cuadricula de videos -------------------------------------------- */
+
+static int grid_top(const app_t *a)
+{
+	return TOP_H + 92 + (a->section == SEC_SEARCH ? 64 : 0);
+}
+
+static int card_w_for(int cols)  { return (content_w() - GAP * (cols - 1)) / cols; }
+static int thumb_h_for(int cols) { return card_w_for(cols) * 9 / 16; }
+static int card_h_for(int cols)  { return thumb_h_for(cols) + 74; }
+
+static int rows_for(const app_t *a, int cols)
+{
+	int avail = gfx_height() - FOOT_H - grid_top(a);
+	int rows = (avail + GAP) / (card_h_for(cols) + GAP);
+	return rows < 1 ? 1 : rows;
+}
+
+/* Columnas: lo mas grande posible, pero que quepan al menos 2 filas. */
+int ui_grid_cols(const app_t *a)
+{
+	int c = content_w() / 300;
+	if (c < 2) c = 2;
+	while (c < 4 && rows_for(a, c) < 2) c++;
+	return c > 4 ? 4 : c;
+}
+
+int ui_grid_rows(const app_t *a) { return rows_for(a, ui_grid_cols(a)); }
+
+static void draw_card(int x, int y, int cols, const yt_video *v, const thumb_t *t, int focused)
+{
+	int cw = card_w_for(cols), th = thumb_h_for(cols);
+	if (t->state == 1) {
+		gfx_image(x, y, cw, th, 12, t->rgb, t->w, t->h);
+	} else {
+		gfx_round_rect(x, y, cw, th, 12, COL_THUMB);
+		gfx_round_rect(x + cw / 2 - 26, y + th / 2 - 18, 52, 36, 9, 0x3A3A3A);
+		gfx_triangle_right(x + cw / 2 - 6, y + th / 2 - 8, 16, COL_TEXT_DIM);
+	}
+	if (v->length[0]) {
+		int lw = gfx_text_width(v->length, 1) + 12;
+		gfx_round_rect(x + cw - lw - 8, y + th - 30, lw, 22, 5, 0x000000);
+		gfx_text(x + cw - lw - 2, y + th - 27, v->length, 1, COL_TEXT);
+	}
+	if (focused)
+		gfx_round_rect_outline(x - 5, y - 5, cw + 10, th + 10, 16, 3, COL_FOCUS);
+
+	gfx_text_wrap(x + 2, y + th + 10, v->title, 1, focused ? COL_TEXT : 0xDDDDDD,
+		      cw - 4, 2, 19);
+	char meta[200];
+	if (v->views[0])
+		snprintf(meta, sizeof(meta), "%s · %s", v->channel, v->views);
+	else
+		snprintf(meta, sizeof(meta), "%s", v->channel);
+	gfx_text_fit(x + 2, y + th + 52, meta, 1, COL_TEXT_FAINT, cw - 4);
+}
+
+static void draw_grid(const app_t *a, const results_t *r, int focus)
+{
+	int cols = ui_grid_cols(a), rows = ui_grid_rows(a);
+	int top = grid_top(a);
+	int first = r->scroll * cols;
+	for (int i = first; i < r->count && i < first + rows * cols; i++) {
+		int k = i - first;
+		int x = content_x() + (k % cols) * (card_w_for(cols) + GAP);
+		int y = top + (k / cols) * (card_h_for(cols) + GAP);
+		draw_card(x, y, cols, &r->items[i], &r->thumbs[i], focus && i == r->sel);
+	}
+	/* indicador de que hay mas abajo */
+	int total_rows = (r->count + cols - 1) / cols;
+	if (r->scroll + rows < total_rows) {
+		const char *more = "Más abajo";
+		int mx = content_x() + content_w() - gfx_text_width(more, 1) - 22;
+		int y = gfx_height() - FOOT_H + 14;
+		gfx_text(mx, y, more, 1, COL_TEXT_FAINT);
+		for (int j = 0; j < 6; j++)
+			gfx_rect(mx + gfx_text_width(more, 1) + 10 + j, y + 5 + j, 12 - j * 2, 1, COL_TEXT_FAINT);
+	}
+}
+
+static void draw_results(const app_t *a, const results_t *r)
+{
+	int focus = (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus));
+	if (r->error[0])
+		draw_message(grid_top(a), "No se pudo cargar", r->error);
+	else if (r->loaded && r->count == 0)
+		draw_message(grid_top(a), "Sin resultados", "Prueba con otras palabras.");
+	else
+		draw_grid(a, r, focus);
+}
+
+/* --- Secciones -------------------------------------------------------- */
+
+static void draw_search_box(const app_t *a)
+{
+	int x = content_x(), y = TOP_H + 92, w = content_w();
+	int focus = a->zone == ZONE_CONTENT && a->search_box_focus;
+	gfx_round_rect(x, y, w, 44, 22, COL_CARD);
+	if (focus)
+		gfx_round_rect_outline(x, y, w, 44, 22, 2, COL_FOCUS);
+	gfx_round_rect_outline(x + 20, y + 13, 14, 14, 7, 2, COL_TEXT_DIM);
+	gfx_rect(x + 32, y + 25, 6, 3, COL_TEXT_DIM);
+	if (cfg.last_query[0] && a->search.loaded)
+		gfx_text_fit(x + 50, y + 14, cfg.last_query, 1, COL_TEXT, w - 70);
+	else
+		gfx_text(x + 50, y + 14, "Buscar videos", 1, COL_TEXT_FAINT);
+}
+
+static const char *setting_name(int i)
+{
+	switch (i) {
+	case SET_QUALITY:  return "Calidad de video";
+	case SET_DISPLAY:  return "Resolución de pantalla";
+	case SET_MARGIN:   return "Margen de pantalla";
+	case SET_REGION:   return "Región";
+	case SET_DNS:      return "Servidor DNS";
+	case SET_AUTOPLAY: return "Reproducción automática";
+	case SET_TEST:     return "Probar conexión";
+	}
+	return "";
+}
+
+static const char *setting_value(int i)
+{
+	switch (i) {
+	case SET_QUALITY:  return quality_labels[cfg.video_quality];
+	case SET_DISPLAY:  return display_labels[cfg.display_mode];
+	case SET_MARGIN:   return margin_labels[cfg.margin];
+	case SET_REGION:   return region_labels[cfg.region];
+	case SET_DNS:      return dns_labels[cfg.dns];
+	case SET_AUTOPLAY: return cfg.autoplay ? "Sí" : "No";
+	case SET_TEST:     return "Pulsa A";
+	}
+	return "";
+}
+
+static const char *setting_note(int i)
+{
+	switch (i) {
+	case SET_QUALITY:  return "Se usará al reproducir (fase 3)";
+	case SET_DISPLAY:  return "Se aplica al volver a abrir la app";
+	case SET_MARGIN:   return "Súbelo si tu tele corta los bordes";
+	case SET_REGION:   return "Idioma y videos de Inicio";
+	case SET_DNS:      return "Cámbialo si no encuentra servidores";
+	case SET_AUTOPLAY: return "Siguiente video al terminar (fase 3)";
+	case SET_TEST:     return "Revisa red, DNS y conexión segura";
+	}
+	return "";
+}
+
+static void draw_settings(const app_t *a)
+{
+	int x = content_x(), w = content_w();
+	int y = TOP_H + 96;
+	int row_h = 50;
+	for (int i = 0; i < SET_COUNT; i++) {
+		int sel = (i == a->set_sel);
+		int focus = sel && a->zone == ZONE_CONTENT;
+		if (sel) {
+			gfx_round_rect(x - 12, y, w + 24, row_h - 6, 10, focus ? COL_SEL_BG : COL_SURFACE);
+			if (focus) gfx_rect(x - 12, y + 10, 4, row_h - 26, COL_ACCENT);
+		}
+		gfx_text(x + 8, y + 6, setting_name(i), 1, sel ? COL_TEXT : 0xDDDDDD);
+		gfx_text(x + 8, y + 24, setting_note(i), 1, COL_TEXT_FAINT);
+
+		const char *val = setting_value(i);
+		int vw = gfx_text_width(val, 1);
+		int vx = x + w - vw - 28;
+		color_t vc = focus ? COL_ACCENT : COL_TEXT_DIM;
+		if (i != SET_TEST && focus) {
+			gfx_text(vx - 20, y + 14, "<", 1, vc);
+			gfx_text(x + w - 16, y + 14, ">", 1, vc);
+		}
+		gfx_text(vx, y + 14, val, 1, focus ? COL_TEXT : COL_TEXT_DIM);
+		y += row_h;
+	}
+
+	/* Acerca de: version y autor */
+	y += 10;
+	gfx_rect(x, y, w, 1, COL_DIVIDER);
+	y += 18;
+	int bh = 92;
+	gfx_round_rect(x, y, w, bh, 14, COL_CARD);
+	draw_logo(x + 20, y + 20, 52, 2);
+	int ix = x + w / 2;
+	gfx_text(ix, y + 18, "Versión " APP_VERSION, 1, COL_TEXT);
+	gfx_text(ix, y + 40, "Autor: " APP_AUTHOR, 1, COL_TEXT);
+	const char *dev = config_device();
+	char store[96];
+	if (dev) snprintf(store, sizeof(store), "Ajustes guardados en la USB (%s)", dev);
+	else snprintf(store, sizeof(store), "Sin USB: los ajustes no se guardan");
+	gfx_text_fit(ix, y + 62, store, 1, COL_TEXT_FAINT, w / 2 - 20);
+}
+
+void ui_draw(const app_t *a)
+{
+	const char *hints;
+	if (a->kb_open)
+		hints = "";
+	else if (a->zone == ZONE_MENU)
+		hints = "A  Entrar    Cruceta  Moverse    Guía  Salir";
+	else if (a->section == SEC_SETTINGS)
+		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
+	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
+		hints = "A  Ver    Y  Buscar    X  Recargar    B  Volver";
+	else
+		hints = "B  Volver";
+
+	draw_chrome(a, hints);
+
+	switch (a->section) {
+	case SEC_HOME:
+		draw_header(a->home.title[0] ? a->home.title : "Inicio", a->home.subtitle);
+		draw_results(a, &a->home);
+		break;
+	case SEC_SEARCH:
+		draw_header("Buscar", a->search.loaded && !a->search.error[0] ? a->search.subtitle
+						      : "Escribe con el teclado en pantalla");
+		if (a->kb_open) {
+			keyboard_draw(&a->kb, content_x(), TOP_H + 92, content_w());
+		} else {
+			draw_search_box(a);
+			if (a->search.loaded) draw_results(a, &a->search);
+		}
+		break;
+	case SEC_SUBS:
+		draw_header("Suscripciones", "Tus canales, guardados en la consola");
+		draw_message(TOP_H + 100, "Llega en la fase 4",
+			     "Podrás seguir canales sin iniciar sesión. Se guardarán en tu USB.");
+		break;
+	case SEC_HISTORY:
+		draw_header("Historial", "Lo último que viste");
+		draw_message(TOP_H + 100, "Llega en la fase 4",
+			     "Aquí aparecerán los videos que reproduzcas.");
+		break;
+	case SEC_SETTINGS:
+		draw_header("Ajustes", "Configura NocheTV a tu gusto");
+		draw_settings(a);
+		break;
+	}
+	gfx_present();
+}
+
+void ui_draw_loading(const app_t *a, const char *msg)
+{
+	ui_draw(a);
+	int w = gfx_text_width(msg, 1) + 80;
+	int x = content_x() + (content_w() - w) / 2;
+	int y = gfx_height() / 2 - 40;
+	gfx_round_rect(x, y, w, 80, 18, COL_SURFACE);
+	gfx_round_rect_outline(x, y, w, 80, 18, 2, COL_ACCENT_DARK);
+	for (int i = 0; i < 3; i++)
+		gfx_circle(x + w / 2 - 16 + i * 16, y + 24, 4, i == 1 ? COL_ACCENT : COL_TEXT_FAINT);
+	gfx_text(x + 40, y + 44, msg, 1, COL_TEXT);
+	gfx_present();
+}
+
+void ui_draw_splash(const char *msg, const char *detail)
+{
+	int W = gfx_width(), H = gfx_height();
+	gfx_clear(COL_BG);
+	int lw = 72 + 14 + gfx_text_width("NocheTV", 3);
+	draw_logo((W - lw) / 2, H / 2 - 80, 72, 3);
+	gfx_text((W - gfx_text_width(msg, 1)) / 2, H / 2 + 30, msg, 1, COL_TEXT_DIM);
+	if (detail && detail[0])
+		gfx_text((W - gfx_text_width(detail, 1)) / 2, H / 2 + 56, detail, 1, COL_TEXT_FAINT);
+	gfx_text((W - gfx_text_width("v" APP_VERSION " · " APP_AUTHOR, 1)) / 2, H - 50,
+		 "v" APP_VERSION " · " APP_AUTHOR, 1, COL_TEXT_FAINT);
+	gfx_present();
+}
