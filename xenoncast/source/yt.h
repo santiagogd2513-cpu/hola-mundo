@@ -1,0 +1,65 @@
+#ifndef XENONCAST_YT_H
+#define XENONCAST_YT_H
+
+typedef struct {
+	char id[16];
+	char title[200];
+	char channel[96];
+	char length[16];     /* "14:15" o "" si es en vivo */
+	char views[48];
+	char published[48];
+} yt_video;
+
+/*
+ * Busca videos con la API interna de YouTube (cliente movil).
+ * hl = idioma ("es"), gl = pais ("CO"). Devuelve cuantos encontro o -1.
+ */
+int yt_search(const char *query, const char *hl, const char *gl,
+	      yt_video *out, int max, char *err, int errlen);
+
+/* Videos relacionados con video_id ("que ver despues"). Devuelve cuantos o -1. */
+int yt_related(const char *video_id, const char *hl, const char *gl,
+	       yt_video *out, int max, char *err, int errlen);
+
+/* --- Diagnostico de reproduccion (fase 3a) --- */
+
+typedef struct {
+	char client[24];     /* nombre amigable del cliente */
+	int ok;              /* 1 = entrego enlace y se pudo descargar */
+	char detail[160];
+} yt_probe_result;
+
+int  yt_probe_count(void);
+const char *yt_probe_name(int idx);
+/* Pide el video haciendose pasar por el cliente idx y prueba la descarga. */
+void yt_probe(const char *video_id, int idx, yt_probe_result *r);
+
+/* --- Reproduccion (fase 3) --- */
+
+typedef struct {
+	char *url;            /* video (o video+audio si audio_url es NULL), malloc */
+	char *audio_url;      /* audio aparte (480p/720p), malloc; NULL si va junto */
+	int itag, audio_itag; /* formato de YouTube de cada uno (para renovar enlaces) */
+	int client;           /* que cliente los consiguio (indice interno) */
+	char headers[400];    /* cabeceras para bajarlos (User-Agent del cliente) */
+	char client_name[24];
+	int height;           /* 360, 480, 720... */
+	int fps;
+	char title[200];
+	int length_s;
+} yt_stream;
+
+/*
+ * Consigue los enlaces para reproducir con calidad maxima max_height:
+ * hasta 360p usa el MP4 con video y audio juntos; por encima, video H.264
+ * y audio AAC por separado. Prueba los clientes en orden.
+ */
+int  yt_get_stream(const char *video_id, int max_height, yt_stream *out, char *err, int errlen);
+/* Pide de nuevo el enlace de un formato (los de YouTube caducan). malloc. */
+char *yt_refresh_url(const char *video_id, int client, int itag);
+void yt_stream_free(yt_stream *s);
+
+/* URL de la miniatura de 320x180. */
+void yt_thumb_url(const char *id, char *out, int len);
+
+#endif

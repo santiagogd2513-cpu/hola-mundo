@@ -1,0 +1,87 @@
+#ifndef XENONCAST_APP_H
+#define XENONCAST_APP_H
+
+#include "yt.h"
+#include "thumbs.h"
+#include "keyboard.h"
+
+#define APP_VERSION "0.8.0"
+#define APP_AUTHOR  "Santiago"
+
+#define MAX_RESULTS 40
+
+typedef struct {
+	yt_video items[MAX_RESULTS];
+	thumb_t thumbs[MAX_RESULTS];
+	int count, sel, scroll;
+	char title[96];
+	char subtitle[96];
+	char error[160];
+	int loaded;
+} results_t;
+
+enum { SEC_HOME, SEC_SEARCH, SEC_SUBS, SEC_HISTORY, SEC_SETTINGS, SEC_COUNT };
+enum { ZONE_MENU, ZONE_CONTENT };
+
+enum {
+	SET_QUALITY, SET_DISPLAY, SET_MARGIN, SET_REGION, SET_AUTOPLAY,
+	SET_CLEAR_HIST, SET_PLAYTEST, SET_TEST, SET_COUNT
+};
+
+typedef struct {
+	int section, zone;
+	results_t home, search;
+	int search_box_focus;
+	int kb_open;
+	keyboard_t kb;
+	int set_sel;
+	char toast[200];
+	int net_ok;
+	char net_status[64];
+
+	/* Diagnostico de reproduccion (fase 3a) */
+	int diag_open;
+	char diag_title[200];
+	char diag_video[16];
+	yt_probe_result diag[8];
+	int diag_count;
+} app_t;
+
+/* Lo que muestran los controles del reproductor. */
+enum { PF_BAR, PF_REW, PF_PLAY, PF_FWD };   /* que control tiene el foco */
+
+typedef struct {
+	const char *title;
+	const char *channel;
+	const char *info;       /* "480p · 512 KB/s" */
+	double time, duration;
+	double buffered;        /* hasta donde ya esta bajado (segundos) */
+	int paused, buffering, ended;
+	const char *error;      /* NULL si no hay */
+	const char *next_title; /* reproduccion automatica: lo que sigue */
+	int countdown;          /* segundos para pasar al siguiente */
+
+	int focus;              /* PF_* */
+	int scrubbing;          /* eligiendo un momento en la barra */
+	double scrub_time;
+
+	/* Panel de recomendados (flecha abajo) */
+	int panel_open;
+	int related_state;      /* 0 cargando, 1 listo, -1 fallo */
+	const yt_video *related;
+	const thumb_t *related_thumbs;
+	int related_count, related_sel;
+} player_ui;
+
+/* ui.c */
+void ui_draw_player_overlay(const player_ui *u);
+/* Pantalla de carga al abrir un video (step 0-2, frame para animar). */
+void ui_draw_video_loading(const char *title, const char *channel, const thumb_t *thumb,
+			   const char *step_text, int step, int frame);
+void ui_draw(const app_t *a);
+void ui_draw_loading(const app_t *a, const char *msg);
+void ui_draw_splash(const char *msg, const char *detail);
+int  ui_grid_cols(const app_t *a);
+int  ui_grid_rows(const app_t *a);
+
+#endif
