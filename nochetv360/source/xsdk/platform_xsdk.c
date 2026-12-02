@@ -7,6 +7,7 @@
  * que ya sabe acomodarlo al formato "teselado" que lee la pantalla.
  */
 #include <stdarg.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -209,6 +210,43 @@ void plat_thread_place(int hw_thread)
 {
 	if (hw_thread >= 0 && hw_thread < XSDK_HARDWARE_THREADS)
 		xsdk_thread_move((uint32_t)hw_thread);
+}
+
+/*
+ * En xsdk un hilo nuevo nace en el mismo hilo de hardware que su creador.
+ * Interceptamos pthread_create (enlazando con --wrap=pthread_create) para
+ * que, en "modo reparto", cada hilo nuevo se mueva a otro hilo de hardware.
+ * Reparto: 3 y 5 (los compañeros del decodificador y del audio) y 1.
+ */
+static const int spread_hw[] = { 3, 5, 1 };
+static int spread_on, spread_next;
+
+void plat_spread_threads(int on) { spread_on = on; }
+
+int __real_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg);
+
+struct trampoline { void *(*fn)(void *); void *arg; int hw; };
+
+static void *trampoline_main(void *a)
+{
+	struct trampoline t = *(struct trampoline *)a;
+	free(a);
+	plat_thread_place(t.hw);
+	return t.fn(t.arg);
+}
+
+int __wrap_pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg)
+{
+	if (!spread_on)
+		return __real_pthread_create(t, attr, fn, arg);
+	struct trampoline *tr = malloc(sizeof(*tr));
+	if (!tr) return __real_pthread_create(t, attr, fn, arg);
+	tr->fn = fn;
+	tr->arg = arg;
+	tr->hw = spread_hw[spread_next++ % (int)(sizeof(spread_hw) / sizeof(spread_hw[0]))];
+	int r = __real_pthread_create(t, attr, trampoline_main, tr);
+	if (r != 0) free(tr);
+	return r;
 }
 
 /* --- Audio -------------------------------------------------------------

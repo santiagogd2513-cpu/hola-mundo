@@ -273,11 +273,11 @@ static const char *setting_value(int i)
 static const char *setting_note(int i)
 {
 	switch (i) {
-	case SET_QUALITY:  return "Se usará al reproducir (fase 3)";
+	case SET_QUALITY:  return "720p puede ir a saltos (experimental)";
 	case SET_DISPLAY:  return "La salida (HDMI, 1080p...) se elige en los ajustes de la Xbox";
 	case SET_MARGIN:   return "Súbelo si tu tele corta los bordes";
 	case SET_REGION:   return "Idioma y videos de Inicio";
-	case SET_AUTOPLAY: return "Siguiente video al terminar (fase 3)";
+	case SET_AUTOPLAY: return "Al terminar, sigue con el siguiente de la lista";
 	case SET_PLAYTEST: return "¿YouTube deja descargar videos desde tu casa?";
 	case SET_TEST:     return "Revisa red, DNS y conexión segura";
 	}
@@ -482,7 +482,8 @@ void ui_draw_player_overlay(const player_ui *u)
 	if (u->info && u->info[0])
 		gfx_text((W - gfx_text_width(u->info, 1)) / 2, bar_y + 18, u->info, 1, COL_TEXT_FAINT);
 
-	const char *hints = u->ended ? "A  Repetir    B  Volver"
+	const char *hints = u->ended && u->next_title ? "" :
+			    u->ended ? "A  Repetir    B  Volver"
 				     : "A  Pausa    Izq/Der  10 s    LB/RB  1 min    B  Volver";
 	gfx_text(bx, H - 34, hints, 1, COL_TEXT_DIM);
 
@@ -494,6 +495,15 @@ void ui_draw_player_overlay(const player_ui *u)
 		gfx_round_rect(cx - w / 2, cy - 30, w, 60, 18, COL_SURFACE);
 		gfx_round_rect_outline(cx - w / 2, cy - 30, w, 60, 18, 2, COL_BAD);
 		gfx_text_fit(cx - w / 2 + 30, cy - 8, u->error, 1, COL_TEXT, w - 60);
+	} else if (u->ended && u->next_title) {
+		int w = W * 2 / 3, h = 120;
+		gfx_round_rect(cx - w / 2, cy - h / 2, w, h, 18, COL_SURFACE);
+		gfx_round_rect_outline(cx - w / 2, cy - h / 2, w, h, 18, 2, COL_ACCENT_DARK);
+		char line[64];
+		snprintf(line, sizeof(line), "A continuación, en %d s", u->countdown);
+		gfx_text(cx - w / 2 + 28, cy - h / 2 + 20, line, 1, COL_ACCENT);
+		gfx_text_fit(cx - w / 2 + 28, cy - h / 2 + 46, u->next_title, 1, COL_TEXT, w - 56);
+		gfx_text(cx - w / 2 + 28, cy - h / 2 + 82, "A  Ver ya    B  Cancelar", 1, COL_TEXT_DIM);
 	} else if (u->ended) {
 		const char *m = "Terminó";
 		gfx_round_rect(cx - 90, cy - 30, 180, 60, 18, COL_SURFACE);

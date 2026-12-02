@@ -28,10 +28,21 @@
 #define AUDIO_START  (PLAT_AUDIO_RATE / 3)   /* arrancar con ~0,3 s de audio listo */
 #define IO_BUF       (64 * 1024)
 
-struct player {
+/* Un archivo de entrada (con su propio lector de FFmpeg). */
+struct demux {
 	pl_source src;
 	AVFormatContext *fmt;
 	AVIOContext *avio;
+	AVPacket *pkt;                /* paquete leido y aun no usado */
+	int have_pkt;
+	int eof;
+};
+
+struct player {
+	struct demux dv;              /* video (o video+audio en un solo MP4) */
+	struct demux da;              /* audio aparte (480p/720p) */
+	int separate;                 /* 1 si el audio viene en otro archivo */
+	struct demux *adm;            /* donde esta el audio: &dv o &da */
 	AVCodecContext *vdec, *adec;
 	SwrContext *swr;
 	int vidx, aidx;
@@ -68,8 +79,8 @@ struct player {
 
 static int io_read(void *opaque, uint8_t *buf, int len)
 {
-	player_t *p = opaque;
-	int n = p->src.read(p->src.ctx, buf, len);
+	struct demux *d = opaque;
+	int n = d->src.read(d->src.ctx, buf, len);
 	if (n == 0) return AVERROR_EOF;
 	if (n < 0) return AVERROR(EIO);
 	return n;
@@ -77,13 +88,13 @@ static int io_read(void *opaque, uint8_t *buf, int len)
 
 static int64_t io_seek(void *opaque, int64_t offset, int whence)
 {
-	player_t *p = opaque;
-	int64_t size = p->src.size(p->src.ctx);
+	struct demux *d = opaque;
+	int64_t size = d->src.size(d->src.ctx);
 	if (whence & AVSEEK_SIZE) return size;
 	whence &= ~AVSEEK_FORCE;
 	if (whence == SEEK_END) offset += size;
 	else if (whence == SEEK_CUR) return -1;   /* FFmpeg casi no lo usa */
-	return p->src.seek(p->src.ctx, offset);
+	return d->src.seek(d->src.ctx, offset);
 }
 
 /* --- Reloj ----------------------------------------------------------------- */
@@ -128,7 +139,7 @@ static int want_out(player_t *p)
 static void push_video(player_t *p, AVFrame *f)
 {
 	double pts = f->best_effort_timestamp == AV_NOPTS_VALUE ? 0 :
-		f->best_effort_timestamp * av_q2d(p->fmt->streams[p->vidx]->time_base);
+		f->best_effort_timestamp * av_q2d(p->dv.fmt->streams[p->vidx]->time_base);
 	for (;;) {
 		pthread_mutex_lock(&p->lock);
 		if (p->stop || p->seek_pending) { pthread_mutex_unlock(&p->lock); return; }
@@ -149,7 +160,7 @@ static void push_video(player_t *p, AVFrame *f)
 static void push_audio(player_t *p, AVFrame *f)
 {
 	double pts = f->best_effort_timestamp == AV_NOPTS_VALUE ? 0 :
-		f->best_effort_timestamp * av_q2d(p->fmt->streams[p->aidx]->time_base);
+		f->best_effort_timestamp * av_q2d(p->adm->fmt->streams[p->aidx]->time_base);
 	pthread_mutex_lock(&p->lock);
 	int skip = pts + (double)f->nb_samples / f->sample_rate < p->skip_until;
 	pthread_mutex_unlock(&p->lock);
@@ -193,7 +204,14 @@ static void do_seek(player_t *p)
 	pthread_mutex_unlock(&p->lock);
 
 	int64_t ts = (int64_t)(target * AV_TIME_BASE);
-	avformat_seek_file(p->fmt, -1, INT64_MIN, ts, ts, 0);
+	avformat_seek_file(p->dv.fmt, -1, INT64_MIN, ts, ts, 0);
+	p->dv.eof = 0;
+	if (p->dv.have_pkt) { av_packet_unref(p->dv.pkt); p->dv.have_pkt = 0; }
+	if (p->separate) {
+		avformat_seek_file(p->da.fmt, -1, INT64_MIN, ts, ts, 0);
+		p->da.eof = 0;
+		if (p->da.have_pkt) { av_packet_unref(p->da.pkt); p->da.have_pkt = 0; }
+	}
 	if (p->vdec) avcodec_flush_buffers(p->vdec);
 	if (p->adec) avcodec_flush_buffers(p->adec);
 	plat_audio_flush();
@@ -205,11 +223,44 @@ static void do_seek(player_t *p)
 	pthread_mutex_unlock(&p->lock);
 }
 
+/* Deja en d->pkt el proximo paquete del flujo want (o marca fin). */
+static void demux_fill(struct demux *d, int want)
+{
+	while (!d->have_pkt && !d->eof) {
+		int r = av_read_frame(d->fmt, d->pkt);
+		if (r < 0) {
+			d->eof = r == AVERROR_EOF ? 1 : 2;   /* 2 = error de red */
+			if (r != AVERROR_EOF) plat_log("nochetv: av_read_frame: %d", r);
+			return;
+		}
+		if (want < 0 || d->pkt->stream_index == want) d->have_pkt = 1;
+		else av_packet_unref(d->pkt);
+	}
+}
+
+static double pkt_time(struct demux *d)
+{
+	AVPacket *k = d->pkt;
+	int64_t t = k->dts != AV_NOPTS_VALUE ? k->dts : k->pts;
+	if (t == AV_NOPTS_VALUE) return 0;
+	return t * av_q2d(d->fmt->streams[k->stream_index]->time_base);
+}
+
+static void finish_eof(player_t *p, int err)
+{
+	if (p->vdec) decode_send(p, p->vdec, NULL, 1);
+	if (p->adec) decode_send(p, p->adec, NULL, 0);
+	pthread_mutex_lock(&p->lock);
+	p->eof = 1;
+	if (err && !p->seek_pending)
+		snprintf(p->error, sizeof(p->error), "Se cortó la descarga del video");
+	pthread_mutex_unlock(&p->lock);
+}
+
 static void *decoder_main(void *arg)
 {
 	player_t *p = arg;
 	plat_thread_place(2);   /* segundo nucleo: solo para decodificar */
-	AVPacket *pkt = av_packet_alloc();
 
 	for (;;) {
 		pthread_mutex_lock(&p->lock);
@@ -219,25 +270,27 @@ static void *decoder_main(void *arg)
 		if (seek) { do_seek(p); continue; }
 		if (eof) { plat_sleep_ms(20); continue; }
 
-		int r = av_read_frame(p->fmt, pkt);
-		if (r < 0) {
-			/* fin del archivo (o error de red): vaciar los decodificadores */
-			if (p->vdec) decode_send(p, p->vdec, NULL, 1);
-			if (p->adec) decode_send(p, p->adec, NULL, 0);
-			pthread_mutex_lock(&p->lock);
-			p->eof = 1;
-			if (r != AVERROR_EOF && !p->seek_pending) {
-				snprintf(p->error, sizeof(p->error), "Se cortó la descarga del video");
-				plat_log("nochetv: av_read_frame: %d", r);
-			}
-			pthread_mutex_unlock(&p->lock);
-			continue;
+		struct demux *src;
+		if (!p->separate) {
+			demux_fill(&p->dv, -1);
+			if (!p->dv.have_pkt) { finish_eof(p, p->dv.eof == 2); continue; }
+			src = &p->dv;
+		} else {
+			/* Dos archivos: usar el paquete que va primero en el tiempo. */
+			demux_fill(&p->dv, p->vidx);
+			if (p->adec) demux_fill(&p->da, p->aidx);
+			int hv = p->dv.have_pkt, ha = p->adec && p->da.have_pkt;
+			if (!hv && !ha) { finish_eof(p, p->dv.eof == 2 || p->da.eof == 2); continue; }
+			if (hv && ha) src = pkt_time(&p->dv) <= pkt_time(&p->da) ? &p->dv : &p->da;
+			else src = hv ? &p->dv : &p->da;
 		}
-		if (pkt->stream_index == p->vidx && p->vdec) decode_send(p, p->vdec, pkt, 1);
-		else if (pkt->stream_index == p->aidx && p->adec) decode_send(p, p->adec, pkt, 0);
+
+		AVPacket *pkt = src->pkt;
+		if (src == &p->dv && pkt->stream_index == p->vidx && p->vdec) decode_send(p, p->vdec, pkt, 1);
+		else if (src == p->adm && pkt->stream_index == p->aidx && p->adec) decode_send(p, p->adec, pkt, 0);
 		av_packet_unref(pkt);
+		src->have_pkt = 0;
 	}
-	av_packet_free(&pkt);
 	return NULL;
 }
 
@@ -249,8 +302,18 @@ static AVCodecContext *open_decoder(AVStream *st, char *err, int errlen)
 	if (!codec) { snprintf(err, errlen, "Formato de video no soportado"); return NULL; }
 	AVCodecContext *c = avcodec_alloc_context3(codec);
 	avcodec_parameters_to_context(c, st->codecpar);
-	c->thread_count = 1;   /* el hilo decodificador ya tiene su propio nucleo */
-	if (avcodec_open2(c, codec, NULL) < 0) {
+	if (c->codec_type == AVMEDIA_TYPE_VIDEO) {
+		/* Video: varios hilos de FFmpeg repartidos por los nucleos (frame threading).
+		 * Mas hilos para mas resolucion. */
+		c->thread_count = c->height > 360 ? 3 : 2;
+		c->thread_type = FF_THREAD_FRAME;
+	} else {
+		c->thread_count = 1;
+	}
+	plat_spread_threads(1);
+	int opened = avcodec_open2(c, codec, NULL);
+	plat_spread_threads(0);
+	if (opened < 0) {
 		snprintf(err, errlen, "No se pudo abrir el decodificador");
 		avcodec_free_context(&c);
 		return NULL;
@@ -258,44 +321,73 @@ static AVCodecContext *open_decoder(AVStream *st, char *err, int errlen)
 	return c;
 }
 
-player_t *player_open(pl_source src, char *err, int errlen)
+static int demux_open(struct demux *d, pl_source src)
+{
+	d->src = src;
+	d->pkt = av_packet_alloc();
+	uint8_t *iobuf = av_malloc(IO_BUF);
+	d->avio = avio_alloc_context(iobuf, IO_BUF, 0, d, io_read, NULL, io_seek);
+	d->fmt = avformat_alloc_context();
+	d->fmt->pb = d->avio;
+	d->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
+	if (avformat_open_input(&d->fmt, NULL, NULL, NULL) < 0) {
+		d->fmt = NULL;
+		return -1;
+	}
+	avformat_find_stream_info(d->fmt, NULL);
+	return 0;
+}
+
+static void demux_close(struct demux *d)
+{
+	if (d->fmt) avformat_close_input(&d->fmt);
+	if (d->avio) {
+		av_freep(&d->avio->buffer);
+		avio_context_free(&d->avio);
+	}
+	av_packet_free(&d->pkt);
+}
+
+player_t *player_open(pl_source video, const pl_source *audio, char *err, int errlen)
 {
 	player_t *p = calloc(1, sizeof(*p));
 	if (!p) { snprintf(err, errlen, "Sin memoria"); return NULL; }
-	p->src = src;
 	p->vidx = p->aidx = -1;
 	pthread_mutex_init(&p->lock, NULL);
 	av_log_set_level(AV_LOG_ERROR);   /* que FFmpeg no llene el registro */
 
-	uint8_t *iobuf = av_malloc(IO_BUF);
-	p->avio = avio_alloc_context(iobuf, IO_BUF, 0, p, io_read, NULL, io_seek);
-	p->fmt = avformat_alloc_context();
-	p->fmt->pb = p->avio;
-	p->fmt->flags |= AVFMT_FLAG_CUSTOM_IO;
-	if (avformat_open_input(&p->fmt, NULL, NULL, NULL) < 0) {
+	if (demux_open(&p->dv, video) != 0) {
 		snprintf(err, errlen, "No se pudo leer el video (¿MP4 dañado?)");
-		p->fmt = NULL;
 		player_close(p);
 		return NULL;
 	}
-	avformat_find_stream_info(p->fmt, NULL);
-	p->duration = p->fmt->duration > 0 ? (double)p->fmt->duration / AV_TIME_BASE : 0;
+	p->separate = audio != NULL;
+	if (p->separate && demux_open(&p->da, *audio) != 0) {
+		plat_log("nochetv: no se pudo leer el audio aparte; sigue sin sonido");
+		demux_close(&p->da);
+		p->separate = 0;
+	}
+	p->adm = p->separate ? &p->da : &p->dv;
 
-	p->vidx = av_find_best_stream(p->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
-	p->aidx = av_find_best_stream(p->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
+	double dv = p->dv.fmt->duration > 0 ? (double)p->dv.fmt->duration / AV_TIME_BASE : 0;
+	double da = p->separate && p->da.fmt->duration > 0 ? (double)p->da.fmt->duration / AV_TIME_BASE : 0;
+	p->duration = dv > da ? dv : da;
+
+	p->vidx = av_find_best_stream(p->dv.fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
+	p->aidx = av_find_best_stream(p->adm->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
 	if (p->vidx < 0) {
 		snprintf(err, errlen, "El archivo no trae video");
 		player_close(p);
 		return NULL;
 	}
-	p->vdec = open_decoder(p->fmt->streams[p->vidx], err, errlen);
+	p->vdec = open_decoder(p->dv.fmt->streams[p->vidx], err, errlen);
 	if (!p->vdec) { player_close(p); return NULL; }
 	p->vw = p->vdec->width;
 	p->vh = p->vdec->height;
 
 	if (p->aidx >= 0) {
 		char aerr[96];
-		p->adec = open_decoder(p->fmt->streams[p->aidx], aerr, sizeof(aerr));
+		p->adec = open_decoder(p->adm->fmt->streams[p->aidx], aerr, sizeof(aerr));
 		if (p->adec) {
 			AVChannelLayout out_layout = AV_CHANNEL_LAYOUT_STEREO;
 			if (swr_alloc_set_opts2(&p->swr, &out_layout, AV_SAMPLE_FMT_FLT, PLAT_AUDIO_RATE,
@@ -321,8 +413,8 @@ player_t *player_open(pl_source src, char *err, int errlen)
 		player_close(p);
 		return NULL;
 	}
-	plat_log("nochetv: video %dx%d, %.0f s, audio %s", p->vw, p->vh, p->duration,
-		 p->has_audio ? "si" : "no");
+	plat_log("nochetv: video %dx%d, %.0f s, audio %s%s", p->vw, p->vh, p->duration,
+		 p->has_audio ? "si" : "no", p->separate ? " (aparte)" : "");
 	return p;
 }
 
@@ -343,11 +435,8 @@ void player_close(player_t *p)
 	avcodec_free_context(&p->vdec);
 	avcodec_free_context(&p->adec);
 	swr_free(&p->swr);
-	if (p->fmt) avformat_close_input(&p->fmt);
-	if (p->avio) {
-		av_freep(&p->avio->buffer);
-		avio_context_free(&p->avio);
-	}
+	demux_close(&p->dv);
+	demux_close(&p->da);
 	pthread_mutex_destroy(&p->lock);
 	free(p);
 }

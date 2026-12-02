@@ -33,19 +33,26 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r);
 /* --- Reproduccion (fase 3) --- */
 
 typedef struct {
-	char *url;            /* enlace directo al MP4 (malloc) */
-	char headers[400];    /* cabeceras para bajarlo (User-Agent del cliente) */
-	char client[24];      /* que cliente lo consiguio */
-	int height;           /* 360, por ejemplo */
+	char *url;            /* video (o video+audio si audio_url es NULL), malloc */
+	char *audio_url;      /* audio aparte (480p/720p), malloc; NULL si va junto */
+	int itag, audio_itag; /* formato de YouTube de cada uno (para renovar enlaces) */
+	int client;           /* que cliente los consiguio (indice interno) */
+	char headers[400];    /* cabeceras para bajarlos (User-Agent del cliente) */
+	char client_name[24];
+	int height;           /* 360, 480, 720... */
+	int fps;
 	char title[200];
 	int length_s;
 } yt_stream;
 
 /*
- * Consigue un enlace de video+audio en un solo MP4 (H.264 + AAC), probando
- * los clientes en orden. Por ahora solo ese formato (YouTube lo da en 360p).
+ * Consigue los enlaces para reproducir con calidad maxima max_height:
+ * hasta 360p usa el MP4 con video y audio juntos; por encima, video H.264
+ * y audio AAC por separado. Prueba los clientes en orden.
  */
-int  yt_get_stream(const char *video_id, yt_stream *out, char *err, int errlen);
+int  yt_get_stream(const char *video_id, int max_height, yt_stream *out, char *err, int errlen);
+/* Pide de nuevo el enlace de un formato (los de YouTube caducan). malloc. */
+char *yt_refresh_url(const char *video_id, int client, int itag);
 void yt_stream_free(yt_stream *s);
 
 /* URL de la miniatura de 320x180. */

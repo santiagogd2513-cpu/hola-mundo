@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.5.0"
+#define APP_VERSION "0.6.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40
@@ -55,6 +55,8 @@ typedef struct {
 	double time, duration;
 	int paused, buffering, ended;
 	const char *error;      /* NULL si no hay */
+	const char *next_title; /* reproduccion automatica: lo que sigue */
+	int countdown;          /* segundos para pasar al siguiente */
 } player_ui;
 
 /* ui.c */

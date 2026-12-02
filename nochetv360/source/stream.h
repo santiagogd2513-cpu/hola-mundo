@@ -13,6 +13,10 @@ typedef struct stream stream_t;
 /* extra_headers: lineas "Nombre: valor\r\n" para cada pedido (p. ej. User-Agent). */
 stream_t *stream_open(const char *url, const char *extra_headers, char *err, int errlen);
 void      stream_close(stream_t *s);
+/* Si una descarga falla dos veces (p. ej. el enlace caduco), se llama a fn
+ * para conseguir un enlace nuevo (malloc) y se sigue desde el mismo punto. */
+typedef char *(*stream_refresh_fn)(void *ctx);
+void      stream_set_refresh(stream_t *s, stream_refresh_fn fn, void *ctx);
 
 int64_t   stream_size(stream_t *s);
 /* Lee hasta len bytes desde la posicion actual. >0 bytes, 0 fin, <0 error. Bloquea. */

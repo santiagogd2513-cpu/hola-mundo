@@ -40,6 +40,9 @@ struct stream {
 	pthread_mutex_t lock;
 	pthread_cond_t changed;
 
+	stream_refresh_fn refresh;
+	void *refresh_ctx;
+
 	uint64_t speed_t0;
 	int64_t speed_bytes;
 	int speed_kbs;
@@ -132,8 +135,19 @@ static void *downloader(void *arg)
 		uint8_t *data = NULL;
 		int len = 0;
 		int r = -1;
-		for (int attempt = 0; attempt < 3 && r != 0 && !s->stop; attempt++)
+		for (int attempt = 0; attempt < 4 && r != 0 && !s->stop; attempt++) {
+			if (attempt == 2 && s->refresh) {
+				/* dos fallos seguidos: probablemente caduco el enlace */
+				char *fresh = s->refresh(s->refresh_ctx);
+				if (fresh) {
+					plat_log("nochetv: enlace renovado para el pedazo %lld", (long long)want);
+					free(s->url);
+					s->url = fresh;
+				}
+			}
+			if (attempt > 0) plat_sleep_ms(500 * attempt);
 			r = fetch(s, want, &data, &len, err, sizeof(err));
+		}
 
 		pthread_mutex_lock(&s->lock);
 		s->loading = -1;
@@ -195,6 +209,14 @@ stream_t *stream_open(const char *url, const char *extra_headers, char *err, int
 		return NULL;
 	}
 	return s;
+}
+
+void stream_set_refresh(stream_t *s, stream_refresh_fn fn, void *ctx)
+{
+	pthread_mutex_lock(&s->lock);
+	s->refresh = fn;
+	s->refresh_ctx = ctx;
+	pthread_mutex_unlock(&s->lock);
 }
 
 void stream_close(stream_t *s)

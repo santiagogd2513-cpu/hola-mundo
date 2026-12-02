@@ -147,39 +147,66 @@ static int src_read(void *c, uint8_t *b, int n) { return stream_read(c, b, n); }
 static int64_t src_seek(void *c, int64_t pos) { return stream_seek(c, pos); }
 static int64_t src_size(void *c) { return stream_size(c); }
 
-static void play_video(const yt_video *v)
+/* Para renovar un enlace caducado: que video, que cliente y que formato. */
+struct refresh_ctx { char video_id[16]; int client; int itag; };
+
+static char *refresh_url(void *ctx)
+{
+	struct refresh_ctx *r = ctx;
+	return yt_refresh_url(r->video_id, r->client, r->itag);
+}
+
+enum { PLAY_BACK, PLAY_NEXT };
+
+/* Reproduce un video. next: el que sigue en la lista (o NULL). */
+static int play_video(const yt_video *v, const yt_video *next)
 {
 	char err[160];
 	yt_stream ys;
 	if (!net_is_up()) {
 		snprintf(app.toast, sizeof(app.toast), "Sin red: revisa la conexión de la consola");
-		return;
+		return PLAY_BACK;
 	}
 	ui_draw_loading(&app, "Buscando el video...");
-	if (yt_get_stream(v->id, &ys, err, sizeof(err)) != 0) {
+	if (yt_get_stream(v->id, config_quality_height(), &ys, err, sizeof(err)) != 0) {
 		plat_log("nochetv: sin enlace para %s: %s", v->id, err);
 		snprintf(app.toast, sizeof(app.toast), "No se pudo: %.110s · prueba Ajustes > Probar reproducción", err);
-		return;
+		return PLAY_BACK;
 	}
-	plat_log("nochetv: %s -> %dp via %s", v->id, ys.height, ys.client);
+	plat_log("nochetv: %s -> %dp%d via %s%s", v->id, ys.height, ys.fps, ys.client_name,
+		 ys.audio_url ? " (audio aparte)" : "");
+
+	struct refresh_ctx rv = { "", ys.client, ys.itag }, ra = { "", ys.client, ys.audio_itag };
+	snprintf(rv.video_id, sizeof(rv.video_id), "%s", v->id);
+	snprintf(ra.video_id, sizeof(ra.video_id), "%s", v->id);
 
 	ui_draw_loading(&app, "Conectando con el servidor de video...");
-	stream_t *st = stream_open(ys.url, ys.headers, err, sizeof(err));
-	if (!st) {
+	stream_t *sv = stream_open(ys.url, ys.headers, err, sizeof(err));
+	stream_t *sa = NULL;
+	if (sv && ys.audio_url) {
+		sa = stream_open(ys.audio_url, ys.headers, err, sizeof(err));
+		if (!sa) { stream_close(sv); sv = NULL; }
+	}
+	if (!sv) {
 		plat_log("nochetv: stream_open: %s", err);
 		snprintf(app.toast, sizeof(app.toast), "No se pudo bajar el video: %.120s", err);
 		yt_stream_free(&ys);
-		return;
+		return PLAY_BACK;
 	}
+	stream_set_refresh(sv, refresh_url, &rv);
+	if (sa) stream_set_refresh(sa, refresh_url, &ra);
+
 	ui_draw_loading(&app, "Preparando el video...");
-	pl_source src = { st, src_read, src_seek, src_size };
-	player_t *pl = player_open(src, err, sizeof(err));
+	pl_source srcv = { sv, src_read, src_seek, src_size };
+	pl_source srca = { sa, src_read, src_seek, src_size };
+	player_t *pl = player_open(srcv, sa ? &srca : NULL, err, sizeof(err));
 	if (!pl) {
 		plat_log("nochetv: player_open: %s", err);
 		snprintf(app.toast, sizeof(app.toast), "%s", err);
-		stream_close(st);
+		stream_close(sv);
+		if (sa) stream_close(sa);
 		yt_stream_free(&ys);
-		return;
+		return PLAY_BACK;
 	}
 
 	int W = gfx_width(), H = gfx_height();
@@ -191,8 +218,9 @@ static void play_video(const yt_video *v)
 	u.info = info;
 
 	gfx_clear(0x000000);
-	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0;
-	int prev = plat_buttons(), hold = 0, overlay_was = 0;
+	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0, ended_at = 0;
+	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
+	int autoplay = cfg.autoplay && next != NULL;
 	for (;;) {
 		int now = plat_buttons();
 		int pressed = now & ~prev;
@@ -204,7 +232,14 @@ static void play_video(const yt_video *v)
 		}
 		prev = now;
 
+		pl_state stt = player_state(pl);
+		int counting = autoplay && stt == PL_ENDED;
+
 		if (pressed) overlay_until = plat_ms() + 4000;
+		if (counting) {
+			if (pressed & (BTN_A | BTN_START)) { result = PLAY_NEXT; break; }
+			if (pressed & (BTN_B | BTN_BACK)) { autoplay = 0; pressed = 0; }
+		}
 		if (pressed & (BTN_B | BTN_BACK)) break;
 		if (pressed & (BTN_A | BTN_START)) player_toggle_pause(pl);
 		if (pressed & BTN_LEFT)  player_seek_rel(pl, -10);
@@ -213,14 +248,26 @@ static void play_video(const yt_video *v)
 		if (pressed & BTN_RB)    player_seek_rel(pl, +60);
 
 		int drew = player_tick(pl, 0, 0, W, H);
-		pl_state stt = player_state(pl);
+		stt = player_state(pl);
 		u.time = player_time(pl);
 		u.duration = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
 		u.paused = stt == PL_PAUSED;
 		u.ended = stt == PL_ENDED;
 		u.buffering = player_buffering(pl) && !u.ended;
 		u.error = stt == PL_ERROR ? player_error(pl) : NULL;
-		snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(st));
+		snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(sv));
+
+		/* Reproduccion automatica: 5 segundos y al siguiente. */
+		u.next_title = NULL;
+		if (u.ended && autoplay) {
+			if (!ended_at) ended_at = plat_ms();
+			int left = 5 - (int)((plat_ms() - ended_at) / 1000);
+			if (left <= 0) { result = PLAY_NEXT; break; }
+			u.next_title = next->title;
+			u.countdown = left;
+		} else if (!u.ended) {
+			ended_at = 0;
+		}
 
 		int show = plat_ms() < overlay_until || stt != PL_PLAYING || u.buffering;
 		uint64_t t = plat_ms();
@@ -235,8 +282,25 @@ static void play_video(const yt_video *v)
 	}
 
 	player_close(pl);
-	stream_close(st);
+	stream_close(sv);
+	if (sa) stream_close(sa);
 	yt_stream_free(&ys);
+	return result;
+}
+
+/* Reproduce desde la posicion idx de una lista, siguiendo con los demas si
+ * la reproduccion automatica esta activada. */
+static void play_from_list(results_t *r, int idx)
+{
+	while (idx >= 0 && idx < r->count) {
+		const yt_video *next = idx + 1 < r->count ? &r->items[idx + 1] : NULL;
+		int act = play_video(&r->items[idx], next);
+		if (act != PLAY_NEXT || !next) break;
+		idx++;
+		r->sel = idx;
+		int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app), row = idx / cols;
+		if (row >= r->scroll + rows) r->scroll = row - rows + 1;
+	}
 }
 
 /* --- Ajustes ---------------------------------------------------------- */
@@ -352,7 +416,7 @@ static int grid_input(results_t *r, int pressed, int is_search)
 		if (r->sel + cols < r->count) { r->sel += cols; moved = 1; }
 		else if ((r->count - 1) / cols > row) { r->sel = r->count - 1; moved = 1; }
 	} else if (pressed & BTN_A) {
-		play_video(&r->items[r->sel]);
+		play_from_list(r, r->sel);
 		return 1;
 	}
 	if (moved) {

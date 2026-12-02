@@ -332,7 +332,42 @@ void yt_probe(const char *video_id, int idx, yt_probe_result *r)
 /* Enlace para reproducir                                              */
 /* ------------------------------------------------------------------ */
 
-int yt_get_stream(const char *video_id, yt_stream *out, char *err, int errlen)
+static const char *str_of(const cJSON *f, const char *key)
+{
+	const cJSON *v = cJSON_GetObjectItemCaseSensitive(f, key);
+	return cJSON_IsString(v) ? v->valuestring : NULL;
+}
+
+/* El mejor formato H.264 de la lista con altura <= max_h (30 fps antes que 60). */
+static const cJSON *pick_video(const cJSON *list, int max_h)
+{
+	const cJSON *f, *best = NULL;
+	int best_h = 0, best_fps = 0;
+	cJSON_ArrayForEach(f, list) {
+		const char *mime = mime_of(f);
+		if (!str_of(f, "url") || !strstr(mime, "video/mp4") || !strstr(mime, "avc1")) continue;
+		int h = int_of(f, "height"), fps = int_of(f, "fps");
+		if (h > max_h || h <= 0) continue;
+		if (h > best_h || (h == best_h && fps < best_fps)) {
+			best = f; best_h = h; best_fps = fps;
+		}
+	}
+	return best;
+}
+
+/* Audio AAC en MP4 (el itag 140, 128 kb/s, si esta). */
+static const cJSON *pick_audio(const cJSON *list)
+{
+	const cJSON *f, *best = NULL;
+	cJSON_ArrayForEach(f, list) {
+		if (!str_of(f, "url") || !strstr(mime_of(f), "audio/mp4")) continue;
+		if (int_of(f, "itag") == 140) return f;
+		if (!best) best = f;
+	}
+	return best;
+}
+
+int yt_get_stream(const char *video_id, int max_height, yt_stream *out, char *err, int errlen)
 {
 	char why[160] = "";
 	memset(out, 0, sizeof(*out));
@@ -345,29 +380,42 @@ int yt_get_stream(const char *video_id, yt_stream *out, char *err, int errlen)
 			continue;
 		}
 		const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
-		const cJSON *f, *best = NULL;
-		int best_h = 0;
-		cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(sd, "formats")) {
-			const cJSON *url = cJSON_GetObjectItemCaseSensitive(f, "url");
-			if (!cJSON_IsString(url) || !strstr(mime_of(f), "avc1")) continue;
-			int h = int_of(f, "height");
-			if (h > best_h) { best_h = h; best = f; }
+		const cJSON *muxed_list = cJSON_GetObjectItemCaseSensitive(sd, "formats");
+		const cJSON *adaptive = cJSON_GetObjectItemCaseSensitive(sd, "adaptiveFormats");
+		const cJSON *muxed = pick_video(muxed_list, max_height);
+		const cJSON *vid = NULL, *aud = NULL;
+		if (max_height > 360 || !muxed) {
+			vid = pick_video(adaptive, max_height);
+			aud = pick_audio(adaptive);
+			if (vid && aud && muxed && int_of(vid, "height") <= int_of(muxed, "height"))
+				vid = aud = NULL;   /* no gana calidad: mejor el archivo junto */
 		}
-		if (!best) {
-			if (!why[0]) snprintf(why, sizeof(why), "%s: sin MP4 directo", c->label);
+		if (!(vid && aud) && !muxed) {
+			if (!why[0]) snprintf(why, sizeof(why), "%s: sin formatos H.264 directos", c->label);
 			cJSON_Delete(json);
 			continue;
 		}
-		out->url = strdup(cJSON_GetObjectItemCaseSensitive(best, "url")->valuestring);
-		out->height = best_h;
-		snprintf(out->client, sizeof(out->client), "%s", c->label);
+		if (vid && aud) {
+			out->url = strdup(str_of(vid, "url"));
+			out->itag = int_of(vid, "itag");
+			out->audio_url = strdup(str_of(aud, "url"));
+			out->audio_itag = int_of(aud, "itag");
+			out->height = int_of(vid, "height");
+			out->fps = int_of(vid, "fps");
+		} else {
+			out->url = strdup(str_of(muxed, "url"));
+			out->itag = int_of(muxed, "itag");
+			out->height = int_of(muxed, "height");
+			out->fps = int_of(muxed, "fps");
+		}
+		out->client = i;
+		snprintf(out->client_name, sizeof(out->client_name), "%s", c->label);
 		if (c->user_agent)
 			snprintf(out->headers, sizeof(out->headers), "User-Agent: %s\r\n", c->user_agent);
 		const cJSON *vd = cJSON_GetObjectItemCaseSensitive(json, "videoDetails");
-		const cJSON *t = cJSON_GetObjectItemCaseSensitive(vd, "title");
-		const cJSON *l = cJSON_GetObjectItemCaseSensitive(vd, "lengthSeconds");
-		if (cJSON_IsString(t)) snprintf(out->title, sizeof(out->title), "%s", t->valuestring);
-		if (cJSON_IsString(l)) out->length_s = atoi(l->valuestring);
+		const char *t = str_of(vd, "title"), *l = str_of(vd, "lengthSeconds");
+		if (t) snprintf(out->title, sizeof(out->title), "%s", t);
+		if (l) out->length_s = atoi(l);
 		cJSON_Delete(json);
 		return 0;
 	}
@@ -375,8 +423,27 @@ int yt_get_stream(const char *video_id, yt_stream *out, char *err, int errlen)
 	return -1;
 }
 
+char *yt_refresh_url(const char *video_id, int client, int itag)
+{
+	char e[160];
+	if (client < 0 || client >= CLIENT_COUNT) return NULL;
+	cJSON *json = player_call(video_id, &clients[client], e, sizeof(e));
+	if (!json) return NULL;
+	const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
+	const char *lists[2] = { "formats", "adaptiveFormats" };
+	char *url = NULL;
+	for (int k = 0; k < 2 && !url; k++) {
+		const cJSON *f;
+		cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(sd, lists[k]))
+			if (int_of(f, "itag") == itag && str_of(f, "url")) { url = strdup(str_of(f, "url")); break; }
+	}
+	cJSON_Delete(json);
+	return url;
+}
+
 void yt_stream_free(yt_stream *s)
 {
 	free(s->url);
-	s->url = NULL;
+	free(s->audio_url);
+	s->url = s->audio_url = NULL;
 }

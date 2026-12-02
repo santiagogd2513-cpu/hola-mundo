@@ -1,11 +1,17 @@
-NocheTV 360 - v0.5.0 (fase 3: primer reproductor)
+NocheTV 360 - v0.6.0 (fase 3 completa)
 Autor: Santiago
 ====================================================
 
 Que hay en esta version
 -----------------------
-- NUEVO (fase 3): REPRODUCE VIDEOS. Pulsa A sobre un video.
-  Por ahora en 360p (video y audio juntos en un MP4 que da YouTube).
+- REPRODUCE VIDEOS. Pulsa A sobre un video.
+- NUEVO: calidad 240p, 360p, 480p o 720p segun Ajustes > Calidad de video
+  (480p por defecto; 720p es experimental: puede ir a saltos).
+- NUEVO: reproduccion automatica: al terminar, 5 segundos y sigue con el
+  siguiente de la lista (A = ver ya, B = cancelar). Se apaga en Ajustes.
+- NUEVO: si el enlace de YouTube caduca o la descarga falla, pide uno
+  nuevo y sigue desde el mismo punto.
+- NUEVO: el video se decodifica repartido en varios nucleos de la consola.
   Controles del reproductor: A pausa, izquierda/derecha 10 s,
   LB/RB 1 minuto, B volver. Los controles se esconden solos.
   Si YouTube bloquea el video, sale un aviso: ahi sirve la
@@ -47,6 +53,8 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
+- Fijate que abajo a la izquierda diga v0.6.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
+- Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.
 - Si algo falla: foto, y si puedes, el archivo nochetv360.log.

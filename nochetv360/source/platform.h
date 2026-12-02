@@ -20,6 +20,9 @@ void     plat_sleep_ms(int ms);
 
 /* Mueve el hilo que la llama a un hilo de hardware (0-5 en la consola). */
 void     plat_thread_place(int hw_thread);
+/* Mientras esta activo, los hilos nuevos (p. ej. los de FFmpeg) se reparten
+ * entre los nucleos libres en vez de quedarse todos en el mismo. */
+void     plat_spread_threads(int on);
 
 /* --- Audio: 48 kHz, estereo, floats intercalados (L, R, L, R...) --- */
 #define PLAT_AUDIO_RATE 48000

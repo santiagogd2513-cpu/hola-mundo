@@ -20,7 +20,8 @@ typedef struct {
 
 typedef struct player player_t;
 
-player_t *player_open(pl_source src, char *err, int errlen);
+/* audio: NULL si el audio viene dentro del mismo MP4 del video. */
+player_t *player_open(pl_source video, const pl_source *audio, char *err, int errlen);
 void      player_close(player_t *p);
 
 /*
