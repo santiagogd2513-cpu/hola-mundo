@@ -74,6 +74,10 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     // Con un carácter invisible al final, el selector de Android no aplica el bloqueo (lo mismo que hace MT Manager).
     fun androidFolder(): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Android\u200B")
 
+    /** Android/data u Android/obb de un almacenamiento ("primary" = el del móvil), con el truco de la prueba 5. */
+    fun androidSub(volume: String, sub: String): Uri =
+        DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "$volume:Android\u200B/$sub")
+
     fun launchPicker(initial: Uri?) {
         val intent = com.bdfiles.SystemPicker.route(
             pickerContext,
@@ -158,13 +162,26 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Android/data sin Shizuku", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         Text(
-                            "Pide al selector de Android permiso para la carpeta Android entera, como hace MT Manager. " +
-                                "Cuando salga el selector dentro de Android, toca «Usar esta carpeta». Solo funciona en Android 11 y 12 (y en algunos 13): " +
+                            "Pide al selector de Android permiso para Android/data y Android/obb, como hace MT Manager. " +
+                                "Cuando salga el selector, toca «Usar esta carpeta» y luego «Permitir». Hazlo con data y con obb de cada memoria. " +
                                 "en los más nuevos Google lo bloquea y hace falta Shizuku.",
                             style = MaterialTheme.typography.bodySmall,
                             color = BD.TextLow,
                         )
-                        OutlinedButton(onClick = { changing = null; launchPicker(androidFolder()) }, shape = RoundedCornerShape(14.dp)) { Text("Dar acceso a la carpeta Android") }
+                        // Almacenamientos: el del móvil y las memorias con identificador (microSD, USB).
+                        val sm = pickerContext.getSystemService(android.os.storage.StorageManager::class.java)
+                        val vols = buildList {
+                            add("primary" to "Móvil")
+                            sm?.storageVolumes?.forEach { v -> v.uuid?.let { add(it to (v.getDescription(pickerContext) ?: it)) } }
+                        }
+                        vols.forEach { (id, name) ->
+                            Text(name, style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = { changing = null; launchPicker(androidSub(id, "data")) }, shape = RoundedCornerShape(14.dp)) { Text("Android/data") }
+                                OutlinedButton(onClick = { changing = null; launchPicker(androidSub(id, "obb")) }, shape = RoundedCornerShape(14.dp)) { Text("Android/obb") }
+                            }
+                        }
+                        TextButton(onClick = { changing = null; launchPicker(androidFolder()) }) { Text("Carpeta Android entera (móvil)") }
                     }
                 }
             }

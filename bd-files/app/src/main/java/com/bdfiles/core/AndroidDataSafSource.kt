@@ -24,28 +24,31 @@ class AndroidDataSafSource(
 
     private val cache = HashMap<String, SafSource>()
 
-    /** Permisos guardados que apuntan a Android/data, Android/obb o algo dentro. */
+    /** Dónde está montado cada almacenamiento: "primary" es el del móvil; las memorias van en /storage/<uuid>. */
+    private fun volumeRoot(volumeId: String): String =
+        if (volumeId == "primary") internalRoot else "/storage/$volumeId"
+
+    /** Permisos guardados que apuntan a Android, Android/data, Android/obb o algo dentro, de cualquier almacenamiento. */
     private fun grants(): List<Grant> =
         context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
             .mapNotNull { p ->
+                if (p.uri.authority != "com.android.externalstorage.documents") return@mapNotNull null
                 val doc = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull() ?: return@mapNotNull null
-                if (!doc.startsWith("primary:")) return@mapNotNull null
+                val volume = doc.substringBefore(':', "")
+                if (volume.isEmpty()) return@mapNotNull null
                 // El permiso puede venir con el carácter invisible del truco: se quita para comparar rutas.
-                val rel = doc.removePrefix("primary:").replace("\u200B", "").trim('/')
-                // Vale el permiso de la carpeta Android entera (como hace MT Manager) o uno más concreto dentro de ella.
+                val rel = doc.substringAfter(':').replace("\u200B", "").trim('/')
                 if (rel != "Android" && !rel.startsWith("Android/")) return@mapNotNull null
                 val src = cache.getOrPut(p.uri.toString()) {
                     SafSource(context, p.uri, rel, "saf:" + p.uri).also { ss ->
-                        // Con el permiso de Android, data y obb existen aunque el selector no los liste.
                         if (rel == "Android") {
-                            // Mismo identificador que tiene el permiso (con o sin el carácter invisible) + la subcarpeta.
                             ss.seedDocId("/data", "$doc/data")
                             ss.seedDocId("/obb", "$doc/obb")
                         }
                     }
                 }
-                Grant("$internalRoot/$rel", src)
+                Grant("${volumeRoot(volume)}/$rel", src)
             }
 
     /** true si hay algún permiso de este tipo. */
