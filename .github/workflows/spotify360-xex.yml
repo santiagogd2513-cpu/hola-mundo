@@ -1,0 +1,97 @@
+name: Build Spotify 360 XEX
+
+on:
+  push:
+    branches:
+      - spotify-xbox360-xsdk
+    paths:
+      - "spotify360/**"
+      - ".github/workflows/spotify360-xex.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spotify360-xex-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  XSDK_REF: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+
+jobs:
+  build-xex:
+    name: Compile PowerPC XEX
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out project
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y             build-essential bison flex gawk texinfo curl patch git             cmake ninja-build python3             libgmp-dev libmpc-dev libmpfr-dev libisl-dev zlib1g-dev
+
+      - name: Fetch the community xsdk
+        run: |
+          git init .xsdk
+          git -C .xsdk remote add origin https://github.com/xenosworks/xsdk.git
+          git -C .xsdk fetch --depth=1 origin "$XSDK_REF"
+          git -C .xsdk checkout --detach FETCH_HEAD
+
+      - name: Restore PowerPC toolchain
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/xsdk-gcc
+          key: xsdk-gcc-${{ runner.os }}-${{ env.XSDK_REF }}
+
+      - name: Build PowerPC toolchain
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        env:
+          PREFIX: ${{ runner.temp }}/xsdk-gcc-stage
+          WORK: ${{ runner.temp }}/xsdk-gcc-work
+        run: |
+          JOBS="$(nproc)" bash .xsdk/tools/toolchain/build.sh
+          rm -rf "$HOME/xsdk-gcc"
+          mv "$PREFIX" "$HOME/xsdk-gcc"
+
+      - name: Build xsdk runtime
+        run: |
+          export PATH="$HOME/xsdk-gcc/bin:$PATH"
+          make -C .xsdk -j"$(nproc)"
+
+      - name: Configure Spotify 360
+        run: |
+          cmake -S spotify360 -B build/spotify360 -G Ninja             -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/.xsdk/cmake/xsdk.cmake"             -DXSDK_TOOLCHAIN="$HOME/xsdk-gcc"             -DCMAKE_BUILD_TYPE=Release
+
+      - name: Compile XEX
+        run: cmake --build build/spotify360 --parallel
+
+      - name: Verify XEX2 output
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source = Path("build/spotify360/spotify360.xex")
+          data = source.read_bytes()
+          if len(data) < 4 or data[:4] != b"XEX2":
+              raise SystemExit("spotify360.xex is missing a valid XEX2 header")
+          out = Path("dist")
+          out.mkdir(exist_ok=True)
+          (out / "spotify360.xex").write_bytes(data)
+          print(f"Verified XEX2: {len(data):,} bytes")
+          PY
+          sha256sum dist/spotify360.xex | tee dist/spotify360.xex.sha256
+
+      - name: Upload compiled XEX
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotify360-xex
+          path: |
+            dist/spotify360.xex
+            dist/spotify360.xex.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
