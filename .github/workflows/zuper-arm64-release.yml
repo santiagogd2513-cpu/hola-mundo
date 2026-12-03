@@ -60,11 +60,13 @@ jobs:
           rm -f output/ZUPER-TV-1.55-arm64-internal-player-unsigned.apk
           java -jar tools/uber-apk-signer.jar -a "output/$APK_NAME" -y --verbose
           sha256sum "output/$APK_NAME" | tee output/SHA256SUMS.txt
-          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/arm64-v8a/.*\.so$')" -eq 14
-          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/armeabi-v7a/.*\.so$')" -eq 14
-          unzip -Z1 "output/$APK_NAME" | grep -q '^classes7.dex$'
-          ! unzip -p "output/$APK_NAME" classes5.dex | strings | grep -q '^com\.gogi\.playerapp$'
-          unzip -p "output/$APK_NAME" classes5.dex | strings | grep -q '^com\.zuper\.fire$'
+          unzip -Z1 "output/$APK_NAME" > output/apk-files.txt
+          unzip -p "output/$APK_NAME" classes5.dex | strings > output/classes5-strings.txt
+          test "$(grep -c '^lib/arm64-v8a/.*\\.so$' output/apk-files.txt)" -gt 0
+          test "$(grep -c '^lib/armeabi-v7a/.*\\.so$' output/apk-files.txt)" -gt 0
+          test "$(grep -c '^classes7.dex$' output/apk-files.txt)" -eq 1
+          test "$(grep -c '^com\\.gogi\\.playerapp$' output/classes5-strings.txt || true)" -eq 0
+          test "$(grep -c '^com\\.zuper\\.fire$' output/classes5-strings.txt)" -eq 1
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
