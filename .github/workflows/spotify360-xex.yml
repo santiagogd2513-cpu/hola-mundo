@@ -53,12 +53,15 @@ jobs:
         env:
           WORK: ${{ runner.temp }}/xsdk-gcc-work
         run: |
-          PREFIX="$HOME/xsdk-gcc" JOBS="$(nproc)" bash .xsdk/tools/toolchain/build.sh
+          if ! PREFIX="$HOME/xsdk-gcc" JOBS="$(nproc)" bash .xsdk/tools/toolchain/build.sh; then
+            find "$WORK/logs" -name "*.log" -exec tail -n 30 {} + || true
+            exit 1
+          fi
 
       - name: Build xsdk runtime
         run: |
           export PATH="$HOME/xsdk-gcc/bin:$PATH"
-          make -C .xsdk -j"$(nproc)"
+          make -C .xsdk -j"$(nproc)" build/libxsdk.a
 
       - name: Configure Spotify 360
         run: |

@@ -1,31 +1,46 @@
-# Spotify 360 prototype
+# Sala 360 · Fase 1
 
-Primer arranque y canal de compilación para una aplicación de música en Xbox 360 con RGH/JTAG.
+Aplicación homebrew para Xbox 360 con RGH/JTAG. El mando permite abrir la pantalla
+de cuenta (A), volver (B), cancelar el código o desvincular (X) y salir (Back).
+La fase cubre la interfaz y la vinculación. La reproducción queda para otra fase.
 
-## Resultado actual
+## Compilar
 
-La aplicación:
+GitHub Actions construye `spotify360.xex` para PowerPC con el SDK comunitario
+xsdk y comprueba la cabecera XEX2. Descarga el artefacto `spotify360-xex` de una
+ejecución exitosa y copia el XEX a una carpeta de la consola.
 
-- se compila como código PowerPC con el SDK comunitario [xenosworks/xsdk](https://github.com/xenosworks/xsdk);
-- genera un contenedor real `spotify360.xex`;
-- muestra el arranque de xsdk y una pantalla oscura a 720p;
-- se cierra de forma limpia con el botón **Back**.
+## Habilitar la vinculación
 
-Todavía no incluye autenticación ni reproducción de Spotify. Este objetivo inicial comprueba toda la ruta de compilación antes de integrar red, OAuth, interfaz y audio.
+El servicio de vinculación se ejecuta en un equipo de la misma red que la
+consola. El celular usa un origen HTTPS cuyo proxy dirige las rutas `/link` y
+`/callback` a `127.0.0.1:8765` del equipo que ejecuta el servicio. Desactiva el
+registro de URLs completas para estas rutas en el proxy. El puerto 8766 es
+exclusivo de la red local y no se reenvía a Internet.
 
-## Compilación automática
+1. Registra una app Web API en el [panel de Spotify](https://developer.spotify.com/dashboard).
+   Añade la URL exacta `https://tu-dominio/callback` a sus redirect URIs.
+   Spotify exige Premium al propietario de una app en modo desarrollo.
+   Las demás cuentas de prueba deben estar autorizadas en el panel.
+2. Instala las dependencias y ejecuta el servicio desde esta carpeta:
 
-El workflow `.github/workflows/spotify360-xex.yml` se ejecuta con cada cambio de esta rama o manualmente desde **Actions**.
+   ```sh
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r requirements.txt
+   SPOTIFY_CLIENT_ID='id-de-la-app' \
+   SPOTIFY360_ORIGIN='https://tu-dominio' \
+   SPOTIFY360_LAN_IP='192.168.1.20' \
+   .venv/bin/python bridge.py
+   ```
 
-Al terminar:
+3. Junto a `spotify360.xex`, crea `bridge.txt` con la IP privada del equipo que
+   ejecuta el servicio, por ejemplo `192.168.1.20`.
+4. Abre Sala 360, pulsa A para entrar a la pantalla de cuenta y A para generar
+   el QR. Escanéalo, autoriza el acceso en Spotify y vuelve a la consola.
 
-1. abre la ejecución **Build Spotify 360 XEX**;
-2. entra en **Artifacts**;
-3. descarga **spotify360-xex**;
-4. dentro estarán `spotify360.xex` y su suma SHA-256.
-
-El workflow fija una revisión concreta de xsdk, construye su toolchain comunitario `powerpc-xsdk-elf`, compila el título y comprueba que el archivo tenga la cabecera `XEX2`.
-
-## Consola compatible
-
-El `.xex` está pensado para una Xbox 360 con RGH o JTAG y un dashboard capaz de iniciar homebrew. Copia el archivo a una carpeta propia en el disco de la consola y ejecútalo desde el explorador del dashboard.
+El QR vence a los cinco minutos. El servicio usa OAuth con PKCE y comprueba la
+cuenta mediante la API oficial de Spotify. La consola solo recibe el QR y el
+estado de la vinculación. Los tokens se quedan en la memoria del servicio.
+X cierra la sesión de Sala 360. Reiniciar el servicio borra las sesiones.
+Para revocar también el permiso concedido en Spotify, usa la
+[página de aplicaciones de tu cuenta](https://www.spotify.com/account/apps/).
