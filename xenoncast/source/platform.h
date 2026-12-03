@@ -18,6 +18,11 @@ int      plat_buttons(void);
 uint64_t plat_ms(void);          /* milisegundos desde algun momento fijo */
 void     plat_sleep_ms(int ms);
 
+/* 1 si la Guia de la Xbox (o un dialogo del sistema) esta abierta. Mientras
+ * lo este, hay que seguir presentando cuadros: el sistema la dibuja encima
+ * de los cuadros de la app. */
+int      plat_system_ui_open(void);
+
 /* Mueve el hilo que la llama a un hilo de hardware (0-5 en la consola). */
 void     plat_thread_place(int hw_thread);
 /* Mientras esta activo, los hilos nuevos (p. ej. los de FFmpeg) se reparten

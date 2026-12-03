@@ -408,6 +408,18 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
 	int autoplay = cfg.autoplay;
 	for (;;) {
+		/* Guia abierta: pausar el video y seguir presentando cuadros para
+		 * que el sistema la pueda dibujar (si no, todo parece congelado). */
+		if (plat_system_ui_open()) {
+			if (player_state(pl) == PL_PLAYING) player_toggle_pause(pl);
+			player_tick(pl, 0, 0, W, H);
+			gfx_present();
+			plat_sleep_ms(16);
+			prev = plat_buttons();
+			overlay_until = plat_ms() + 4000;
+			last_overlay = 0;
+			continue;
+		}
 		int now = plat_buttons();
 		int pressed = now & ~prev;
 		int dirs = now & (BTN_LEFT | BTN_RIGHT);
@@ -862,6 +874,13 @@ int main(void)
 
 	int prev = plat_buttons(), hold = 0;
 	for (;;) {
+		/* Guia abierta: solo seguir presentando para que el sistema la dibuje. */
+		if (plat_system_ui_open()) {
+			gfx_present();
+			plat_sleep_ms(16);
+			prev = plat_buttons();
+			continue;
+		}
 		int now = plat_buttons();
 		int pressed = now & ~prev;
 

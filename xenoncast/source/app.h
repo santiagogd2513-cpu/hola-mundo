@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.9.0"
+#define APP_VERSION "0.9.1"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 40

@@ -21,6 +21,7 @@
 #include "xsdk/present.h"
 #include "xsdk/texture.h"
 #include "xsdk/thread.h"
+#include "xsdk/xam.h"
 
 #include "../gfx.h"
 #include "../gfx_hw.h"
@@ -174,6 +175,8 @@ void gfx_present(void)
 	xsdk_texture_upload(&frame_tex, 0, fb, FB_W * sizeof(uint32_t));
 	xsdk_present_end();
 }
+
+int plat_system_ui_open(void) { return xsdk_system_ui_open() ? 1 : 0; }
 
 /* --- Mando ------------------------------------------------------------ */
 
