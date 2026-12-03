@@ -71,7 +71,7 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 
     /** Dirección de Android/data o Android/obb para que el selector de Android empiece ahí. */
-    fun androidFolder(name: String): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Android/$name")
+    fun androidFolder(): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Android")
 
     fun launchPicker(initial: Uri?) {
         val intent = com.bdfiles.SystemPicker.route(
@@ -157,16 +157,13 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
                     Column(Modifier.padding(16.dp)) {
                         Text("Android/data sin Shizuku", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                         Text(
-                            "Pide al selector de Android permiso para Android/data o Android/obb, como hacen otros gestores. " +
-                                "Cuando salga el selector, toca «Usar esta carpeta». Solo funciona en Android 11 y 12 (y en algunos 13): " +
+                            "Pide al selector de Android permiso para la carpeta Android entera, como hace MT Manager. " +
+                                "Cuando salga el selector dentro de Android, toca «Usar esta carpeta». Solo funciona en Android 11 y 12 (y en algunos 13): " +
                                 "en los más nuevos Google lo bloquea y hace falta Shizuku.",
                             style = MaterialTheme.typography.bodySmall,
                             color = BD.TextLow,
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            OutlinedButton(onClick = { changing = null; launchPicker(androidFolder("data")) }, shape = RoundedCornerShape(14.dp)) { Text("Android/data") }
-                            OutlinedButton(onClick = { changing = null; launchPicker(androidFolder("obb")) }, shape = RoundedCornerShape(14.dp)) { Text("Android/obb") }
-                        }
+                        OutlinedButton(onClick = { changing = null; launchPicker(androidFolder()) }, shape = RoundedCornerShape(14.dp)) { Text("Dar acceso a la carpeta Android") }
                     }
                 }
             }

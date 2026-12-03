@@ -32,7 +32,8 @@ class AndroidDataSafSource(
                 val doc = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull() ?: return@mapNotNull null
                 if (!doc.startsWith("primary:")) return@mapNotNull null
                 val rel = doc.removePrefix("primary:").trim('/')
-                if (rel != "Android/data" && rel != "Android/obb" && !rel.startsWith("Android/data/") && !rel.startsWith("Android/obb/")) return@mapNotNull null
+                // Vale el permiso de la carpeta Android entera (como hace MT Manager) o uno más concreto dentro de ella.
+                if (rel != "Android" && !rel.startsWith("Android/")) return@mapNotNull null
                 val src = cache.getOrPut(p.uri.toString()) { SafSource(context, p.uri, rel, "saf:" + p.uri) }
                 Grant("$internalRoot/$rel", src)
             }
