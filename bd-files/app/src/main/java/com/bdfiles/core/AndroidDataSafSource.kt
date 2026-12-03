@@ -34,7 +34,15 @@ class AndroidDataSafSource(
                 val rel = doc.removePrefix("primary:").trim('/')
                 // Vale el permiso de la carpeta Android entera (como hace MT Manager) o uno más concreto dentro de ella.
                 if (rel != "Android" && !rel.startsWith("Android/")) return@mapNotNull null
-                val src = cache.getOrPut(p.uri.toString()) { SafSource(context, p.uri, rel, "saf:" + p.uri) }
+                val src = cache.getOrPut(p.uri.toString()) {
+                    SafSource(context, p.uri, rel, "saf:" + p.uri).also { ss ->
+                        // Con el permiso de Android, data y obb existen aunque el selector no los liste.
+                        if (rel == "Android") {
+                            ss.seedDocId("/data", "primary:Android/data")
+                            ss.seedDocId("/obb", "primary:Android/obb")
+                        }
+                    }
+                }
                 Grant("$internalRoot/$rel", src)
             }
 
@@ -58,7 +66,14 @@ class AndroidDataSafSource(
         val m = match(p)
         if (m != null) {
             val (g, rel) = m
-            return g.source.list(rel).map { it.copy(path = g.prefix + (if (it.path == "/") "" else it.path), sourceId = id) }
+            val items = g.source.list(rel).map { it.copy(path = g.prefix + (if (it.path == "/") "" else it.path), sourceId = id) }.toMutableList()
+            // Dentro de la carpeta Android: se añaden data y obb aunque el selector no las enseñe.
+            if (rel == "/" && g.prefix.endsWith("/Android")) {
+                for (name in listOf("data", "obb")) {
+                    if (items.none { it.name == name }) items.add(FileItem(name, "${g.prefix}/$name", true, sourceId = id))
+                }
+            }
+            return items
         }
         // Carpeta que contiene a otras con permiso: se enseñan solo esas.
         val kids = grants().filter { it.prefix.startsWith("$p/") }

@@ -30,6 +30,14 @@ class SafSource(
     /** Traducción de ruta a identificador de documento, para no preguntar cada vez. */
     private val docIds = HashMap<String, String>().apply { put("/", rootDocId) }
 
+    /**
+     * Indica el identificador de una carpeta que Android no enseña al listar (p. ej. Android/data dentro de
+     * un permiso de la carpeta Android). Así se puede entrar aunque el selector no la muestre.
+     */
+    fun seedDocId(path: String, docId: String) {
+        docIds[normalize(path)] = docId
+    }
+
     private val columns = arrayOf(
         DocumentsContract.Document.COLUMN_DOCUMENT_ID,
         DocumentsContract.Document.COLUMN_DISPLAY_NAME,
