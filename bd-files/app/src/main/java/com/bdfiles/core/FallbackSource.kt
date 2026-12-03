@@ -11,7 +11,7 @@ import java.io.OutputStream
  */
 class FallbackSource(
     private val primary: FileSource,
-    private val shizuku: () -> ShizukuSource?,
+    private val shizuku: () -> FileSource?,
 ) : FileSource {
 
     override val id: String get() = primary.id
@@ -30,7 +30,7 @@ class FallbackSource(
             p.startsWith("/vendor") || p.startsWith("/product")
     }
 
-    private fun helper(): ShizukuSource? = shizuku()
+    private fun helper(): FileSource? = shizuku()
 
     /**
      * Ejecuta con el acceso normal y, si falla, lo intenta con Shizuku.
@@ -72,8 +72,9 @@ class FallbackSource(
         if (isBlockedByAndroid(path)) {
             return UserError(
                 "Android no deja que las apps entren en esta carpeta.\n\n" +
-                    "Para abrirla hace falta Shizuku: actívalo en Ajustes → Shizuku y dale " +
-                    "permiso a BD Files. Después podrás entrar aquí con normalidad.",
+                    "Hay dos formas de abrirla: activar Shizuku (Ajustes → Shizuku) y darle permiso a BD Files, " +
+                    "o dar permiso de carpeta a Android/data en Ajustes → Carpetas con permiso → «Android/data sin Shizuku» " +
+                    "(solo funciona en Android 11 y 12).",
             )
         }
         return if (cause is UserError) cause else UserError(cause.message ?: "No se pudo abrir la carpeta")

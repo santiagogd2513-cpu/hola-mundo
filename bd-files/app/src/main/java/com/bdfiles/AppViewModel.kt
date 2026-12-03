@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bdfiles.core.AndroidDataSafSource
 import com.bdfiles.core.Archives
 import com.bdfiles.core.CancelledException
 import com.bdfiles.core.Conflict
@@ -112,12 +113,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         when {
             id == "local" -> FallbackSource(
                 LocalSource("local", "Almacenamiento interno", internalRoot),
-            ) { shizukuHelper() }
+            ) { shizukuHelper() ?: androidDataSaf }
             id == "shizuku" -> ShizukuSource()
             id.startsWith("vol:") -> {
                 val path = id.removePrefix("vol:")
                 val v = volumes.firstOrNull { it.path == path }
-                FallbackSource(LocalSource(id, v?.title ?: nameOf(path), path)) { shizukuHelper() }
+                FallbackSource(LocalSource(id, v?.title ?: nameOf(path), path)) { shizukuHelper() ?: androidDataSaf }
             }
             id.startsWith("saf:") -> {
                 val uri = Uri.parse(id.removePrefix("saf:"))
@@ -405,6 +406,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** El acceso por Shizuku, solo si está listo. */
     private var sharedShizuku: ShizukuSource? = null
+
+    /** Entrada a Android/data y Android/obb con permisos de carpeta, para cuando Shizuku no está activo (null si no hay permisos). */
+    private val androidDataSafSource by lazy { AndroidDataSafSource(ctx, internalRoot) }
+    private val androidDataSaf: FileSource? get() = androidDataSafSource.takeIf { it.hasAnyGrant() }
 
     private fun shizukuHelper(): ShizukuSource? {
         if (!ShizukuBridge.isReady) return null
