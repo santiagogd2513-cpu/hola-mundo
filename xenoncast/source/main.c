@@ -20,8 +20,10 @@
 #include "stream.h"
 #include "player.h"
 #include "history.h"
+#include "watched.h"
 
 static app_t app;
+static int history_dirty = 1;   /* rehacer la lista de Historial al mostrarla */
 static int quit_armed;   /* Back en el menu: una vez avisa, dos veces sale */
 
 /* --- Estado de red ---------------------------------------------------- */
@@ -43,8 +45,10 @@ static void update_net_status(void)
 
 static void results_clear(results_t *r)
 {
-	for (int i = 0; i < MAX_RESULTS; i++)
+	for (int i = 0; i < MAX_RESULTS; i++) {
 		thumb_free(&r->thumbs[i]);
+		r->progress[i] = 0;
+	}
 	r->count = r->sel = r->scroll = 0;
 	r->error[0] = 0;
 	r->loaded = 0;
@@ -93,6 +97,22 @@ static void do_search(const char *q)
 	app.search_box_focus = app.search.count == 0;
 }
 
+/* Rehace la lista de Historial desde lo guardado. */
+static void rebuild_history(void)
+{
+	results_t *r = &app.history;
+	results_clear(r);
+	r->loaded = 1;
+	r->count = watch_count() < MAX_RESULTS ? watch_count() : MAX_RESULTS;
+	for (int i = 0; i < r->count; i++) {
+		const watch_entry *e = watch_get(i);
+		r->items[i] = e->v;
+		r->progress[i] = e->dur > 0 ? (float)e->pos / e->dur : 0;
+		if (r->progress[i] > 0 && r->progress[i] < 0.02f) r->progress[i] = 0.02f;
+	}
+	history_dirty = 0;
+}
+
 /* Carga una miniatura pendiente que este en pantalla. 1 si cargo algo. */
 static int load_next_thumb(void)
 {
@@ -100,6 +120,7 @@ static int load_next_thumb(void)
 	if (app.diag_open) return 0;
 	if (app.section == SEC_HOME) r = &app.home;
 	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
+	else if (app.section == SEC_HISTORY) r = &app.history;
 	if (!r || !r->count) return 0;
 
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
@@ -372,6 +393,16 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	u.info = info;
 	u.focus = PF_PLAY;
 
+	/* Seguir donde lo dejaste (si no estaba casi al principio ni al final). */
+	char notice[64] = "";
+	int saved_dur = 0, saved = watch_position(v->id, &saved_dur);
+	if (saved > 10 && (saved_dur <= 0 || saved < saved_dur - 15)) {
+		player_seek_abs(pl, saved);
+		snprintf(notice, sizeof(notice), "Seguimos desde %d:%02d", saved / 60, saved % 60);
+		u.notice = notice;
+	}
+	uint64_t notice_until = plat_ms() + 6000;
+
 	gfx_clear(0x000000);
 	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0, ended_at = 0;
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
@@ -460,6 +491,7 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 			}
 		}
 
+		if (u.notice && plat_ms() > notice_until) u.notice = NULL;
 		int drew = player_tick(pl, 0, 0, W, H);
 		stt = player_state(pl);
 		u.time = player_time(pl);
@@ -510,6 +542,18 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		pthread_mutex_unlock(&rel->lock);
 		if (ok) { related_pick(rel, 0, out_pick, out_thumb); result = PLAY_PICK; }
 		else result = PLAY_BACK;
+	}
+
+	/* Anotar en el historial hasta donde se vio (completo si termino). */
+	{
+		double dur_t = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
+		double end_t = player_time(pl);
+		if (player_state(pl) == PL_ENDED || result == PLAY_NEXT) end_t = dur_t;
+		if (end_t >= 1 || saved >= 0) {
+			watch_record(v, (int)end_t, (int)dur_t);
+			watch_save();
+			history_dirty = 1;
+		}
 	}
 
 	related_stop(rel);
@@ -602,6 +646,12 @@ static void change_setting(int dir)
 	case SET_REGION:   cfg.region = cycle(cfg.region, region_count, dir); break;
 	case SET_AUTOPLAY: cfg.autoplay = !cfg.autoplay; break;
 	case SET_TEST:     connection_test(); return;
+	case SET_CLEAR_WATCH:
+		watch_clear();
+		watch_save();
+		history_dirty = 1;
+		snprintf(app.toast, sizeof(app.toast), "Historial de videos borrado");
+		return;
 	case SET_CLEAR_HIST:
 		hist_clear();
 		hist_save();
@@ -633,20 +683,37 @@ static void open_keyboard(void)
 	keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
 }
 
-static int grid_input(results_t *r, int pressed, int is_search)
+enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY };
+
+static int grid_input(results_t *r, int pressed, int mode)
 {
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
+	int is_search = mode == GRID_SEARCH;
 
 	if (pressed & BTN_Y) { open_keyboard(); return 1; }
 	if (pressed & BTN_X) {
-		if (is_search) { if (cfg.last_query[0]) do_search(cfg.last_query); }
-		else load_home();
+		if (mode == GRID_HISTORY) {
+			if (r->count) {
+				watch_remove(r->sel);
+				watch_save();
+				int keep = r->sel;
+				rebuild_history();
+				r->sel = keep < r->count ? keep : r->count - 1;
+				if (r->sel < 0) r->sel = 0;
+				snprintf(app.toast, sizeof(app.toast), "Quitado del historial");
+			}
+		} else if (is_search) {
+			if (cfg.last_query[0]) do_search(cfg.last_query);
+		} else {
+			load_home();
+		}
 		return 1;
 	}
 	if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
 	if (r->error[0] || r->count == 0) {
 		if (pressed & BTN_A) {
-			if (is_search) open_keyboard(); else load_home();
+			if (is_search) open_keyboard();
+			else if (mode == GRID_HOME) load_home();
 			return 1;
 		}
 		if (pressed & BTN_LEFT) { app.zone = ZONE_MENU; return 1; }
@@ -726,7 +793,7 @@ static int handle_input(int pressed)
 
 	switch (app.section) {
 	case SEC_HOME:
-		return grid_input(&app.home, pressed, 0);
+		return grid_input(&app.home, pressed, GRID_HOME);
 	case SEC_SEARCH:
 		if (app.search_box_focus) {
 			if (pressed & (BTN_A | BTN_Y)) { open_keyboard(); return 1; }
@@ -734,7 +801,7 @@ static int handle_input(int pressed)
 			if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
 			return 0;
 		}
-		return grid_input(&app.search, pressed, 1);
+		return grid_input(&app.search, pressed, GRID_SEARCH);
 	case SEC_SETTINGS:
 		if ((pressed & BTN_UP) && app.set_sel > 0) { app.set_sel--; return 1; }
 		if ((pressed & BTN_DOWN) && app.set_sel < SET_COUNT - 1) { app.set_sel++; return 1; }
@@ -742,7 +809,7 @@ static int handle_input(int pressed)
 		if (pressed & BTN_A) { change_setting(+1); return 1; }
 		if (pressed & BTN_LEFT) {
 			if (app.set_sel == SET_TEST || app.set_sel == SET_PLAYTEST || app.set_sel == SET_DISPLAY ||
-			    app.set_sel == SET_CLEAR_HIST) {
+			    app.set_sel == SET_CLEAR_HIST || app.set_sel == SET_CLEAR_WATCH) {
 				app.zone = ZONE_MENU;
 				return 1;
 			}
@@ -751,6 +818,8 @@ static int handle_input(int pressed)
 		}
 		if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
 		return 0;
+	case SEC_HISTORY:
+		return grid_input(&app.history, pressed, GRID_HISTORY);
 	default:
 		if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
 		return 0;
@@ -766,6 +835,7 @@ int main(void)
 	plat_log("xenoncast: XenonCast v" APP_VERSION " arrancando");
 	config_load();
 	hist_load();
+	watch_load();
 	if (plat_init(err, sizeof(err)) != 0) {
 		plat_log("xenoncast: %s", err);
 		return 1;
@@ -812,6 +882,10 @@ int main(void)
 			if (!(pressed & BTN_BACK)) quit_armed = 0;
 			if (app.section == SEC_HOME && !app.home.loaded)
 				load_home();
+			if (app.section == SEC_HISTORY && history_dirty) {
+				rebuild_history();
+				r = 1;
+			}
 			if (r || had_toast) ui_draw(&app);
 			continue;
 		}

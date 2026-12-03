@@ -1,9 +1,15 @@
-XenonCast - v0.8.0 (antes NocheTV 360)
+XenonCast - v0.9.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.9): HISTORIAL de videos vistos (seccion Historial del menu).
+  Cada video muestra una barrita violeta con hasta donde llegaste.
+  A = seguir viendo (retoma donde lo dejaste), X = quitarlo del historial.
+  Cualquier video que ya habias empezado retoma solo y avisa
+  "Seguimos desde m:ss" (con Izq vuelves atras si quieres).
+  Ajustes > Borrar historial de videos lo borra todo.
 - NUEVO (0.8): la app ahora se llama XenonCast, con logo propio
   (una X con un nucleo: Xenon es el procesador de la Xbox 360).
   El archivo ahora es xenoncast.xex y tiene Title ID propio: 584E4331.
@@ -52,6 +58,7 @@ Como abrirlo
 3. La primera vez la app crea ahi mismo:
    - xenoncast.cfg  (tus ajustes)
    - xenoncast_busquedas.txt  (busquedas recientes)
+   - xenoncast_historial.txt  (videos vistos y donde los dejaste)
    - xenoncast.log  (registro: si algo falla, sirve para saber que paso)
 
 Controles
@@ -72,7 +79,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.8.0.
+- Fijate que abajo a la izquierda diga v0.9.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

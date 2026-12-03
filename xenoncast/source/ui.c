@@ -9,6 +9,7 @@
 #include "app.h"
 #include "vid.h"
 #include "history.h"
+#include "watched.h"
 
 #define TOP_H   72
 #define FOOT_H  44
@@ -175,7 +176,7 @@ int ui_grid_cols(const app_t *a)
 
 int ui_grid_rows(const app_t *a) { return rows_for(a, ui_grid_cols(a)); }
 
-static void draw_card(int x, int y, int cols, const yt_video *v, const thumb_t *t, int focused)
+static void draw_card(int x, int y, int cols, const yt_video *v, const thumb_t *t, float progress, int focused)
 {
 	int cw = card_w_for(cols), th = thumb_h_for(cols);
 	if (t->state == 1) {
@@ -189,6 +190,11 @@ static void draw_card(int x, int y, int cols, const yt_video *v, const thumb_t *
 		int lw = gfx_text_width(v->length, 1) + 12;
 		gfx_round_rect(x + cw - lw - 8, y + th - 30, lw, 22, 5, 0x000000);
 		gfx_text(x + cw - lw - 2, y + th - 27, v->length, 1, COL_TEXT);
+	}
+	if (progress > 0) {   /* historial: cuanto se vio */
+		int pw = (int)((cw - 24) * (progress > 1 ? 1 : progress));
+		gfx_round_rect(x + 12, y + th - 10, cw - 24, 5, 2, 0x3C3C3C);
+		if (pw > 0) gfx_round_rect_hgrad(x + 12, y + th - 10, pw < 5 ? 5 : pw, 5, 2, 0x5B4BD6, 0xB9A8FF);
 	}
 	if (focused)
 		gfx_round_rect_outline(x - 5, y - 5, cw + 10, th + 10, 16, 3, COL_FOCUS);
@@ -212,7 +218,7 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 		int k = i - first;
 		int x = content_x() + (k % cols) * (card_w_for(cols) + GAP);
 		int y = top + (k / cols) * (card_h_for(cols) + GAP);
-		draw_card(x, y, cols, &r->items[i], &r->thumbs[i], focus && i == r->sel);
+		draw_card(x, y, cols, &r->items[i], &r->thumbs[i], r->progress[i], focus && i == r->sel);
 	}
 	/* indicador de que hay mas abajo */
 	int total_rows = (r->count + cols - 1) / cols;
@@ -263,6 +269,7 @@ static const char *setting_name(int i)
 	case SET_REGION:   return "Región";
 	case SET_AUTOPLAY: return "Reproducción automática";
 	case SET_CLEAR_HIST: return "Borrar búsquedas recientes";
+	case SET_CLEAR_WATCH: return "Borrar historial de videos";
 	case SET_PLAYTEST: return "Probar reproducción";
 	case SET_TEST:     return "Probar conexión";
 	}
@@ -278,6 +285,7 @@ static const char *setting_value(int i)
 	case SET_REGION:   return region_labels[cfg.region];
 	case SET_AUTOPLAY: return cfg.autoplay ? "Sí" : "No";
 	case SET_CLEAR_HIST: { static char b[32]; snprintf(b, sizeof(b), "%d guardadas", hist_count()); return b; }
+	case SET_CLEAR_WATCH: { static char b[32]; snprintf(b, sizeof(b), "%d videos", watch_count()); return b; }
 	case SET_PLAYTEST: return "Pulsa A";
 	case SET_TEST:     return "Pulsa A";
 	}
@@ -293,6 +301,7 @@ static const char *setting_note(int i)
 	case SET_REGION:   return "Idioma y videos de Inicio";
 	case SET_AUTOPLAY: return "Al terminar, sigue con el siguiente de la lista";
 	case SET_CLEAR_HIST: return "Las que salen al lado del teclado";
+	case SET_CLEAR_WATCH: return "La sección Historial y \"seguir donde lo dejaste\"";
 	case SET_PLAYTEST: return "¿YouTube deja descargar videos desde tu casa?";
 	case SET_TEST:     return "Revisa red, DNS y conexión segura";
 	}
@@ -303,7 +312,7 @@ static void draw_settings(const app_t *a)
 {
 	int x = content_x(), w = content_w();
 	int y = TOP_H + 96;
-	int row_h = 46;
+	int row_h = 43;
 	for (int i = 0; i < SET_COUNT; i++) {
 		int sel = (i == a->set_sel);
 		int focus = sel && a->zone == ZONE_CONTENT;
@@ -318,7 +327,7 @@ static void draw_settings(const app_t *a)
 		int vw = gfx_text_width(val, 1);
 		int vx = x + w - vw - 28;
 		color_t vc = focus ? COL_ACCENT : COL_TEXT_DIM;
-		if (i != SET_TEST && i != SET_PLAYTEST && i != SET_DISPLAY && i != SET_CLEAR_HIST && focus) {
+		if (i != SET_TEST && i != SET_PLAYTEST && i != SET_DISPLAY && i != SET_CLEAR_HIST && i != SET_CLEAR_WATCH && focus) {
 			gfx_text(vx - 20, y + 14, "<", 1, vc);
 			gfx_text(x + w - 16, y + 14, ">", 1, vc);
 		}
@@ -386,6 +395,8 @@ void ui_draw(const app_t *a)
 		hints = "A  Entrar    Cruceta  Moverse    Back  Salir";
 	else if (a->section == SEC_SETTINGS)
 		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
+	else if (a->section == SEC_HISTORY)
+		hints = "A  Seguir viendo    X  Quitar del historial    B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
 		hints = "A  Ver video    Y  Buscar    X  Recargar    B  Volver";
 	else
@@ -414,9 +425,13 @@ void ui_draw(const app_t *a)
 			     "Podrás seguir canales sin iniciar sesión. Se guardarán en la consola.");
 		break;
 	case SEC_HISTORY:
-		draw_header("Historial", "Lo último que viste");
-		draw_message(TOP_H + 100, "Llega en la fase 4",
-			     "Aquí aparecerán los videos que reproduzcas.");
+		draw_header("Historial", a->history.count ? "Lo último que viste · la barrita muestra hasta dónde llegaste"
+							 : "Lo último que viste");
+		if (a->history.count == 0)
+			draw_message(TOP_H + 100, "Todavía no has visto videos",
+				     "Los videos que reproduzcas aparecerán aquí, y podrás seguir donde los dejaste.");
+		else
+			draw_results(a, &a->history);
 		break;
 	case SEC_SETTINGS:
 		draw_header("Ajustes", "Configura XenonCast a tu gusto");
@@ -537,8 +552,13 @@ void ui_draw_player_overlay(const player_ui *u)
 	vid_darken(0, 0, W, 76);
 	vid_darken(0, 0, W, 76);
 	gfx_text_fit(40, 18, u->title ? u->title : "", 1, COL_TEXT, W - 80);
-	if (u->channel && u->channel[0])
+	if (u->notice && u->notice[0]) {
+		int nw = gfx_text_width(u->notice, 1) + 24;
+		gfx_round_rect(40, 40, nw, 26, 13, COL_ACCENT_DARK);
+		gfx_text(52, 45, u->notice, 1, 0xB9A8FF);
+	} else if (u->channel && u->channel[0]) {
 		gfx_text_fit(40, 42, u->channel, 1, COL_TEXT_DIM, W - 80);
+	}
 
 	if (u->panel_open) {
 		draw_related_panel(u, W, H);

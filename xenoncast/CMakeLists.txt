@@ -23,6 +23,7 @@ add_executable(xenoncast
 	source/yt.c
 	source/thumbs.c
 	source/history.c
+	source/watched.c
 	source/stream.c
 	source/player.c
 	source/vid.c
@@ -53,4 +54,4 @@ target_link_libraries(xenoncast PRIVATE
 	${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswresample.a ${DEPS}/lib/libavutil.a
 	${DEPS}/lib/libmbedtls.a ${DEPS}/lib/libmbedx509.a ${DEPS}/lib/libmbedcrypto.a)
 
-xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.8.0.0)
+xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.9.0.0)
