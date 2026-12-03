@@ -43,6 +43,25 @@ static bool linked;
 static const char *notice;
 static time_t next_poll;
 
+static void load_link(void)
+{
+    FILE *file = fopen("pairing.txt", "r");
+    if (!file)
+        return;
+    if (fscanf(file, "%32[A-Za-z0-9_-]", key) != 1 || strlen(key) != 32)
+        key[0] = '\0';
+    fclose(file);
+}
+
+static bool save_link(void)
+{
+    FILE *file = fopen("pairing.txt", "w");
+    if (!file)
+        return false;
+    const bool written = fputs(key, file) >= 0;
+    return fclose(file) == 0 && written;
+}
+
 static bool read_config(void)
 {
     char address[32];
@@ -157,8 +176,11 @@ static void update_pairing(void)
             linked = false;
         } else if (job.action == STATUS && !strcmp(reply, "LINKED")) {
             qr_size = 0;
+            if (!linked && !save_link())
+                notice = "La vinculación no se pudo guardar en el disco.";
             linked = true;
         } else if (job.action == DELETE && !strcmp(reply, "OK")) {
+            remove("pairing.txt");
             key[0] = '\0';
             qr_size = 0;
             linked = false;
@@ -166,6 +188,7 @@ static void update_pairing(void)
             if (!strcmp(reply, "CHECK"))
                 notice = "Comprobando tu cuenta...";
         } else if (job.action == STATUS && reply[0]) {
+            remove("pairing.txt");
             key[0] = '\0';
             qr_size = 0;
             linked = false;
@@ -221,6 +244,8 @@ static void draw_ui(enum page page, bool configured)
     } else if (!configured) {
         xsdk_text_draw(90, 275, 2, WHITE, "Falta configurar el servicio");
         xsdk_text_draw(90, 345, 1, MUTED, "Guarda la IP local en bridge.txt junto a este .xex.");
+    } else if (key[0]) {
+        xsdk_text_draw(90, 275, 2, WHITE, "Comprobando la vinculación...");
     } else {
         xsdk_text_draw(90, 275, 2, GREEN, job.active ? "Conectando..." : "[A] Generar código QR");
     }
@@ -232,6 +257,8 @@ static void draw_ui(enum page page, bool configured)
 int main(void)
 {
     const bool configured = read_config();
+    if (configured)
+        load_link();
     if (!NT_SUCCESS(xsdk_gpu_open()))
         return 1;
     uint32_t width = 0, height = 0;

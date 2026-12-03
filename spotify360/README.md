@@ -41,6 +41,8 @@ exclusivo de la red local y no se reenvía a Internet.
 El QR vence a los cinco minutos. El servicio usa OAuth con PKCE y comprueba la
 cuenta mediante la API oficial de Spotify. La consola solo recibe el QR y el
 estado de la vinculación. Los tokens se quedan en la memoria del servicio.
-X cierra la sesión de Sala 360. Reiniciar el servicio borra las sesiones.
+Sala 360 guarda un identificador de sesión junto al XEX para recuperar la
+vinculación al volver a abrir la app. La sesión dura hasta doce horas y termina
+si pulsas X o reinicias el servicio.
 Para revocar también el permiso concedido en Spotify, usa la
 [página de aplicaciones de tu cuenta](https://www.spotify.com/account/apps/).
