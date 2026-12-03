@@ -7,6 +7,7 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,7 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     val folders = remember(revision) { vm.grantedFolders() }
     var changing by remember { mutableStateOf<Uri?>(null) }
     var removing by remember { mutableStateOf<AppViewModel.GrantedFolder?>(null) }
+    var diag by remember { mutableStateOf<String?>(null) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val uri = result.data?.data
@@ -182,6 +184,7 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
                             }
                         }
                         TextButton(onClick = { changing = null; launchPicker(androidFolder()) }) { Text("Carpeta Android entera (móvil)") }
+                        TextButton(onClick = { diag = androidDataDiagnosis(pickerContext) }) { Text("Diagnóstico del permiso") }
                     }
                 }
             }
@@ -205,6 +208,17 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
         }
     }
 
+    diag?.let { text ->
+        val clip = androidx.compose.ui.platform.LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { diag = null },
+            title = { Text("Diagnóstico") },
+            text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { Text(text, style = MaterialTheme.typography.bodySmall) } },
+            confirmButton = { TextButton(onClick = { clip.setText(androidx.compose.ui.text.AnnotatedString(text)) }) { Text("Copiar") } },
+            dismissButton = { TextButton(onClick = { diag = null }) { Text("Cerrar") } },
+        )
+    }
+
     removing?.let { f ->
         AlertDialog(
             onDismissRequest = { removing = null },
@@ -215,4 +229,40 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
             dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancelar") } },
         )
     }
+}
+
+
+/**
+ * Prueba, con cada permiso de Android/… guardado, varias formas de listar su contenido y cuenta lo que devuelve.
+ * Sirve para saber cuál funciona en este móvil.
+ */
+private fun androidDataDiagnosis(ctx: android.content.Context): String {
+    val sb = StringBuilder()
+    val cr = ctx.contentResolver
+    val grants = cr.persistedUriPermissions.filter { DocumentsContract.getTreeDocumentId(it.uri).contains("Android") }
+    if (grants.isEmpty()) return "No hay ningún permiso de Android/data, Android/obb o Android guardado."
+    for (g in grants) {
+        val tree = g.uri
+        val doc = DocumentsContract.getTreeDocumentId(tree)
+        sb.append("Permiso: ").append(doc.replace("\u200B", "[invisible]")).append('\n')
+        val clean = doc.replace("\u200B", "")
+        val candidates = linkedSetOf(doc, clean, "$clean/", doc.trimEnd('/') + "/")
+        for (parent in candidates) {
+            val label = parent.replace("\u200B", "[invisible]")
+            try {
+                val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parent)
+                val names = ArrayList<String>()
+                cr.query(uri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { c ->
+                    while (c.moveToNext()) names.add(c.getString(0) + " (" + c.getString(1).replace("\u200B", "[invisible]") + ")")
+                }
+                sb.append("  · ").append(label).append(": ").append(names.size).append(" elementos")
+                if (names.isNotEmpty()) sb.append(" → ").append(names.take(4).joinToString(", "))
+                sb.append('\n')
+            } catch (e: Throwable) {
+                sb.append("  · ").append(label).append(": ERROR ").append(e.javaClass.simpleName).append(": ").append(e.message?.take(120)).append('\n')
+            }
+        }
+        sb.append('\n')
+    }
+    return sb.toString()
 }
