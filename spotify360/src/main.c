@@ -288,7 +288,12 @@ static void draw_settings(const struct navigation *nav, bool configured)
         const int y = 194 + row * 120;
         const bool focused = nav->in_content && (int)nav->setting == item;
         if (item == UNLINK) {
-            button(350, y, 75, labels[item], focused && linked, true);
+            if (linked) {
+                button(350, y, 75, labels[item], focused, true);
+            } else {
+                panel(350, y, 75, 3, focused ? 0xFF56343Bu : 0xFF34252Au);
+                xsdk_text_draw(370, y + 10, 2, focused ? WHITE : MUTED, labels[item]);
+            }
             xsdk_text_draw(370, y + 68, 1, linked ? RED : MUTED, descriptions[item]);
         } else {
             panel(350, y, 75, 5, focused ? FOCUS : PANEL);
@@ -361,7 +366,7 @@ static void draw_ui(const struct navigation *nav, bool configured)
         const bool current = i == (int)nav->page;
         const int y = 176 + i * 68;
         if (current)
-            panel(60, y, 24, 3, nav->in_content ? PANEL : FOCUS);
+            panel(60, y, 27, 3, nav->in_content ? PANEL : FOCUS);
         xsdk_text_draw(76, y + 10, 2, current ? GREEN : MUTED, page_names[i]);
     }
     xsdk_text_draw(76, 565, 1, linked ? GREEN : MUTED, linked ? "Spotify vinculado" : "Sin cuenta vinculada");
@@ -396,7 +401,8 @@ static void draw_ui(const struct navigation *nav, bool configured)
         break;
     }
     const char *footer = nav->view == MAIN && !nav->in_content
-        ? "↑ ↓  Navegar     A  Abrir     Back  Salir"
+        ? (nav->page == HOME || nav->page == SETTINGS
+            ? "↑ ↓  Navegar     A  Abrir     Back  Salir" : "↑ ↓  Navegar     Back  Salir")
         : "Cruceta  Mover     A  Seleccionar     B  Volver     Back  Salir";
     xsdk_text_draw(350, 654, 1, MUTED, footer);
 }
