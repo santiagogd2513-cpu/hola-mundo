@@ -10,6 +10,7 @@
 #include "vid.h"
 #include "history.h"
 #include "watched.h"
+#include "subs.h"
 
 #define TOP_H   72
 #define FOOT_H  44
@@ -151,7 +152,7 @@ static void draw_message(int y, const char *title, const char *body)
 
 static int grid_top(const app_t *a)
 {
-	return TOP_H + 92 + (a->section == SEC_SEARCH ? 64 : 0);
+	return TOP_H + 92 + (a->section == SEC_SEARCH && !a->chan_open ? 64 : 0);
 }
 
 static int card_w_for(int cols)  { return (content_w() - GAP * (cols - 1)) / cols; }
@@ -234,7 +235,8 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 
 static void draw_results(const app_t *a, const results_t *r)
 {
-	int focus = (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus));
+	int focus = a->chan_open ||
+		    (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus));
 	if (r->error[0])
 		draw_message(grid_top(a), "No se pudo cargar", r->error);
 	else if (r->loaded && r->count == 0)
@@ -388,6 +390,26 @@ void ui_draw(const app_t *a)
 		return;
 	}
 
+	if (a->chan_open) {
+		int following = subs_has(a->chan_id);
+		draw_chrome(a, following ? "A  Ver video    Y  Dejar de seguir    X  Recargar    B  Volver"
+					 : "A  Ver video    Y  Seguir canal    X  Recargar    B  Volver");
+		char sub[96];
+		snprintf(sub, sizeof(sub), "%s", following ? "Siguiendo · sus videos nuevos salen en Suscripciones"
+						     : "Canal · pulsa Y para seguirlo");
+		draw_header(a->chan_name[0] ? a->chan_name : "Canal", sub);
+		if (following) {
+			int tw = gfx_text_width(a->chan_name[0] ? a->chan_name : "Canal", 2);
+			int bx = content_x() + tw + 18;
+			gfx_round_rect(bx, TOP_H + 22, 108, 28, 14, COL_ACCENT_DARK);
+			gfx_text(bx + 14, TOP_H + 28, "Siguiendo", 1, 0xB9A8FF);
+		}
+		draw_results(a, &a->channel);
+		draw_toast(a);
+		gfx_present();
+		return;
+	}
+
 	const char *hints;
 	if (a->kb_open)
 		hints = "";
@@ -396,9 +418,11 @@ void ui_draw(const app_t *a)
 	else if (a->section == SEC_SETTINGS)
 		hints = "Izq/Der  Cambiar    A  Siguiente opción    B  Volver";
 	else if (a->section == SEC_HISTORY)
-		hints = "A  Seguir viendo    X  Quitar del historial    B  Volver";
+		hints = "A  Seguir viendo    RB  Canal    X  Quitar del historial    B  Volver";
+	else if (a->section == SEC_SUBS)
+		hints = subs_count() ? "A  Ver video    RB  Canal    X  Actualizar    B  Volver" : "B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
-		hints = "A  Ver video    Y  Buscar    X  Recargar    B  Volver";
+		hints = "A  Ver video    RB  Canal    Y  Buscar    X  Recargar    B  Volver";
 	else
 		hints = "B  Volver";
 
@@ -420,9 +444,17 @@ void ui_draw(const app_t *a)
 		}
 		break;
 	case SEC_SUBS:
-		draw_header("Suscripciones", "Tus canales, guardados en la consola");
-		draw_message(TOP_H + 100, "Llega en la fase 4",
-			     "Podrás seguir canales sin iniciar sesión. Se guardarán en la consola.");
+		if (subs_count() == 0) {
+			draw_header("Suscripciones", "Los canales que sigues, sin cuenta de Google");
+			draw_message(TOP_H + 100, "Todavía no sigues ningún canal",
+				     "En cualquier video pulsa RB para abrir su canal, y ahí pulsa Y para seguirlo. "
+				     "Lo nuevo de tus canales aparecerá aquí.");
+		} else {
+			char sub[96];
+			snprintf(sub, sizeof(sub), "Lo nuevo de los %d canales que sigues", subs_count());
+			draw_header("Suscripciones", sub);
+			draw_results(a, &a->subs);
+		}
 		break;
 	case SEC_HISTORY:
 		draw_header("Historial", a->history.count ? "Lo último que viste · la barrita muestra hasta dónde llegaste"

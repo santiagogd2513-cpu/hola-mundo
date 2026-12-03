@@ -55,6 +55,16 @@ static void parse_video(const cJSON *r, yt_video *v)
 	if (!v->views[0])
 		get_text(cJSON_GetObjectItemCaseSensitive(r, "viewCountText"), v->views, sizeof(v->views));
 	get_text(cJSON_GetObjectItemCaseSensitive(r, "publishedTimeText"), v->published, sizeof(v->published));
+
+	/* id del canal: shortBylineText.runs[0].navigationEndpoint.browseEndpoint.browseId */
+	const char *keys[] = { "shortBylineText", "ownerText", "longBylineText" };
+	for (int k = 0; k < 3 && !v->channel_id[0]; k++) {
+		const cJSON *runs = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, keys[k]), "runs");
+		const cJSON *nav = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(runs, 0), "navigationEndpoint");
+		const cJSON *be = cJSON_GetObjectItemCaseSensitive(nav, "browseEndpoint");
+		const cJSON *id = cJSON_GetObjectItemCaseSensitive(be, "browseId");
+		if (cJSON_IsString(id)) snprintf(v->channel_id, sizeof(v->channel_id), "%s", id->valuestring);
+	}
 }
 
 /* Recorre todo el JSON buscando tarjetas de video. */
@@ -79,8 +89,35 @@ static void walk(const cJSON *node, yt_video *out, int max, int *count)
 	}
 }
 
-/* Busca la marca de "siguiente pagina" (continuationCommand.token). */
+static const char *find_any_token(const cJSON *node);
+
+/* Busca la marca de "siguiente pagina": primero la del bloque "cargar mas"
+ * (continuationItemRenderer), si no, cualquier continuationCommand.token. */
+static const char *find_more_token(const cJSON *node)
+{
+	if (!node) return NULL;
+	if (cJSON_IsObject(node)) {
+		const cJSON *ci = cJSON_GetObjectItemCaseSensitive(node, "continuationItemRenderer");
+		if (ci) {
+			const char *t = find_any_token(ci);
+			if (t) return t;
+		}
+	}
+	const cJSON *child;
+	cJSON_ArrayForEach(child, node) {
+		const char *t = find_more_token(child);
+		if (t) return t;
+	}
+	return NULL;
+}
+
 static const char *find_token(const cJSON *node)
+{
+	const char *t = find_more_token(node);
+	return t ? t : find_any_token(node);
+}
+
+static const char *find_any_token(const cJSON *node)
 {
 	if (!node) return NULL;
 	if (cJSON_IsObject(node)) {
@@ -90,7 +127,7 @@ static const char *find_token(const cJSON *node)
 	}
 	const cJSON *child;
 	cJSON_ArrayForEach(child, node) {
-		const char *t = find_token(child);
+		const char *t = find_any_token(child);
 		if (t) return t;
 	}
 	return NULL;
@@ -209,6 +246,106 @@ int yt_related(const char *video_id, const char *hl, const char *gl,
 	for (int i = 0; i < count; i++)
 		if (strcmp(out[i].id, video_id) != 0) out[k++] = out[i];
 	return k;
+}
+
+/* ------------------------------------------------------------------ */
+/* Canales                                                             */
+/* ------------------------------------------------------------------ */
+
+#define CHANNEL_VIDEOS_TAB "EgZ2aWRlb3PyBgQKAjoA"   /* pestaña "Videos" */
+
+static int browse_call(const char *channel_id, const char *token, const char *hl, const char *gl,
+		       yt_video *out, int max, char *name, int namelen,
+		       char *next, int nextlen, char *err, int errlen)
+{
+	cJSON *req = cJSON_CreateObject();
+	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
+	cJSON *client = cJSON_AddObjectToObject(ctx, "client");
+	cJSON_AddStringToObject(client, "clientName", CLIENT_NAME);
+	cJSON_AddStringToObject(client, "clientVersion", CLIENT_VERSION);
+	cJSON_AddStringToObject(client, "hl", hl);
+	cJSON_AddStringToObject(client, "gl", gl);
+	if (visitor_data[0]) cJSON_AddStringToObject(client, "visitorData", visitor_data);
+	if (token) {
+		cJSON_AddStringToObject(req, "continuation", token);
+	} else {
+		cJSON_AddStringToObject(req, "browseId", channel_id);
+		cJSON_AddStringToObject(req, "params", CHANNEL_VIDEOS_TAB);
+	}
+	char *body = cJSON_PrintUnformatted(req);
+	cJSON_Delete(req);
+	if (!body) { snprintf(err, errlen, "Sin memoria"); return -1; }
+
+	http_response res;
+	int r = http_request("POST", "https://www.youtube.com/youtubei/v1/browse?prettyPrint=false",
+		"Content-Type: application/json\r\n"
+		"Origin: https://m.youtube.com\r\n"
+		"X-YouTube-Client-Name: " CLIENT_ID "\r\n"
+		"X-YouTube-Client-Version: " CLIENT_VERSION "\r\n",
+		body, strlen(body), &res, err, errlen);
+	free(body);
+	if (r != 0) return -1;
+	if (res.status != 200) {
+		snprintf(err, errlen, "YouTube respondió %d", res.status);
+		http_response_free(&res);
+		return -1;
+	}
+	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
+	http_response_free(&res);
+	if (!json) { snprintf(err, errlen, "No se entendió la respuesta"); return -1; }
+
+	if (name && namelen > 0) {
+		const cJSON *md = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(json, "metadata"),
+								   "channelMetadataRenderer");
+		const cJSON *t = cJSON_GetObjectItemCaseSensitive(md, "title");
+		if (cJSON_IsString(t)) snprintf(name, namelen, "%s", t->valuestring);
+	}
+	if (next && nextlen > 0) {
+		const char *t = find_token(json);
+		if (t && strlen(t) < (size_t)nextlen) snprintf(next, nextlen, "%s", t);
+		else next[0] = 0;
+	}
+	int count = 0;
+	walk(json, out, max, &count);
+	cJSON_Delete(json);
+	/* En la pagina del canal los videos no traen el canal: se lo ponemos. */
+	for (int i = 0; i < count; i++) {
+		if (!out[i].channel_id[0] && channel_id)
+			snprintf(out[i].channel_id, sizeof(out[i].channel_id), "%s", channel_id);
+		if (!out[i].channel[0] && name && name[0])
+			snprintf(out[i].channel, sizeof(out[i].channel), "%s", name);
+	}
+	return count;
+}
+
+int yt_channel(const char *channel_id, const char *hl, const char *gl, yt_video *out, int max,
+	       char *name, int namelen, char *next, int nextlen, char *err, int errlen)
+{
+	return browse_call(channel_id, NULL, hl, gl, out, max, name, namelen, next, nextlen, err, errlen);
+}
+
+int yt_channel_more(const char *token, const char *hl, const char *gl, yt_video *out, int max,
+		    char *next, int nextlen, char *err, int errlen)
+{
+	return browse_call(NULL, token, hl, gl, out, max, NULL, 0, next, nextlen, err, errlen);
+}
+
+long yt_age_seconds(const char *p)
+{
+	/* "hace 18 horas", "hace 1 día", "hace 2 semanas", "Transmitido hace 3 meses"... */
+	const char *s = strstr(p, "hace ");
+	if (!s) return 2000000000L;
+	s += 5;
+	long n = strtol(s, (char **)&s, 10);
+	if (n <= 0) n = 1;
+	while (*s == ' ') s++;
+	static const struct { const char *u; long sec; } units[] = {
+		{ "segundo", 1 }, { "minuto", 60 }, { "hora", 3600 }, { "d", 86400 },
+		{ "semana", 604800 }, { "mes", 2592000 }, { "año", 31536000 }, { "a", 31536000 },
+	};
+	for (unsigned i = 0; i < sizeof(units) / sizeof(units[0]); i++)
+		if (!strncmp(s, units[i].u, strlen(units[i].u))) return n * units[i].sec;
+	return 2000000000L;
 }
 
 void yt_thumb_url(const char *id, char *out, int len)

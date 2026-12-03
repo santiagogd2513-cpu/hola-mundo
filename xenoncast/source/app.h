@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.9.2"
+#define APP_VERSION "0.10.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -14,7 +14,7 @@ typedef struct {
 	yt_video items[MAX_RESULTS];
 	thumb_t thumbs[MAX_RESULTS];
 	float progress[MAX_RESULTS];   /* historial: cuanto se vio (0..1), 0 = nada */
-	char cont[1024];               /* marca para pedir mas resultados ("" = no hay) */
+	char cont[4096];               /* marca para pedir mas resultados ("" = no hay) */
 	int count, sel, scroll;
 	char title[96];
 	char subtitle[96];
@@ -32,7 +32,12 @@ enum {
 
 typedef struct {
 	int section, zone;
-	results_t home, search, history;
+	results_t home, search, history, subs, channel;
+
+	/* Pagina de un canal (se abre encima de la seccion actual) */
+	int chan_open;
+	char chan_id[32];
+	char chan_name[96];
 	int search_box_focus;
 	int kb_open;
 	keyboard_t kb;

@@ -18,5 +18,11 @@ v0.9.2 - Mas resultados
     "Cargando mas videos..." y aparecen 20 mas (hasta 100).
 [ ] El subtitulo de Buscar dice el total nuevo.
 
+v0.10.0 - Canales y suscripciones
+[ ] RB sobre un video abre su canal; bajar carga mas videos del canal.
+[ ] Y en el canal: "Ahora sigues a..."; otra vez: "Dejaste de seguir...".
+[ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
+[ ] Derecha al final de una fila pasa a la fila de abajo.
+
 Aurora
 [ ] Import\584E4331\cover.png + Multimedia > Importar: aparece la portada.

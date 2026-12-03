@@ -21,9 +21,11 @@
 #include "player.h"
 #include "history.h"
 #include "watched.h"
+#include "subs.h"
 
 static app_t app;
 static int history_dirty = 1;   /* rehacer la lista de Historial al mostrarla */
+static int subs_dirty = 1;      /* volver a pedir lo nuevo de los canales seguidos */
 static int quit_armed;   /* Back en el menu: una vez avisa, dos veces sale */
 
 /* --- Estado de red ---------------------------------------------------- */
@@ -102,11 +104,12 @@ static void do_search(const char *q)
 static void load_more(results_t *r)
 {
 	char err[160];
-	static yt_video page[30];
+	static yt_video page[40];
 	if (!r->cont[0] || r->count >= MAX_RESULTS || !net_is_up()) return;
 	ui_draw_loading(&app, "Cargando más videos...");
-	int n = yt_search_more(r->cont, "es", config_region_code(), page, 30,
-			       r->cont, sizeof(r->cont), err, sizeof(err));
+	int n = r == &app.channel
+		? yt_channel_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err))
+		: yt_search_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err));
 	if (n < 0) {
 		plat_log("xenoncast: mas resultados: %s", err);
 		snprintf(app.toast, sizeof(app.toast), "No se pudieron cargar más videos");
@@ -128,6 +131,114 @@ static void load_more(results_t *r)
 	if (r == &app.search)
 		snprintf(app.search.subtitle, sizeof(app.search.subtitle),
 			 "%d resultados para \"%.60s\"", r->count, cfg.last_query);
+}
+
+/* --- Canales y suscripciones ------------------------------------------- */
+
+static void open_channel_id(const char *id, const char *name)
+{
+	char err[160], chname[96];
+	results_t *r = &app.channel;
+	snprintf(app.chan_id, sizeof(app.chan_id), "%s", id);
+	snprintf(app.chan_name, sizeof(app.chan_name), "%s", name ? name : "");
+	app.chan_open = 1;
+	results_clear(r);
+	r->loaded = 1;
+	if (!net_is_up()) {
+		snprintf(r->error, sizeof(r->error), "Sin red: revisa la conexión de la consola.");
+		return;
+	}
+	ui_draw_loading(&app, "Abriendo el canal...");
+	chname[0] = 0;
+	int n = yt_channel(id, "es", config_region_code(), r->items, MAX_RESULTS, chname, sizeof(chname),
+			   r->cont, sizeof(r->cont), err, sizeof(err));
+	if (n < 0) {
+		snprintf(r->error, sizeof(r->error), "%s", err);
+		return;
+	}
+	r->count = n;
+	if (chname[0]) snprintf(app.chan_name, sizeof(app.chan_name), "%s", chname);
+}
+
+static void open_channel(const yt_video *v)
+{
+	if (!v->channel_id[0]) {
+		snprintf(app.toast, sizeof(app.toast), "Este video no trae el enlace a su canal");
+		return;
+	}
+	open_channel_id(v->channel_id, v->channel);
+}
+
+static void close_channel(void)
+{
+	app.chan_open = 0;
+	results_clear(&app.channel);
+}
+
+static void toggle_follow(void)
+{
+	if (!app.chan_id[0]) return;
+	if (subs_has(app.chan_id)) {
+		subs_remove(app.chan_id);
+		snprintf(app.toast, sizeof(app.toast), "Dejaste de seguir a %.80s", app.chan_name);
+	} else if (subs_count() >= SUBS_MAX) {
+		snprintf(app.toast, sizeof(app.toast), "Ya sigues %d canales, el máximo", SUBS_MAX);
+		return;
+	} else {
+		subs_add(app.chan_id, app.chan_name);
+		snprintf(app.toast, sizeof(app.toast), "Ahora sigues a %.80s", app.chan_name);
+	}
+	subs_save();
+	subs_dirty = 1;
+}
+
+/* Lo nuevo de los canales seguidos, mezclado del mas reciente al mas viejo. */
+#define SUBS_PER_CHANNEL 8
+static void load_subs(void)
+{
+	static yt_video all[SUBS_MAX * SUBS_PER_CHANNEL];
+	static yt_video page[30];
+	static long age[SUBS_MAX * SUBS_PER_CHANNEL];
+	char err[160], msg[96];
+	results_t *r = &app.subs;
+	int total = 0, failed = 0;
+
+	results_clear(r);
+	r->loaded = 1;
+	subs_dirty = 0;
+	if (!net_is_up()) {
+		snprintf(r->error, sizeof(r->error), "Sin red: revisa la conexión de la consola.");
+		return;
+	}
+	for (int i = 0; i < subs_count(); i++) {
+		snprintf(msg, sizeof(msg), "Actualizando suscripciones (%d de %d)...", i + 1, subs_count());
+		ui_draw_loading(&app, msg);
+		char name[96];
+		snprintf(name, sizeof(name), "%s", subs_name(i));
+		int n = yt_channel(subs_id(i), "es", config_region_code(), page, 30, name, sizeof(name),
+				   NULL, 0, err, sizeof(err));
+		if (n < 0) { failed++; plat_log("xenoncast: canal %s: %s", subs_id(i), err); continue; }
+		for (int k = 0; k < n && k < SUBS_PER_CHANNEL; k++) {
+			all[total] = page[k];
+			age[total] = yt_age_seconds(page[k].published);
+			total++;
+		}
+	}
+	/* ordenar por antiguedad (insercion: son pocos) */
+	for (int i = 1; i < total; i++) {
+		yt_video v = all[i];
+		long a = age[i];
+		int j = i - 1;
+		while (j >= 0 && age[j] > a) { all[j + 1] = all[j]; age[j + 1] = age[j]; j--; }
+		all[j + 1] = v;
+		age[j + 1] = a;
+	}
+	r->count = total < MAX_RESULTS ? total : MAX_RESULTS;
+	memcpy(r->items, all, sizeof(yt_video) * r->count);
+	if (failed && total == 0)
+		snprintf(r->error, sizeof(r->error), "No se pudieron cargar tus canales. Pulsa X para reintentar.");
+	else if (failed)
+		snprintf(app.toast, sizeof(app.toast), "%d canales no respondieron", failed);
 }
 
 /* Rehace la lista de Historial desde lo guardado. */
@@ -154,6 +265,8 @@ static int load_next_thumb(void)
 	if (app.section == SEC_HOME) r = &app.home;
 	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
 	else if (app.section == SEC_HISTORY) r = &app.history;
+	else if (app.section == SEC_SUBS) r = &app.subs;
+	if (app.chan_open) r = &app.channel;
 	if (!r || !r->count) return 0;
 
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
@@ -728,16 +841,25 @@ static void open_keyboard(void)
 	keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
 }
 
-enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY };
+enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY, GRID_SUBS, GRID_CHANNEL };
 
 static int grid_input(results_t *r, int pressed, int mode)
 {
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
 	int is_search = mode == GRID_SEARCH;
 
-	if (pressed & BTN_Y) { open_keyboard(); return 1; }
+	if (mode == GRID_CHANNEL) {
+		if (pressed & (BTN_B | BTN_BACK)) { close_channel(); return 1; }
+		if (pressed & BTN_Y) { toggle_follow(); return 1; }
+		if (pressed & BTN_X) { open_channel_id(app.chan_id, app.chan_name); return 1; }
+	} else {
+		if ((pressed & BTN_RB) && r->count && !r->error[0]) { open_channel(&r->items[r->sel]); return 1; }
+		if (pressed & BTN_Y) { open_keyboard(); return 1; }
+	}
 	if (pressed & BTN_X) {
-		if (mode == GRID_HISTORY) {
+		if (mode == GRID_SUBS) {
+			load_subs();
+		} else if (mode == GRID_HISTORY) {
 			if (r->count) {
 				watch_remove(r->sel);
 				watch_save();
@@ -756,6 +878,7 @@ static int grid_input(results_t *r, int pressed, int mode)
 	}
 	if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
 	if (r->error[0] || r->count == 0) {
+		if (mode == GRID_CHANNEL) return 0;
 		if (pressed & BTN_A) {
 			if (is_search) open_keyboard();
 			else if (mode == GRID_HOME) load_home();
@@ -769,10 +892,15 @@ static int grid_input(results_t *r, int pressed, int mode)
 	int col = r->sel % cols, row = r->sel / cols;
 	int moved = 0;
 	if (pressed & BTN_LEFT) {
-		if (col == 0) { app.zone = ZONE_MENU; return 1; }
+		if (col == 0) {
+			if (mode == GRID_CHANNEL) return 0;
+			app.zone = ZONE_MENU;
+			return 1;
+		}
 		r->sel--; moved = 1;
 	} else if (pressed & BTN_RIGHT) {
-		if (col < cols - 1 && r->sel + 1 < r->count) { r->sel++; moved = 1; }
+		/* Derecha sigue de corrido: al final de una fila pasa a la siguiente. */
+		if (r->sel + 1 < r->count) { r->sel++; moved = 1; }
 	} else if (pressed & BTN_UP) {
 		if (row > 0) { r->sel -= cols; moved = 1; }
 		else if (is_search) { app.search_box_focus = 1; return 1; }
@@ -788,7 +916,7 @@ static int grid_input(results_t *r, int pressed, int mode)
 		if (row < r->scroll) r->scroll = row;
 		if (row >= r->scroll + rows) r->scroll = row - rows + 1;
 		/* En la ultima fila: pedir 20 mas (si YouTube tiene). */
-		if (mode != GRID_HISTORY && row >= (r->count - 1) / cols)
+		if (mode != GRID_HISTORY && mode != GRID_SUBS && row >= (r->count - 1) / cols)
 			load_more(r);
 	}
 	return moved;
@@ -816,6 +944,9 @@ static int handle_input(int pressed)
 		}
 		return r == KB_CHANGED;
 	}
+
+	if (app.chan_open)
+		return grid_input(&app.channel, pressed, GRID_CHANNEL);
 
 	if (app.zone == ZONE_MENU) {
 		if ((pressed & BTN_UP) && app.section > 0) { app.section--; return 1; }
@@ -868,6 +999,12 @@ static int handle_input(int pressed)
 		return 0;
 	case SEC_HISTORY:
 		return grid_input(&app.history, pressed, GRID_HISTORY);
+	case SEC_SUBS:
+		if (subs_count() == 0) {
+			if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
+			return 0;
+		}
+		return grid_input(&app.subs, pressed, GRID_SUBS);
 	default:
 		if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
 		return 0;
@@ -884,6 +1021,7 @@ int main(void)
 	config_load();
 	hist_load();
 	watch_load();
+	subs_load();
 	if (plat_init(err, sizeof(err)) != 0) {
 		plat_log("xenoncast: %s", err);
 		return 1;
@@ -939,6 +1077,11 @@ int main(void)
 				load_home();
 			if (app.section == SEC_HISTORY && history_dirty) {
 				rebuild_history();
+				r = 1;
+			}
+			if (app.section == SEC_SUBS && app.zone == ZONE_CONTENT && !app.chan_open &&
+			    subs_count() > 0 && subs_dirty) {
+				load_subs();
 				r = 1;
 			}
 			if (r || had_toast) ui_draw(&app);

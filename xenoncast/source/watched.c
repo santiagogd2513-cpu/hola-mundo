@@ -43,6 +43,7 @@ void watch_load(void)
 		snprintf(e->v.length, sizeof(e->v.length), "%s", field(&p));
 		snprintf(e->v.title, sizeof(e->v.title), "%s", field(&p));
 		snprintf(e->v.channel, sizeof(e->v.channel), "%s", field(&p));
+		snprintf(e->v.channel_id, sizeof(e->v.channel_id), "%s", field(&p));
 		if (e->v.id[0]) count++;
 	}
 	fclose(f);
@@ -54,8 +55,8 @@ int watch_save(void)
 	if (!f) return -1;
 	for (int i = 0; i < count; i++) {
 		const watch_entry *e = &items[i];
-		fprintf(f, "%s\t%d\t%d\t%s\t%s\t%s\n", e->v.id, e->pos, e->dur,
-			e->v.length, e->v.title, e->v.channel);
+		fprintf(f, "%s\t%d\t%d\t%s\t%s\t%s\t%s\n", e->v.id, e->pos, e->dur,
+			e->v.length, e->v.title, e->v.channel, e->v.channel_id);
 	}
 	fclose(f);
 	return 0;

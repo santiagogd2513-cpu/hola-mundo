@@ -1,9 +1,16 @@
-XenonCast - v0.9.2 (antes NocheTV 360)
+XenonCast - v0.10.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.10): CANALES Y SUSCRIPCIONES, sin cuenta de Google.
+  En cualquier video pulsa RB para abrir su canal (todos sus videos).
+  En el canal, Y = seguir / dejar de seguir.
+  La seccion Suscripciones junta lo nuevo de los canales que sigues,
+  del mas reciente al mas viejo (X = actualizar). Hasta 40 canales.
+- NUEVO (0.10): en las cuadriculas, derecha al final de una fila pasa a
+  la siguiente (ya no hay que bajar).
 - NUEVO (0.9.2): mas resultados. Al bajar hasta la ultima fila de Inicio o
   de una busqueda, se cargan 20 videos mas solos (hasta 100).
 - ARREGLADO (0.9.1): abrir la Guia de la Xbox (boton Xbox) ya no congela
@@ -63,11 +70,13 @@ Como abrirlo
    - xenoncast.cfg  (tus ajustes)
    - xenoncast_busquedas.txt  (busquedas recientes)
    - xenoncast_historial.txt  (videos vistos y donde los dejaste)
+   - xenoncast_canales.txt  (canales que sigues)
    - xenoncast.log  (registro: si algo falla, sirve para saber que paso)
 
 Controles
 ---------
 Cruceta / stick : moverse
+RB              : abrir el canal del video elegido
 A               : entrar / elegir / ver video
 B               : volver
 Y               : buscar (abre el teclado)
@@ -83,7 +92,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.9.2.
+- Fijate que abajo a la izquierda diga v0.10.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.
