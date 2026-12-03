@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: spotify360-xex-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   XSDK_REF: 9e6de98f6b5d737bce0fecd2864edae94bdd2637

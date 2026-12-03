@@ -21,10 +21,23 @@
 #define GREEN 0xFF1ED760u
 #define WHITE 0xFFF5F7F5u
 #define MUTED 0xFFABB9B1u
-#define BACKGROUND 0xFF101714u
+#define BACKGROUND 0xFF111614u
+#define PANEL 0xFF1B2520u
+#define FOCUS 0xFF263D31u
+#define RED 0xFFFF737Cu
 
 enum action { PAIR_NEW, PAIR_STATUS, PAIR_DELETE };
-enum page { HOME, ACCOUNT };
+enum page { HOME, SEARCH, LIBRARY, PLAYER, SETTINGS, PAGE_COUNT };
+enum setting { LINK, CONNECTION, CONTROLS, UNLINK, SETTING_COUNT };
+enum view { MAIN, ACCOUNT, HELP_CONNECTION, HELP_CONTROLS, CONFIRM_UNLINK };
+
+struct navigation {
+    enum page page;
+    enum view view;
+    enum setting setting;
+    bool in_content;
+    bool confirm_yes;
+};
 
 static struct sockaddr_in bridge;
 static struct {
@@ -183,6 +196,8 @@ static void update_pairing(void)
             remove("pairing.txt");
             key[0] = '\0';
             qr_size = 0;
+            if (linked)
+                notice = "Cuenta desvinculada.";
             linked = false;
         } else if (job.action == PAIR_STATUS && (!strcmp(reply, "WAIT") || !strcmp(reply, "CHECK"))) {
             if (!strcmp(reply, "CHECK"))
@@ -199,6 +214,10 @@ static void update_pairing(void)
         }
         next_poll = time(NULL) + (linked ? 10 : 2);
     }
+}
+
+static void poll_pairing(void)
+{
     if (key[0] && !job.active && time(NULL) >= next_poll) {
         next_poll = time(NULL) + 2;
         submit(PAIR_STATUS);
@@ -208,7 +227,7 @@ static void update_pairing(void)
 static void draw_qr(void)
 {
     const char *glyphs[] = { " ", "▄", "▀", "█" };
-    const int x = 1170 - (int)qr_size * 10;
+    const int x = 1200 - (int)qr_size * 10;
     for (unsigned y = 0; y < qr_size; y += 2) {
         char line[QR_MAX * 3 + 1];
         size_t used = 0;
@@ -221,37 +240,231 @@ static void draw_qr(void)
             used += length;
         }
         line[used] = '\0';
-        xsdk_text_draw(x, 120 + (int)y * 10, 1, WHITE, line);
+        xsdk_text_draw(x, 150 + (int)y * 10, 1, WHITE, line);
     }
 }
 
-static void draw_ui(enum page page, bool configured)
+static const char *const page_names[] = { "Inicio", "Buscar", "Biblioteca", "Reproducción", "Ajustes" };
+
+/* The SDK's full-block glyph provides solid 10 x 20 pixel cells. */
+static void panel(int x, int y, unsigned columns, unsigned rows, uint32_t color)
 {
-    xsdk_text_draw(90, 75, 2, GREEN, "SALA 360");
-    xsdk_text_draw(90, 178, 3, WHITE, page == HOME ? "Tu espacio musical" : "Cuenta de Spotify");
-    if (page == HOME) {
-        xsdk_text_draw(90, 275, 2, MUTED, linked ? "Cuenta vinculada" : "Vincula tu cuenta desde el celular.");
-        xsdk_text_draw(90, 362, 2, GREEN, linked ? "[A] Gestionar cuenta" : "[A] Abrir vinculación");
-    } else if (linked) {
-        xsdk_text_draw(90, 275, 2, GREEN, "Cuenta vinculada");
-        xsdk_text_draw(90, 360, 2, WHITE, "[X] Desvincular");
+    char line[3 * 90 + 1];
+    for (unsigned col = 0; col < columns; ++col)
+        memcpy(line + col * 3, "█", 3);
+    line[columns * 3] = '\0';
+    for (unsigned row = 0; row < rows; ++row)
+        xsdk_text_draw(x, y + (int)row * 20, 1, color, line);
+}
+
+static void button(int x, int y, unsigned columns, const char *label, bool selected, bool danger)
+{
+    const uint32_t fill = danger ? (selected ? RED : 0xFF652631u)
+                                 : (selected ? GREEN : PANEL);
+    panel(x, y, columns, 3, fill);
+    xsdk_text_draw(x + 20, y + 10, 2, selected ? BACKGROUND : WHITE, label);
+}
+
+static void heading(const char *title, const char *subtitle)
+{
+    xsdk_text_draw(350, 78, 3, WHITE, title);
+    if (subtitle)
+        xsdk_text_draw(350, 144, 1, MUTED, subtitle);
+}
+
+static void draw_settings(const struct navigation *nav, bool configured)
+{
+    const char *const labels[] = { "Cuenta de Spotify", "Conexión", "Controles", "Desvincular cuenta" };
+    const char *const descriptions[] = {
+        linked ? "Cuenta vinculada" : "Vincula tu cuenta con un código QR.",
+        configured ? "Dirección del servicio configurada." : "Falta la dirección del servicio local.",
+        "Consulta los botones del mando.",
+        linked ? "Cierra tu sesión en Sala 360." : "Disponible cuando vincules una cuenta.",
+    };
+    heading("Ajustes", "Cuenta, red y mando");
+    const int first = nav->setting == UNLINK ? 1 : 0;
+    for (int row = 0; row < 3; ++row) {
+        const int item = first + row;
+        const int y = 194 + row * 120;
+        const bool focused = nav->in_content && (int)nav->setting == item;
+        if (item == UNLINK) {
+            button(350, y, 75, labels[item], focused && linked, true);
+            xsdk_text_draw(370, y + 68, 1, linked ? RED : MUTED, descriptions[item]);
+        } else {
+            panel(350, y, 75, 5, focused ? FOCUS : PANEL);
+            xsdk_text_draw(370, y + 15, 2, focused ? GREEN : WHITE, labels[item]);
+            xsdk_text_draw(370, y + 64, 1, MUTED, descriptions[item]);
+        }
+    }
+    xsdk_text_draw(350, 568, 1, MUTED, first ? "↑ Más ajustes arriba" : "↓ Más ajustes abajo");
+    if (job.active && job.action == PAIR_DELETE)
+        xsdk_text_draw(350, 604, 1, MUTED, "Desvinculando cuenta...");
+    else if (notice)
+        xsdk_text_draw(350, 604, 1, MUTED, notice);
+}
+
+static void draw_account(bool configured)
+{
+    heading("Cuenta de Spotify", NULL);
+    if (linked) {
+        xsdk_text_draw(350, 230, 2, GREEN, "Cuenta vinculada");
+        xsdk_text_draw(350, 300, 1, MUTED, "Puedes gestionar tu sesión en Ajustes.");
     } else if (qr_size) {
-        xsdk_text_draw(90, 275, 2, WHITE, "Escanea el código");
-        xsdk_text_draw(90, 335, 1, MUTED, "Abre la cámara de tu celular");
-        xsdk_text_draw(90, 365, 1, MUTED, "y autoriza el acceso en Spotify.");
-        xsdk_text_draw(90, 435, 1, GREEN, "[X] Cancelar código");
+        xsdk_text_draw(350, 245, 2, WHITE, "Escanea el QR");
+        xsdk_text_draw(350, 314, 1, MUTED, "Abre la cámara de tu celular");
+        xsdk_text_draw(350, 345, 1, MUTED, "y autoriza el acceso en Spotify.");
+        button(350, 408, 27, "Cancelar código", true, false);
         draw_qr();
     } else if (!configured) {
-        xsdk_text_draw(90, 275, 2, WHITE, "Falta configurar el servicio");
-        xsdk_text_draw(90, 345, 1, MUTED, "Guarda la IP local en bridge.txt junto a este .xex.");
-    } else if (key[0]) {
-        xsdk_text_draw(90, 275, 2, WHITE, "Comprobando la vinculación...");
+        xsdk_text_draw(350, 230, 2, WHITE, "Configura la conexión");
+        xsdk_text_draw(350, 305, 1, MUTED, "Guarda la IP del servicio en bridge.txt, junto al archivo .xex.");
+    } else if (key[0] || job.active) {
+        xsdk_text_draw(350, 230, 2, WHITE, "Conectando...");
     } else {
-        xsdk_text_draw(90, 275, 2, GREEN, job.active ? "Conectando..." : "[A] Generar código QR");
+        xsdk_text_draw(350, 230, 2, WHITE, "Vincula tu cuenta con el celular");
+        button(350, 320, 32, "Generar código QR", true, false);
     }
-    if (page == ACCOUNT && notice)
-        xsdk_text_draw(90, 510, 1, MUTED, notice);
-    xsdk_text_draw(90, 638, 1, MUTED, page == ACCOUNT ? "[B] Volver     [BACK] Salir" : "[BACK] Salir");
+    if (notice)
+        xsdk_text_draw(350, 560, 1, MUTED, qr_size && strlen(notice) > 34
+            ? "Revisa la conexión." : notice);
+}
+
+static void draw_main(const struct navigation *nav, bool configured)
+{
+    if (nav->page == SETTINGS) {
+        draw_settings(nav, configured);
+        return;
+    }
+    if (nav->page == HOME) {
+        heading("Inicio", "Tu música en la Xbox 360");
+        panel(350, 204, 75, 13, PANEL);
+        xsdk_text_draw(380, 244, 2, WHITE, linked ? "Ya estás vinculado" : "Conecta tu cuenta");
+        xsdk_text_draw(380, 310, 1, MUTED, linked ? "Gestiona tu sesión desde Ajustes."
+                                                : "Usa tu celular para autorizar Sala 360 en Spotify.");
+        button(380, 367, 34, linked ? "Ver cuenta" : "Vincular cuenta", nav->in_content, false);
+        return;
+    }
+    const char *const empty_titles[] = { "", "Busca música", "Tus listas y favoritos", "No hay música sonando" };
+    const char *const empty_details[] = { "", "La búsqueda aún no está disponible en esta versión.",
+        "Las listas y los favoritos aún no se cargan en esta versión.",
+        "La reproducción en la consola aún no está disponible." };
+    heading(page_names[nav->page], NULL);
+    panel(350, 204, 75, 11, PANEL);
+    xsdk_text_draw(380, 250, 2, WHITE, empty_titles[nav->page]);
+    xsdk_text_draw(380, 320, 1, MUTED, empty_details[nav->page]);
+}
+
+static void draw_ui(const struct navigation *nav, bool configured)
+{
+    xsdk_text_draw(72, 78, 2, GREEN, "SALA 360");
+    for (int i = 0; i < PAGE_COUNT; ++i) {
+        const bool current = i == (int)nav->page;
+        const int y = 176 + i * 68;
+        if (current)
+            panel(60, y, 24, 3, nav->in_content ? PANEL : FOCUS);
+        xsdk_text_draw(76, y + 10, 2, current ? GREEN : MUTED, page_names[i]);
+    }
+    xsdk_text_draw(76, 565, 1, linked ? GREEN : MUTED, linked ? "Spotify vinculado" : "Sin cuenta vinculada");
+
+    switch (nav->view) {
+    case MAIN:
+        draw_main(nav, configured);
+        break;
+    case ACCOUNT:
+        draw_account(configured);
+        break;
+    case HELP_CONNECTION:
+        heading("Conexión", "Servicio de vinculación");
+        xsdk_text_draw(350, 220, 2, WHITE, configured ? "Dirección configurada" : "Dirección sin configurar");
+        xsdk_text_draw(350, 291, 1, MUTED, "Conecta la consola y el servicio a la misma red.");
+        xsdk_text_draw(350, 328, 1, MUTED, "Guarda su IP en bridge.txt, junto al archivo .xex.");
+        xsdk_text_draw(350, 365, 1, MUTED, "Reabre Sala 360 después de cambiar la dirección.");
+        break;
+    case HELP_CONTROLS:
+        heading("Controles", "Mando de Xbox 360");
+        xsdk_text_draw(350, 220, 2, WHITE, "Cruceta    Mover el foco");
+        xsdk_text_draw(350, 290, 2, WHITE, "A          Seleccionar");
+        xsdk_text_draw(350, 360, 2, WHITE, "B          Volver");
+        xsdk_text_draw(350, 430, 2, WHITE, "Back       Salir de Sala 360");
+        break;
+    case CONFIRM_UNLINK:
+        heading("Desvincular cuenta", NULL);
+        xsdk_text_draw(350, 224, 2, WHITE, "¿Cerrar sesión en Sala 360?");
+        xsdk_text_draw(350, 290, 1, MUTED, "Puedes vincular tu cuenta de nuevo con un código QR.");
+        button(350, 368, 23, "Cancelar", !nav->confirm_yes, false);
+        button(600, 368, 32, "Desvincular", nav->confirm_yes, true);
+        break;
+    }
+    const char *footer = nav->view == MAIN && !nav->in_content
+        ? "↑ ↓  Navegar     A  Abrir     Back  Salir"
+        : "Cruceta  Mover     A  Seleccionar     B  Volver     Back  Salir";
+    xsdk_text_draw(350, 654, 1, MUTED, footer);
+}
+
+static void handle_input(struct navigation *nav, uint16_t pressed, bool configured)
+{
+    if (nav->view == CONFIRM_UNLINK) {
+        if ((pressed & INPUT_GAMEPAD_B) || !linked) {
+            nav->view = MAIN;
+        } else if (pressed & INPUT_GAMEPAD_DPAD_LEFT) {
+            nav->confirm_yes = false;
+        } else if (pressed & INPUT_GAMEPAD_DPAD_RIGHT) {
+            nav->confirm_yes = true;
+        } else if (pressed & INPUT_GAMEPAD_A) {
+            if (!nav->confirm_yes || !job.active) {
+                if (nav->confirm_yes)
+                    submit(PAIR_DELETE);
+                nav->view = MAIN;
+            }
+        }
+        return;
+    }
+    if (nav->view != MAIN) {
+        if (pressed & INPUT_GAMEPAD_B) {
+            nav->view = MAIN;
+        } else if (nav->view == ACCOUNT && (pressed & INPUT_GAMEPAD_A) && configured && !linked && !job.active) {
+            if (qr_size)
+                submit(PAIR_DELETE);
+            else if (!key[0])
+                submit(PAIR_NEW);
+        }
+        return;
+    }
+    if (!nav->in_content) {
+        if ((pressed & INPUT_GAMEPAD_DPAD_UP) && nav->page > HOME)
+            --nav->page;
+        else if ((pressed & INPUT_GAMEPAD_DPAD_DOWN) && nav->page < PAGE_COUNT - 1)
+            ++nav->page;
+        else if (pressed & (INPUT_GAMEPAD_A | INPUT_GAMEPAD_DPAD_RIGHT)) {
+            if (nav->page == HOME || nav->page == SETTINGS)
+                nav->in_content = true;
+        }
+        return;
+    }
+    if (pressed & (INPUT_GAMEPAD_B | INPUT_GAMEPAD_DPAD_LEFT)) {
+        nav->in_content = false;
+    } else if (nav->page == HOME && (pressed & INPUT_GAMEPAD_A)) {
+        nav->view = ACCOUNT;
+    } else if (nav->page == SETTINGS) {
+        if ((pressed & INPUT_GAMEPAD_DPAD_UP) && nav->setting > LINK)
+            --nav->setting;
+        else if ((pressed & INPUT_GAMEPAD_DPAD_DOWN) && nav->setting < SETTING_COUNT - 1)
+            ++nav->setting;
+        else if (pressed & INPUT_GAMEPAD_A) {
+            switch (nav->setting) {
+            case LINK: nav->view = ACCOUNT; break;
+            case CONNECTION: nav->view = HELP_CONNECTION; break;
+            case CONTROLS: nav->view = HELP_CONTROLS; break;
+            case UNLINK:
+                if (linked && !job.active) {
+                    nav->confirm_yes = false;
+                    nav->view = CONFIRM_UNLINK;
+                }
+                break;
+            case SETTING_COUNT: break;
+            }
+        }
+    }
 }
 
 int main(void)
@@ -271,7 +484,7 @@ int main(void)
         xsdk_gpu_close();
         return 1;
     }
-    enum page page = HOME;
+    struct navigation navigation = {0};
     uint16_t previous = 0;
     int result = 0;
     for (;;) {
@@ -283,23 +496,16 @@ int main(void)
         if (pressed & INPUT_GAMEPAD_BACK)
             break;
         update_pairing();
-        if (pressed & INPUT_GAMEPAD_B) {
-            page = HOME;
-        } else if (pressed & INPUT_GAMEPAD_A) {
-            if (page == HOME)
-                page = ACCOUNT;
-            else if (configured && !job.active && !key[0])
-                submit(PAIR_NEW);
-        } else if ((pressed & INPUT_GAMEPAD_X) && page == ACCOUNT && key[0] && !job.active) {
-            submit(PAIR_DELETE);
-        }
+        handle_input(&navigation, pressed, configured);
+        if (navigation.view != CONFIRM_UNLINK)
+            poll_pairing();
         uint32_t address;
         if (!NT_SUCCESS(xsdk_present_begin(&address, 5000))) {
             result = 1;
             break;
         }
         xsdk_gpu_set_target(width, height);
-        draw_ui(page, configured);
+        draw_ui(&navigation, configured);
         xsdk_gpu_resolve(address, width, height, BACKGROUND);
         xsdk_present_end();
     }

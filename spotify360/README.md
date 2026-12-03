@@ -1,8 +1,12 @@
 # Sala 360 · Fase 1
 
-Aplicación homebrew para Xbox 360 con RGH/JTAG. El mando permite abrir la pantalla
-de cuenta (A), volver (B), cancelar el código o desvincular (X) y salir (Back).
-La fase cubre la interfaz y la vinculación. La reproducción queda para otra fase.
+Aplicación homebrew para Xbox 360 con RGH/JTAG. El menú incluye Inicio, Buscar,
+Biblioteca, Reproducción y Ajustes. La cruceta mueve el foco, A selecciona,
+B vuelve y Back cierra la aplicación. Buscar, Biblioteca y Reproducción muestran
+su estado actual mientras se integran sus funciones.
+
+Para cerrar sesión, entra en **Ajustes**, baja al último botón **Desvincular
+cuenta** y confirma la acción.
 
 ## Compilar
 
@@ -35,14 +39,15 @@ exclusivo de la red local y no se reenvía a Internet.
 
 3. Junto a `spotify360.xex`, crea `bridge.txt` con la IP privada del equipo que
    ejecuta el servicio, por ejemplo `192.168.1.20`.
-4. Abre Sala 360, pulsa A para entrar a la pantalla de cuenta y A para generar
-   el QR. Escanéalo, autoriza el acceso en Spotify y vuelve a la consola.
+4. Abre Sala 360 y selecciona **Vincular cuenta** en Inicio, o **Cuenta de
+   Spotify** en Ajustes. Selecciona **Generar código QR**, escanéalo y autoriza
+   el acceso en Spotify.
 
 El QR vence a los cinco minutos. El servicio usa OAuth con PKCE y comprueba la
 cuenta mediante la API oficial de Spotify. La consola solo recibe el QR y el
 estado de la vinculación. Los tokens se quedan en la memoria del servicio.
 Sala 360 guarda un identificador de sesión junto al XEX para recuperar la
 vinculación al volver a abrir la app. La sesión dura hasta doce horas y termina
-si pulsas X o reinicias el servicio.
+si desvinculas la cuenta o reinicias el servicio.
 Para revocar también el permiso concedido en Spotify, usa la
 [página de aplicaciones de tu cuenta](https://www.spotify.com/account/apps/).
