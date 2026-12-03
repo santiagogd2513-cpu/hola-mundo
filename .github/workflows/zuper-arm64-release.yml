@@ -1,0 +1,77 @@
+name: Build and publish ZUPER TV ARM64 APK
+
+on:
+  push:
+    branches:
+      - codex/nuevo-proyecto-2026-12-02
+    paths:
+      - .github/workflows/zuper-arm64-release.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TAG: zuper-tv-1.55-arm64
+      APK_NAME: ZUPER-TV-1.55-arm64.apk
+      SOURCE_URL: https://d.apkpure.net/b/XAPK/com.zuper.fire?nc=arm64-v8a&sv=32&versionCode=10015
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download ARM64 source and build tools
+        run: |
+          set -euo pipefail
+          mkdir -p tools output signed
+          curl -L --fail --retry 4 --retry-delay 5 "$SOURCE_URL" -o source.xapk
+          curl -L --fail --retry 4             https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar             -o tools/APKEditor.jar
+          curl -L --fail --retry 4             https://github.com/patrickfav/uber-apk-signer/releases/download/v1.3.0/uber-apk-signer-1.3.0.jar             -o tools/uber-apk-signer.jar
+          unzip -t source.xapk
+
+      - name: Merge split APKs
+        run: |
+          set -euo pipefail
+          java -jar tools/APKEditor.jar m             -i source.xapk             -o output/ZUPER-TV-1.55-arm64-unsigned.apk             -extractNativeLibs true             -validate-modules
+
+      - name: Align and sign APK
+        run: |
+          set -euo pipefail
+          java -jar tools/uber-apk-signer.jar             -a output/ZUPER-TV-1.55-arm64-unsigned.apk             -o signed             --allowResign             --verbose
+          signed_apk="$(find signed -maxdepth 1 -name '*-aligned-debugSigned.apk' -print -quit)"
+          test -n "$signed_apk"
+          mv "$signed_apk" "output/$APK_NAME"
+          rm -f output/ZUPER-TV-1.55-arm64-unsigned.apk
+          java -jar tools/uber-apk-signer.jar -a "output/$APK_NAME" -y --verbose
+          sha256sum "output/$APK_NAME" | tee output/SHA256SUMS.txt
+          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/arm64-v8a/.*\.so$')" -gt 0
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZUPER-TV-1.55-arm64
+          path: |
+            output/ZUPER-TV-1.55-arm64.apk
+            output/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Publish direct GitHub Release download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "output/$APK_NAME" output/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG"               "output/$APK_NAME"               output/SHA256SUMS.txt               --target "$GITHUB_SHA"               --title "ZUPER TV 1.55 ARM64"               --notes "APK único para ARM64, generado desde la variante arm64-v8a de ZUPER TV 1.55. El paquete fue unido, alineado y firmado por GitHub Actions."
+          fi
