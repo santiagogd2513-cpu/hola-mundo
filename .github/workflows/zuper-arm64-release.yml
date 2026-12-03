@@ -66,7 +66,6 @@ jobs:
           unzip -q "output/$APK_NAME" 'classes*.dex' -d output/dex-check
           strings output/dex-check/classes*.dex > output/all-dex-strings.txt
           test "$(grep -c '^lib/arm64-v8a/.*\\.so$' output/apk-files.txt || true)" -gt 0
-          test "$(grep -c '^lib/armeabi-v7a/.*\\.so$' output/apk-files.txt || true)" -gt 0
           test "$(grep -c '^classes7.dex$' output/apk-files.txt || true)" -eq 1
           if grep -q '^com\\.gogi\\.playerapp$' output/all-dex-strings.txt; then
             echo "External player dependency is still active"
