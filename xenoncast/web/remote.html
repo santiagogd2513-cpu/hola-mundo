@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>XenonCast Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+body { margin: 0; }
+/* Control remoto de XenonCast: una sola columna pensada para el pulgar,
+   con lo que suena arriba y la busqueda/recomendados debajo.
+   Solo modo oscuro, igual que la app en la consola. */
+:root {
+  --bg: #0f0f12;
+  --surface: #18181d;
+  --card: #222229;
+  --line: #2e2e37;
+  --fg: #f1f1f4;
+  --dim: #a9a9b6;
+  --faint: #70707e;
+  --violet: #8b7cf6;
+  --violet-deep: #5b4bd6;
+  --lilac: #b9a8ff;
+  --tile: #2a2350;
+  --ok: #4ade80;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--fg); }
+body {
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px 40px;
+}
+body::before {
+  content: ""; position: fixed; inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg);
+}
+.wrap { max-width: 520px; margin: 0 auto; display: grid; gap: 18px; }
+h1, h2 { font-family: var(--font-display); margin: 0; text-wrap: balance; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); font-weight: 500; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+:focus-visible { outline: 2px solid var(--lilac); outline-offset: 2px; border-radius: 10px; }
+
+/* Encabezado */
+.top {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 0; background: var(--bg);
+}
+.logo { width: 34px; height: 34px; flex: none; }
+.brand { font-family: var(--font-display); font-weight: 700; font-size: 20px; }
+.brand span { color: var(--violet); }
+.status {
+  margin-left: auto; display: flex; align-items: center; gap: 6px;
+  font-size: 12px; color: var(--dim); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; white-space: nowrap;
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.demo-note {
+  font-size: 13px; color: var(--dim); background: var(--surface);
+  border: 1px dashed var(--line); border-radius: 12px; padding: 10px 12px;
+}
+.demo-note strong { color: var(--lilac); font-weight: 600; }
+
+/* Emparejar */
+.pair { display: grid; gap: 16px; text-align: center; padding: 28px 18px; background: var(--surface); border-radius: 18px; }
+.pair h1 { font-size: 22px; }
+.pair p { margin: 0; color: var(--dim); }
+.code { display: flex; justify-content: center; gap: 10px; }
+.code input {
+  width: 52px; height: 62px; text-align: center; font-family: var(--font-mono); font-size: 26px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+}
+.code input:focus { border-color: var(--violet); outline: none; }
+.err { color: #f87171; font-size: 13px; min-height: 1.2em; }
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--violet); color: #12101f; font-weight: 600;
+  border-radius: 12px; padding: 12px 18px;
+}
+.btn.ghost { background: var(--card); color: var(--fg); }
+
+/* Lo que suena */
+.now { background: var(--surface); border-radius: 18px; padding: 14px; display: grid; gap: 12px; }
+.thumb {
+  aspect-ratio: 16 / 9; max-width: 100%; border-radius: 12px; position: relative; overflow: hidden;
+  display: grid; place-items: center; color: rgba(255,255,255,.85);
+}
+.thumb svg { width: 22%; opacity: .9; }
+.thumb .len {
+  position: absolute; right: 8px; bottom: 8px; font-family: var(--font-mono); font-size: 12px;
+  background: rgba(0,0,0,.75); padding: 1px 6px; border-radius: 5px;
+}
+.now-title { font-weight: 600; font-size: 16px; margin: 0; }
+.now-channel { color: var(--dim); font-size: 13px; margin: 2px 0 0; }
+
+.seek { display: grid; gap: 4px; }
+.seek input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent;
+  --p: 0%; --b: 0%;
+}
+.seek input[type=range]::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px;
+  background:
+    linear-gradient(90deg, var(--violet-deep), var(--lilac)) 0 0 / var(--p) 100% no-repeat,
+    linear-gradient(#6e6e7a, #6e6e7a) 0 0 / var(--b) 100% no-repeat,
+    #3c3c46;
+}
+.seek input[type=range]::-moz-range-track { height: 6px; border-radius: 3px; background: #3c3c46; }
+.seek input[type=range]::-moz-range-progress { height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--violet-deep), var(--lilac)); }
+.seek input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  margin-top: -6px; box-shadow: 0 0 0 5px rgba(91,75,214,.35);
+}
+.seek input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; }
+.times { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
+.times .target { color: var(--lilac); }
+
+.controls { display: flex; justify-content: center; align-items: center; gap: 22px; }
+.round {
+  width: 56px; height: 56px; border-radius: 50%; background: var(--card);
+  display: grid; place-items: center; position: relative;
+}
+.round.main { width: 72px; height: 72px; background: var(--violet); color: #12101f; }
+.round svg { width: 26px; height: 26px; }
+.round.main svg { width: 30px; height: 30px; }
+.round small { position: absolute; bottom: 7px; font-family: var(--font-mono); font-size: 10px; color: var(--dim); }
+.round:active { transform: scale(.95); }
+
+/* Buscar */
+.search { display: flex; gap: 8px; }
+.search input {
+  flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 12px; padding: 12px 14px;
+}
+.search input:focus { border-color: var(--violet); outline: none; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 999px;
+  padding: 6px 12px; font-size: 13px; color: var(--dim);
+}
+.chip:hover { color: var(--fg); border-color: var(--violet); }
+
+/* Listas de videos */
+.list { display: grid; gap: 10px; }
+.row {
+  display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center;
+  text-align: left; background: var(--surface); border-radius: 14px; padding: 8px;
+}
+.row .thumb { border-radius: 9px; }
+.row .thumb svg { width: 30%; }
+.row-title { font-size: 14px; font-weight: 500; margin: 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row-meta { font-size: 12px; color: var(--faint); margin: 4px 0 0; }
+.row-send { font-size: 12px; color: var(--lilac); margin-top: 4px; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.empty { color: var(--dim); font-size: 14px; background: var(--surface); border-radius: 14px; padding: 16px; }
+.linkbtn { font-size: 13px; color: var(--dim); text-decoration: underline; justify-self: center; }
+.section { display: grid; gap: 10px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.count { font-size: 12px; color: var(--faint); }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+  padding: 10px 16px; font-size: 14px; z-index: 20; white-space: nowrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast { animation: rise .2s ease-out; }
+  @keyframes rise { from { transform: translate(-50%, 8px); opacity: 0; } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <rect width="64" height="64" rx="16" fill="#2a2350"/>
+      <g stroke="#8b7cf6" stroke-width="8.5" stroke-linecap="round">
+        <line x1="16" y1="16" x2="26.5" y2="26.5"/><line x1="48" y1="48" x2="37.5" y2="37.5"/>
+        <line x1="48" y1="16" x2="37.5" y2="26.5"/><line x1="16" y1="48" x2="26.5" y2="37.5"/>
+      </g>
+      <circle cx="32" cy="32" r="6" fill="#b9a8ff"/>
+    </svg>
+    <div class="brand">Xenon<span>Cast</span></div>
+    <div class="status" id="status" hidden><span class="dot"></span><span id="status-text">Conectado a la Xbox</span></div>
+  </header>
+
+
+  <!-- Paso 1: emparejar -->
+  <section class="pair" id="pair">
+    <h1>Conecta con tu Xbox</h1>
+    <p>Escribe el código de 4 números que aparece en la tele, en XenonCast.</p>
+    <form id="pair-form" class="code" autocomplete="off">
+      <input id="d1" inputmode="numeric" maxlength="1" aria-label="Primer número">
+      <input id="d2" inputmode="numeric" maxlength="1" aria-label="Segundo número">
+      <input id="d3" inputmode="numeric" maxlength="1" aria-label="Tercer número">
+      <input id="d4" inputmode="numeric" maxlength="1" aria-label="Cuarto número">
+    </form>
+    <p class="err" id="pair-err"></p>
+    <p style="font-size:13px">En la Xbox: XenonCast &gt; Ajustes &gt; Control desde el celular.</p>
+  </section>
+
+  <!-- Paso 2: control -->
+  <div id="remote" hidden style="display:grid;gap:22px">
+    <p class="empty" id="idle" hidden>No hay ningún video en la tele ahora. Busca uno abajo y tócalo para verlo.</p>
+    <section class="now" id="now" aria-label="Ahora en la tele">
+      <h2>Ahora en la tele</h2>
+      <div class="thumb" id="now-thumb"></div>
+      <div>
+        <p class="now-title" id="now-title"></p>
+        <p class="now-channel" id="now-channel"></p>
+      </div>
+      <div class="seek">
+        <input type="range" id="seek" min="0" max="100" value="0" step="1" aria-label="Elegir el momento del video">
+        <div class="times"><span id="t-cur">0:00</span><span id="t-target" class="target"></span><span id="t-dur">0:00</span></div>
+      </div>
+      <div class="controls">
+        <button class="round" id="rew" aria-label="Retroceder 10 segundos">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M11 6v12l-8-6zM20 6v12l-8-6z"/></svg><small>10</small>
+        </button>
+        <button class="round main" id="play" aria-label="Pausar"></button>
+        <button class="round" id="fwd" aria-label="Adelantar 10 segundos">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 6v12l8-6zM13 6v12l8-6z"/></svg><small>10</small>
+        </button>
+      </div>
+      <button class="linkbtn" id="stop" type="button">Cerrar el video en la tele</button>
+    </section>
+
+    <section class="section" aria-label="Buscar">
+      <h2>Buscar y mandar a la tele</h2>
+      <form class="search" id="search-form">
+        <input id="q" type="search" enterkeyhint="search" placeholder="Escribe con el teclado del celular" aria-label="Buscar videos">
+        <button class="btn" type="submit">Buscar</button>
+      </form>
+      <div class="chips" id="recent"></div>
+      <div class="list" id="results"></div>
+    </section>
+
+    <section class="section" aria-label="Recomendados">
+      <div class="section-head" id="related-head"><h2>A continuación</h2><span class="count">Toca uno para verlo en la tele</span></div>
+      <div class="list" id="related"></div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status"></div>
+
+<div class="toast" id="toast" hidden role="status"></div>
+
+<script>
+/* Control remoto real: habla con XenonCast en la Xbox por la red de la casa. */
+const $ = (id) => document.getElementById(id);
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(k); } catch (e) {} },
+};
+let token = store.get("xc-token") || "";
+let recent = [];
+try { recent = JSON.parse(store.get("xc-recent") || "[]"); } catch (e) { recent = []; }
+
+const fmt = (s) => {
+  s = Math.max(0, Math.floor(s || 0));
+  const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+};
+const parseLen = (t) => (t || "").split(":").reduce((a, x) => a * 60 + (parseInt(x, 10) || 0), 0);
+const ICON_PLAY = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4l14 8-14 8z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16" rx="1"/><rect x="14" y="4" width="5" height="16" rx="1"/></svg>';
+
+let toastTimer;
+function toast(msg) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2200);
+}
+
+async function api(path, method = "GET") {
+  const r = await fetch(path, { method, headers: { "X-Token": token }, cache: "no-store" });
+  if (r.status === 403) { showPair(); throw new Error("pair"); }
+  return r.json();
+}
+
+function thumb(el, v) {
+  el.style.background = "linear-gradient(135deg, #2a2350, #5b4bd6)";
+  el.replaceChildren();
+  if (v && v.id) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.loading = "lazy";
+    img.src = `https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg`;
+    el.append(img);
+  }
+  if (v && v.len) {
+    const s = document.createElement("span");
+    s.className = "len";
+    s.textContent = v.len;
+    el.append(s);
+  }
+}
+
+/* ---- Emparejar ---- */
+const digits = ["d1", "d2", "d3", "d4"].map($);
+function showPair() {
+  token = "";
+  store.del("xc-token");
+  $("pair").hidden = false;
+  $("remote").hidden = true;
+  $("status").hidden = true;
+}
+function showRemote() {
+  $("pair").hidden = true;
+  $("remote").hidden = false;
+  $("status").hidden = false;
+}
+digits.forEach((d, i) => {
+  d.addEventListener("input", () => {
+    d.value = d.value.replace(/\D/g, "").slice(0, 1);
+    if (d.value && i < 3) digits[i + 1].focus();
+    const code = digits.map((x) => x.value).join("");
+    if (code.length === 4) pair(code);
+  });
+  d.addEventListener("keydown", (e) => { if (e.key === "Backspace" && !d.value && i > 0) digits[i - 1].focus(); });
+});
+$("pair-form").addEventListener("submit", (e) => e.preventDefault());
+async function pair(code) {
+  try {
+    const r = await fetch("/api/pair?code=" + encodeURIComponent(code), { method: "POST" });
+    const j = await r.json();
+    if (!j.token) throw new Error(j.error || "Código incorrecto");
+    token = j.token;
+    store.set("xc-token", token);
+    $("pair-err").textContent = "";
+    showRemote();
+    toast("Conectado a la Xbox");
+    poll();
+  } catch (e) {
+    $("pair-err").textContent = "Ese código no coincide con el de la tele. Revísalo y vuelve a intentar.";
+    digits.forEach((x) => (x.value = ""));
+    digits[0].focus();
+  }
+}
+
+/* ---- Estado de la tele ---- */
+let dragging = false, last = null;
+function render(s) {
+  last = s;
+  $("idle").hidden = !!s.active;
+  $("now").hidden = !s.active;
+  if (s.active) {
+    const v = s.video;
+    if ($("now-thumb").dataset.id !== v.id) { thumb($("now-thumb"), v); $("now-thumb").dataset.id = v.id; }
+    $("now-title").textContent = v.title;
+    $("now-channel").textContent = v.channel;
+    const dur = s.duration || parseLen(v.len) || 1;
+    const seek = $("seek");
+    seek.max = Math.floor(dur);
+    if (!dragging) { seek.value = Math.floor(s.time); $("t-target").textContent = ""; }
+    $("t-cur").textContent = fmt(s.time);
+    $("t-dur").textContent = fmt(dur);
+    const p = (dragging ? seek.value : s.time) / dur * 100;
+    seek.style.setProperty("--p", p + "%");
+    seek.style.setProperty("--b", p + "%");
+    const play = $("play");
+    play.innerHTML = s.paused ? ICON_PLAY : ICON_PAUSE;
+    play.setAttribute("aria-label", s.paused ? "Reproducir" : "Pausar");
+  }
+  const rel = s.related || [];
+  $("related-head").hidden = rel.length === 0;
+  const ids = rel.map((v) => v.id).join(",");
+  if ($("related").dataset.ids !== ids) {
+    $("related").dataset.ids = ids;
+    $("related").replaceChildren(...rel.map(row));
+  }
+}
+async function poll() {
+  if (!token) return;
+  try { render(await api("/api/state")); } catch (e) {}
+}
+setInterval(() => { if (!document.hidden) poll(); }, 1000);
+
+/* ---- Listas ---- */
+function row(v) {
+  const b = document.createElement("button");
+  b.className = "row";
+  b.type = "button";
+  const th = document.createElement("div");
+  th.className = "thumb";
+  thumb(th, v);
+  const info = document.createElement("div");
+  info.innerHTML = '<p class="row-title"></p><p class="row-meta"></p><p class="row-send">Ver en la tele</p>';
+  info.querySelector(".row-title").textContent = v.title;
+  info.querySelector(".row-meta").textContent = v.channel + (v.len ? " · " + v.len : "");
+  b.append(th, info);
+  b.addEventListener("click", () => playOnTv(v));
+  return b;
+}
+async function playOnTv(v) {
+  const q = new URLSearchParams({ id: v.id, title: v.title, channel: v.channel || "", cid: v.cid || "", len: v.len || "" });
+  try { await api("/api/play?" + q, "POST"); toast("Enviado a la tele"); } catch (e) { if (e.message !== "pair") toast("No se pudo enviar a la tele"); }
+  window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+function renderRecent() {
+  $("recent").replaceChildren(...recent.map((q) => {
+    const c = document.createElement("button");
+    c.className = "chip";
+    c.type = "button";
+    c.textContent = q;
+    c.addEventListener("click", () => { $("q").value = q; search(q); });
+    return c;
+  }));
+}
+async function search(q) {
+  q = q.trim();
+  if (!q) return;
+  recent = [q, ...recent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 6);
+  store.set("xc-recent", JSON.stringify(recent));
+  renderRecent();
+  $("results").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "Buscando en YouTube desde la Xbox..." }));
+  try {
+    const j = await api("/api/search?q=" + encodeURIComponent(q));
+    if (j.error) throw new Error(j.error);
+    const list = j.results || [];
+    $("results").replaceChildren(...(list.length ? list.map(row) : [Object.assign(document.createElement("p"), { className: "empty", textContent: "Sin resultados. Prueba con otras palabras." })]));
+  } catch (e) {
+    if (e.message !== "pair") $("results").replaceChildren(Object.assign(document.createElement("p"), { className: "empty", textContent: "No se pudo buscar: " + e.message }));
+  }
+}
+
+/* ---- Controles ---- */
+async function cmd(c) { try { await api("/api/cmd?c=" + c, "POST"); setTimeout(poll, 250); } catch (e) {} }
+$("play").addEventListener("click", () => cmd("toggle"));
+$("rew").addEventListener("click", () => cmd("rew"));
+$("fwd").addEventListener("click", () => cmd("fwd"));
+$("stop").addEventListener("click", () => { cmd("stop"); toast("Video cerrado en la tele"); });
+const seek = $("seek");
+seek.addEventListener("input", () => {
+  dragging = true;
+  $("t-target").textContent = "Ir a " + fmt(seek.value);
+  if (last) render(last);
+});
+seek.addEventListener("change", () => {
+  dragging = false;
+  cmd("seek&t=" + seek.value);
+  toast("Saltando a " + fmt(seek.value));
+});
+$("search-form").addEventListener("submit", (e) => { e.preventDefault(); search($("q").value); });
+
+/* Arranque */
+renderRecent();
+if (token) { showRemote(); poll(); } else { showPair(); digits[0].focus({ preventScroll: true }); }
+</script>
+</body>
+</html>

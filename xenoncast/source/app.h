@@ -5,7 +5,7 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.10.0"
+#define APP_VERSION "0.11.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -27,12 +27,17 @@ enum { ZONE_MENU, ZONE_CONTENT };
 
 enum {
 	SET_QUALITY, SET_DISPLAY, SET_MARGIN, SET_REGION, SET_AUTOPLAY,
-	SET_CLEAR_HIST, SET_CLEAR_WATCH, SET_PLAYTEST, SET_TEST, SET_COUNT
+	SET_REMOTE, SET_CLEAR_HIST, SET_CLEAR_WATCH, SET_PLAYTEST, SET_TEST, SET_COUNT
 };
 
 typedef struct {
 	int section, zone;
 	results_t home, search, history, subs, channel;
+
+	/* Control desde el celular */
+	int remote_open;        /* pantalla con el QR y el codigo */
+	int remote_clients;     /* celulares conectados */
+	char remote_err[120];   /* si el servidor no pudo arrancar */
 
 	/* Pagina de un canal (se abre encima de la seccion actual) */
 	int chan_open;

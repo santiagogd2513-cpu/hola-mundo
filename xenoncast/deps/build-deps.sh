@@ -23,6 +23,9 @@ STB_COMMIT=6b5799bae8a1fe3792691ef4b72ae26434c3e799
 STB_SHA=dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020
 FFMPEG_VER=7.1.2
 FFMPEG_SHA=089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304
+QR_COMMIT=9a217d443937f60cc56c1458c39a211d7f2d3af5
+QR_C_SHA=6a2b9cc65176f2345dde260c74b6d352627e8a0a6385d086ae0e9c5d0913c70c
+QR_H_SHA=9eb73b8ba0037c86a25979385fd6d21fbfbb89e56853d05ccdcb2d2bb8e00da3
 ZLIB_VER=1.3.1
 ZLIB_SHA=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 CACERT_DATE=2025-12-02
@@ -44,6 +47,8 @@ fetch "https://raw.githubusercontent.com/DaveGamble/cJSON/v$CJSON_VER/cJSON.h" "
 fetch "https://raw.githubusercontent.com/nothings/stb/$STB_COMMIT/stb_image.h" \
 	"stb_image.h" "$STB_SHA"
 fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VER.tar.xz" "ffmpeg-$FFMPEG_VER.tar.xz" "$FFMPEG_SHA"
+fetch "https://raw.githubusercontent.com/nayuki/QR-Code-generator/$QR_COMMIT/c/qrcodegen.c" "qrcodegen.c" "$QR_C_SHA"
+fetch "https://raw.githubusercontent.com/nayuki/QR-Code-generator/$QR_COMMIT/c/qrcodegen.h" "qrcodegen.h" "$QR_H_SHA"
 fetch "https://zlib.net/fossils/zlib-$ZLIB_VER.tar.gz" "zlib-$ZLIB_VER.tar.gz" "$ZLIB_SHA"
 fetch "https://curl.se/ca/cacert-$CACERT_DATE.pem" "cacert.pem" "$CACERT_SHA"
 
@@ -100,6 +105,8 @@ fi
 cp "$DL/cJSON.c" "$OUT/src/"
 cp "$DL/cJSON.h" "$OUT/include/"
 cp "$DL/stb_image.h" "$OUT/include/"
+cp "$DL/qrcodegen.c" "$OUT/src/"
+cp "$DL/qrcodegen.h" "$OUT/include/"
 
 # --- zlib (solo lo necesario para descomprimir gzip) --------------------
 rm -rf "$DL/zlib-$ZLIB_VER" "$OUT/src/zlib"

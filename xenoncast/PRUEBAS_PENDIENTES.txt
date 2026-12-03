@@ -24,5 +24,14 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.11.0 - Control desde el celular
+[ ] Ajustes > Control desde el celular muestra QR, direccion y codigo.
+[ ] El QR abre la pagina en el celular (mismo Wi-Fi).
+    Si no abre: probar escribiendo la direccion a mano.
+[ ] El codigo conecta; arriba en la tele aparece "Celular".
+[ ] Buscar desde el celular y tocar un video: se reproduce en la tele.
+[ ] Pausa, 10 s atras/adelante y la barra funcionan desde el celular.
+[ ] "Cerrar el video en la tele" vuelve a la lista.
+
 Aurora
 [ ] Import\584E4331\cover.png + Multimedia > Importar: aparece la portada.

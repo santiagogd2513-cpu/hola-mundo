@@ -22,6 +22,7 @@
 #include "history.h"
 #include "watched.h"
 #include "subs.h"
+#include "remote.h"
 
 static app_t app;
 static int history_dirty = 1;   /* rehacer la lista de Historial al mostrarla */
@@ -553,6 +554,7 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0, ended_at = 0;
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
 	int autoplay = cfg.autoplay;
+	uint64_t last_publish = 0;
 	for (;;) {
 		/* Guia abierta: pausar el video y seguir presentando cuadros para
 		 * que el sistema la pueda dibujar (si no, todo parece congelado). */
@@ -650,6 +652,40 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		}
 
 		if (u.notice && plat_ms() > notice_until) u.notice = NULL;
+		/* Ordenes del celular */
+		remote_cmd rc;
+		int remote_exit = 0;
+		while (remote_poll(&rc)) {
+			if (rc.type == RC_TOGGLE) player_toggle_pause(pl);
+			else if (rc.type == RC_REW) player_seek_rel(pl, -10);
+			else if (rc.type == RC_FWD) player_seek_rel(pl, +10);
+			else if (rc.type == RC_SEEK) player_seek_abs(pl, rc.t);
+			else if (rc.type == RC_STOP) { result = PLAY_BACK; remote_exit = 1; }
+			else if (rc.type == RC_PLAY) {
+				*out_pick = rc.video;
+				memset(out_thumb, 0, sizeof(*out_thumb));
+				result = PLAY_PICK;
+				remote_exit = 1;
+			}
+			overlay_until = plat_ms() + 4000;
+		}
+		if (remote_exit) break;
+		if (plat_ms() - last_publish > 500) {
+			remote_state rs;
+			memset(&rs, 0, sizeof(rs));
+			rs.active = 1;
+			rs.paused = player_state(pl) == PL_PAUSED;
+			rs.time = player_time(pl);
+			rs.duration = player_duration(pl) > 0 ? player_duration(pl) : ys.length_s;
+			rs.video = *v;
+			pthread_mutex_lock(&rel->lock);
+			for (int i = 0; i < rel->count && i < REMOTE_RELATED; i++) rs.related[i] = rel->items[i];
+			rs.related_count = rel->count < REMOTE_RELATED ? rel->count : REMOTE_RELATED;
+			pthread_mutex_unlock(&rel->lock);
+			remote_publish(&rs);
+			last_publish = plat_ms();
+		}
+
 		int drew = player_tick(pl, 0, 0, W, H);
 		stt = player_state(pl);
 		u.time = player_time(pl);
@@ -714,6 +750,11 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		}
 	}
 
+	{
+		remote_state idle;
+		memset(&idle, 0, sizeof(idle));
+		remote_publish(&idle);
+	}
 	related_stop(rel);
 	job_free(job);
 	return result;
@@ -804,6 +845,9 @@ static void change_setting(int dir)
 	case SET_REGION:   cfg.region = cycle(cfg.region, region_count, dir); break;
 	case SET_AUTOPLAY: cfg.autoplay = !cfg.autoplay; break;
 	case SET_TEST:     connection_test(); return;
+	case SET_REMOTE:
+		app.remote_open = 1;
+		return;
 	case SET_CLEAR_WATCH:
 		watch_clear();
 		watch_save();
@@ -945,6 +989,10 @@ static int handle_input(int pressed)
 		return r == KB_CHANGED;
 	}
 
+	if (app.remote_open) {
+		if (pressed & (BTN_B | BTN_BACK | BTN_A)) { app.remote_open = 0; return 1; }
+		return 0;
+	}
 	if (app.chan_open)
 		return grid_input(&app.channel, pressed, GRID_CHANNEL);
 
@@ -988,7 +1036,7 @@ static int handle_input(int pressed)
 		if (pressed & BTN_A) { change_setting(+1); return 1; }
 		if (pressed & BTN_LEFT) {
 			if (app.set_sel == SET_TEST || app.set_sel == SET_PLAYTEST || app.set_sel == SET_DISPLAY ||
-			    app.set_sel == SET_CLEAR_HIST || app.set_sel == SET_CLEAR_WATCH) {
+			    app.set_sel == SET_CLEAR_HIST || app.set_sel == SET_CLEAR_WATCH || app.set_sel == SET_REMOTE) {
 				app.zone = ZONE_MENU;
 				return 1;
 			}
@@ -1039,6 +1087,8 @@ int main(void)
 			plat_log("xenoncast: HTTPS: %s", err);
 			snprintf(app.toast, sizeof(app.toast), "Error HTTPS: %s", err);
 		}
+		if (remote_start(app.remote_err, sizeof(app.remote_err)) != 0)
+			plat_log("xenoncast: control remoto: %s", app.remote_err);
 	}
 
 	app.section = SEC_HOME;
@@ -1086,6 +1136,27 @@ int main(void)
 			}
 			if (r || had_toast) ui_draw(&app);
 			continue;
+		}
+
+		/* Ordenes del celular con la app en el menu: solo "ver este video". */
+		{
+			remote_cmd rc;
+			int any = 0;
+			while (remote_poll(&rc)) {
+				if (rc.type == RC_PLAY) {
+					static results_t one;
+					results_clear(&one);
+					one.items[0] = rc.video;
+					one.count = 1;
+					app.remote_open = 0;
+					play_from_list(&one, 0);
+					results_clear(&one);
+					any = 1;
+				}
+			}
+			int cl = remote_running() ? remote_clients() : 0;
+			if (cl != app.remote_clients) { app.remote_clients = cl; any = 1; }
+			if (any) { ui_draw(&app); continue; }
 		}
 
 		if (load_next_thumb()) {

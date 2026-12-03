@@ -1,9 +1,19 @@
-XenonCast - v0.10.0 (antes NocheTV 360)
+XenonCast - v0.11.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.11): CONTROL DESDE EL CELULAR (o tablet, o PC).
+  Ajustes > Control desde el celular muestra un codigo QR, la direccion
+  (http://IP-de-la-Xbox:8360) y un codigo de 4 numeros.
+  Con el celular en el mismo Wi-Fi: escaneas el QR, escribes el codigo y
+  listo. Desde el celular puedes buscar con su teclado, mandar videos a la
+  tele, pausar, adelantar/atrasar 10 s, elegir el momento en la barra,
+  cerrar el video y ver los recomendados. No hay que instalar nada:
+  es una pagina web que sirve la propia Xbox. El codigo cambia cada vez
+  que abres XenonCast. Arriba en la tele sale "Celular" cuando hay uno
+  conectado.
 - NUEVO (0.10): CANALES Y SUSCRIPCIONES, sin cuenta de Google.
   En cualquier video pulsa RB para abrir su canal (todos sus videos).
   En el canal, Y = seguir / dejar de seguir.
@@ -92,7 +102,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.10.0.
+- Fijate que abajo a la izquierda diga v0.11.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

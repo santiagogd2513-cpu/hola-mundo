@@ -11,6 +11,9 @@
 #include "history.h"
 #include "watched.h"
 #include "subs.h"
+#include "remote.h"
+#include "net.h"
+#include <qrcodegen.h>
 
 #define TOP_H   72
 #define FOOT_H  44
@@ -95,6 +98,14 @@ static void draw_chrome(const app_t *a, const char *hints)
 	int sx = W - 28 - gfx_text_width(a->net_status, 1);
 	gfx_circle(sx - 14, 36, 5, a->net_ok ? COL_OK : COL_BAD);
 	gfx_text(sx, 28, a->net_status, 1, COL_TEXT_DIM);
+	if (a->remote_clients > 0) {   /* celular conectado */
+		const char *t = "Celular";
+		int px = sx - 40 - gfx_text_width(t, 1) - 20;
+		gfx_round_rect(px, 24, gfx_text_width(t, 1) + 38, 26, 13, COL_ACCENT_DARK);
+		gfx_round_rect_outline(px + 10, 29, 11, 16, 3, 2, 0xB9A8FF);
+		gfx_rect(px + 14, 41, 3, 2, 0xB9A8FF);
+		gfx_text(px + 28, 29, t, 1, 0xB9A8FF);
+	}
 
 	/* Barra lateral */
 	gfx_rect(0, TOP_H + 1, sw, H - TOP_H - 1, COL_SURFACE);
@@ -270,12 +281,18 @@ static const char *setting_name(int i)
 	case SET_MARGIN:   return "Margen de pantalla";
 	case SET_REGION:   return "Región";
 	case SET_AUTOPLAY: return "Reproducción automática";
+	case SET_REMOTE:   return "Control desde el celular";
 	case SET_CLEAR_HIST: return "Borrar búsquedas recientes";
 	case SET_CLEAR_WATCH: return "Borrar historial de videos";
 	case SET_PLAYTEST: return "Probar reproducción";
 	case SET_TEST:     return "Probar conexión";
 	}
 	return "";
+}
+
+static const char *a_remote_value(void)
+{
+	return remote_running() ? "Pulsa A" : "No disponible";
 }
 
 static const char *setting_value(int i)
@@ -286,6 +303,7 @@ static const char *setting_value(int i)
 	case SET_MARGIN:   return margin_labels[cfg.margin];
 	case SET_REGION:   return region_labels[cfg.region];
 	case SET_AUTOPLAY: return cfg.autoplay ? "Sí" : "No";
+	case SET_REMOTE:   return a_remote_value();
 	case SET_CLEAR_HIST: { static char b[32]; snprintf(b, sizeof(b), "%d guardadas", hist_count()); return b; }
 	case SET_CLEAR_WATCH: { static char b[32]; snprintf(b, sizeof(b), "%d videos", watch_count()); return b; }
 	case SET_PLAYTEST: return "Pulsa A";
@@ -302,6 +320,7 @@ static const char *setting_note(int i)
 	case SET_MARGIN:   return "Súbelo si tu tele corta los bordes";
 	case SET_REGION:   return "Idioma y videos de Inicio";
 	case SET_AUTOPLAY: return "Al terminar, sigue con el siguiente de la lista";
+	case SET_REMOTE:   return "Busca y controla los videos desde el teléfono";
 	case SET_CLEAR_HIST: return "Las que salen al lado del teclado";
 	case SET_CLEAR_WATCH: return "La sección Historial y \"seguir donde lo dejaste\"";
 	case SET_PLAYTEST: return "¿YouTube deja descargar videos desde tu casa?";
@@ -314,7 +333,7 @@ static void draw_settings(const app_t *a)
 {
 	int x = content_x(), w = content_w();
 	int y = TOP_H + 96;
-	int row_h = 43;
+	int row_h = 38;
 	for (int i = 0; i < SET_COUNT; i++) {
 		int sel = (i == a->set_sel);
 		int focus = sel && a->zone == ZONE_CONTENT;
@@ -329,7 +348,7 @@ static void draw_settings(const app_t *a)
 		int vw = gfx_text_width(val, 1);
 		int vx = x + w - vw - 28;
 		color_t vc = focus ? COL_ACCENT : COL_TEXT_DIM;
-		if (i != SET_TEST && i != SET_PLAYTEST && i != SET_DISPLAY && i != SET_CLEAR_HIST && i != SET_CLEAR_WATCH && focus) {
+		if (i != SET_TEST && i != SET_PLAYTEST && i != SET_DISPLAY && i != SET_CLEAR_HIST && i != SET_CLEAR_WATCH && i != SET_REMOTE && focus) {
 			gfx_text(vx - 20, y + 14, "<", 1, vc);
 			gfx_text(x + w - 16, y + 14, ">", 1, vc);
 		}
@@ -380,6 +399,61 @@ static void draw_diag(const app_t *a)
 	}
 }
 
+/* Pantalla "Control desde el celular": QR, direccion y codigo. */
+static void draw_remote(const app_t *a)
+{
+	int x = content_x(), w = content_w(), y = TOP_H + 96;
+	draw_header("Control desde el celular", "Busca y controla los videos con el teclado de tu teléfono");
+	if (!remote_running()) {
+		draw_message(y, "El control desde el celular no pudo arrancar",
+			     a->remote_err[0] ? a->remote_err : "Revisa que la consola tenga red y vuelve a abrir la app.");
+		return;
+	}
+	char ip[24], url[64];
+	net_ip_string(ip, sizeof(ip));
+	snprintf(url, sizeof(url), "http://%s:%d", ip, REMOTE_PORT);
+
+	/* QR con la direccion (negro sobre blanco: asi lo leen todas las camaras) */
+	static uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(6)], tmp[qrcodegen_BUFFER_LEN_FOR_VERSION(6)];
+	int qs = 0;
+	if (qrcodegen_encodeText(url, tmp, qr, qrcodegen_Ecc_MEDIUM, 1, 6, qrcodegen_Mask_AUTO, true))
+		qs = qrcodegen_getSize(qr);
+	int box = 300;
+	gfx_round_rect(x, y, box, box, 16, 0xFFFFFF);
+	if (qs > 0) {
+		int mod = (box - 40) / qs, ox = x + (box - mod * qs) / 2, oy = y + (box - mod * qs) / 2;
+		for (int j = 0; j < qs; j++)
+			for (int i = 0; i < qs; i++)
+				if (qrcodegen_getModule(qr, i, j))
+					gfx_rect(ox + i * mod, oy + j * mod, mod, mod, 0x111111);
+	}
+
+	/* Pasos */
+	int tx = x + box + 40, tw = w - box - 40;
+	gfx_text(tx, y + 4, "1. Conecta el celular al mismo Wi-Fi que la Xbox.", 1, COL_TEXT);
+	gfx_text(tx, y + 34, "2. Escanea el código con la cámara, o abre:", 1, COL_TEXT);
+	gfx_round_rect(tx, y + 60, tw, 40, 10, COL_CARD);
+	gfx_text(tx + 16, y + 72, url, 1, 0xB9A8FF);
+	gfx_text(tx, y + 122, "3. Escribe este código en el celular:", 1, COL_TEXT);
+	const char *code = remote_code();
+	for (int i = 0; i < 4 && code[i]; i++) {
+		int cx = tx + i * 70;
+		gfx_round_rect(cx, y + 150, 58, 72, 12, COL_ACCENT_DARK);
+		char d[2] = { code[i], 0 };
+		gfx_text(cx + 13, y + 154, d, 4, COL_TEXT);
+	}
+	char st[96];
+	if (a->remote_clients > 0)
+		snprintf(st, sizeof(st), "%d %s conectado%s", a->remote_clients,
+			 a->remote_clients == 1 ? "celular" : "celulares", a->remote_clients == 1 ? "" : "s");
+	else
+		snprintf(st, sizeof(st), "Esperando un celular...");
+	gfx_circle(tx + 6, y + 258, 5, a->remote_clients > 0 ? COL_OK : COL_TEXT_FAINT);
+	gfx_text(tx + 20, y + 250, st, 1, COL_TEXT_DIM);
+	gfx_text_wrap(x, y + box + 26, "El código cambia cada vez que abres XenonCast. Solo funciona dentro de tu casa: "
+		      "el celular le habla directo a la Xbox, sin servidores de nadie.", 1, COL_TEXT_FAINT, w, 2, 20);
+}
+
 void ui_draw(const app_t *a)
 {
 	if (a->diag_open) {
@@ -390,6 +464,13 @@ void ui_draw(const app_t *a)
 		return;
 	}
 
+	if (a->remote_open) {
+		draw_chrome(a, "B  Volver");
+		draw_remote(a);
+		draw_toast(a);
+		gfx_present();
+		return;
+	}
 	if (a->chan_open) {
 		int following = subs_has(a->chan_id);
 		draw_chrome(a, following ? "A  Ver video    Y  Dejar de seguir    X  Recargar    B  Volver"

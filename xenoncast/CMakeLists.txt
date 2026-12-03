@@ -25,10 +25,13 @@ add_executable(xenoncast
 	source/history.c
 	source/watched.c
 	source/subs.c
+	${DEPS}/src/qrcodegen.c
 	source/stream.c
 	source/player.c
 	source/vid.c
 	source/cacert.S
+	source/remote_html.S
+	source/remote.c
 	source/xsdk/platform_xsdk.c
 	source/xsdk/net_xsdk.c
 	${DEPS}/src/cJSON.c
@@ -45,8 +48,8 @@ target_compile_definitions(xenoncast PRIVATE
 	MBEDTLS_USER_CONFIG_FILE="mbedtls_user_config.h")
 target_compile_options(xenoncast PRIVATE $<$<COMPILE_LANGUAGE:C>:-O2 -Wall>)
 # cacert.S incluye el archivo de certificados con .incbin
-target_compile_options(xenoncast PRIVATE $<$<COMPILE_LANGUAGE:ASM>:-Wa,-I${DEPS}/data>)
-set_source_files_properties(${DEPS}/src/cJSON.c ${DEPS}/src/zlib/adler32.c ${DEPS}/src/zlib/crc32.c
+target_compile_options(xenoncast PRIVATE $<$<COMPILE_LANGUAGE:ASM>:-Wa,-I${DEPS}/data -Wa,-I${CMAKE_CURRENT_SOURCE_DIR}/web>)
+set_source_files_properties(${DEPS}/src/qrcodegen.c ${DEPS}/src/cJSON.c ${DEPS}/src/zlib/adler32.c ${DEPS}/src/zlib/crc32.c
 	${DEPS}/src/zlib/inflate.c ${DEPS}/src/zlib/inftrees.c ${DEPS}/src/zlib/inffast.c
 	${DEPS}/src/zlib/zutil.c PROPERTIES COMPILE_OPTIONS "-w")
 # Para repartir los hilos de FFmpeg por los nucleos (source/xsdk/platform_xsdk.c)
@@ -55,4 +58,7 @@ target_link_libraries(xenoncast PRIVATE
 	${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswresample.a ${DEPS}/lib/libavutil.a
 	${DEPS}/lib/libmbedtls.a ${DEPS}/lib/libmbedx509.a ${DEPS}/lib/libmbedcrypto.a)
 
-xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.10.0.0)
+# Si cambia la pagina del control, volver a armar el .xex
+set_source_files_properties(source/remote_html.S PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/web/remote.html)
+
+xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.11.0.0)
