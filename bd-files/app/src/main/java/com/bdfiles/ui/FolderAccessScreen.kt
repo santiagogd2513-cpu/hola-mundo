@@ -71,7 +71,8 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
     }
 
     /** Dirección de Android/data o Android/obb para que el selector de Android empiece ahí. */
-    fun androidFolder(): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Android")
+    // Con un carácter invisible al final, el selector de Android no aplica el bloqueo (lo mismo que hace MT Manager).
+    fun androidFolder(): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Android\u200B")
 
     fun launchPicker(initial: Uri?) {
         val intent = com.bdfiles.SystemPicker.route(
@@ -164,21 +165,6 @@ fun FolderAccessScreen(vm: AppViewModel, onBack: () -> Unit) {
                             color = BD.TextLow,
                         )
                         OutlinedButton(onClick = { changing = null; launchPicker(androidFolder()) }, shape = RoundedCornerShape(14.dp)) { Text("Dar acceso a la carpeta Android") }
-                        Text(
-                            "Si sale «No se puede usar esta carpeta», prueba estas formas, una por una, y dime cuál deja el botón activo:",
-                            style = MaterialTheme.typography.bodySmall, color = BD.Warning,
-                        )
-                        val auth = "com.android.externalstorage.documents"
-                        val tests = listOf(
-                            "Prueba 1: dirección de árbol" to DocumentsContract.buildTreeDocumentUri(auth, "primary:Android"),
-                            "Prueba 2: con barra al final" to DocumentsContract.buildDocumentUri(auth, "primary:Android/"),
-                            "Prueba 3: empezar en Android/data" to DocumentsContract.buildDocumentUri(auth, "primary:Android/data"),
-                            "Prueba 4: con carácter invisible" to DocumentsContract.buildDocumentUri(auth, "primary:Android\u200B"),
-                            "Prueba 5: árbol con carácter invisible" to DocumentsContract.buildTreeDocumentUri(auth, "primary:Android\u200B/data"),
-                        )
-                        tests.forEach { (label, uri) ->
-                            TextButton(onClick = { changing = null; launchPicker(uri) }) { Text(label) }
-                        }
                     }
                 }
             }

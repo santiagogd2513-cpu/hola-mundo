@@ -31,15 +31,17 @@ class AndroidDataSafSource(
             .mapNotNull { p ->
                 val doc = runCatching { DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull() ?: return@mapNotNull null
                 if (!doc.startsWith("primary:")) return@mapNotNull null
-                val rel = doc.removePrefix("primary:").trim('/')
+                // El permiso puede venir con el carácter invisible del truco: se quita para comparar rutas.
+                val rel = doc.removePrefix("primary:").replace("\u200B", "").trim('/')
                 // Vale el permiso de la carpeta Android entera (como hace MT Manager) o uno más concreto dentro de ella.
                 if (rel != "Android" && !rel.startsWith("Android/")) return@mapNotNull null
                 val src = cache.getOrPut(p.uri.toString()) {
                     SafSource(context, p.uri, rel, "saf:" + p.uri).also { ss ->
                         // Con el permiso de Android, data y obb existen aunque el selector no los liste.
                         if (rel == "Android") {
-                            ss.seedDocId("/data", "primary:Android/data")
-                            ss.seedDocId("/obb", "primary:Android/obb")
+                            // Mismo identificador que tiene el permiso (con o sin el carácter invisible) + la subcarpeta.
+                            ss.seedDocId("/data", "$doc/data")
+                            ss.seedDocId("/obb", "$doc/obb")
                         }
                     }
                 }
