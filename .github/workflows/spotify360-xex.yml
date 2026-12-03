@@ -51,10 +51,9 @@ jobs:
       - name: Build PowerPC toolchain
         if: steps.toolchain-cache.outputs.cache-hit != 'true'
         env:
-          PREFIX: ${{ env.HOME }}/xsdk-gcc
           WORK: ${{ runner.temp }}/xsdk-gcc-work
         run: |
-          JOBS="$(nproc)" bash .xsdk/tools/toolchain/build.sh
+          PREFIX="$HOME/xsdk-gcc" JOBS="$(nproc)" bash .xsdk/tools/toolchain/build.sh
 
       - name: Build xsdk runtime
         run: |
