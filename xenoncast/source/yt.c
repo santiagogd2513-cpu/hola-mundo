@@ -255,7 +255,7 @@ int yt_related(const char *video_id, const char *hl, const char *gl,
 #define CHANNEL_VIDEOS_TAB "EgZ2aWRlb3PyBgQKAjoA"   /* pestaña "Videos" */
 
 static int browse_call(const char *channel_id, const char *token, const char *hl, const char *gl,
-		       yt_video *out, int max, char *name, int namelen,
+		       yt_video *out, int max, char *name, int namelen, char *avatar, int avatarlen,
 		       char *next, int nextlen, char *err, int errlen)
 {
 	cJSON *req = cJSON_CreateObject();
@@ -300,6 +300,25 @@ static int browse_call(const char *channel_id, const char *token, const char *hl
 		const cJSON *t = cJSON_GetObjectItemCaseSensitive(md, "title");
 		if (cJSON_IsString(t)) snprintf(name, namelen, "%s", t->valuestring);
 	}
+	if (avatar && avatarlen > 0) {
+		/* metadata.channelMetadataRenderer.avatar.thumbnails[0].url, "...=s900-c-k-..." */
+		const cJSON *md = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(json, "metadata"),
+								   "channelMetadataRenderer");
+		const cJSON *th = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(md, "avatar"),
+								   "thumbnails");
+		const cJSON *u = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(th, 0), "url");
+		avatar[0] = 0;
+		if (cJSON_IsString(u)) {
+			const char *url = u->valuestring;
+			const char *eq = strrchr(url, '=');
+			const char *slash = strrchr(url, '/');
+			int base = eq && eq > slash ? (int)(eq - url) : (int)strlen(url);
+			/* Pedirla pequeña (88x88): baja rapido y se decodifica en nada. */
+			if (base + 40 < avatarlen)
+				snprintf(avatar, avatarlen, "%s%.*s=s88-c-k-c0x00ffffff-no-rj",
+					 strncmp(url, "//", 2) ? "" : "https:", base, url);
+		}
+	}
 	if (next && nextlen > 0) {
 		const char *t = find_token(json);
 		if (t && strlen(t) < (size_t)nextlen) snprintf(next, nextlen, "%s", t);
@@ -319,15 +338,17 @@ static int browse_call(const char *channel_id, const char *token, const char *hl
 }
 
 int yt_channel(const char *channel_id, const char *hl, const char *gl, yt_video *out, int max,
-	       char *name, int namelen, char *next, int nextlen, char *err, int errlen)
+	       char *name, int namelen, char *avatar, int avatarlen,
+	       char *next, int nextlen, char *err, int errlen)
 {
-	return browse_call(channel_id, NULL, hl, gl, out, max, name, namelen, next, nextlen, err, errlen);
+	return browse_call(channel_id, NULL, hl, gl, out, max, name, namelen, avatar, avatarlen,
+			   next, nextlen, err, errlen);
 }
 
 int yt_channel_more(const char *token, const char *hl, const char *gl, yt_video *out, int max,
 		    char *next, int nextlen, char *err, int errlen)
 {
-	return browse_call(NULL, token, hl, gl, out, max, NULL, 0, next, nextlen, err, errlen);
+	return browse_call(NULL, token, hl, gl, out, max, NULL, 0, NULL, 0, next, nextlen, err, errlen);
 }
 
 long yt_age_seconds(const char *p)

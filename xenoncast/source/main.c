@@ -108,7 +108,7 @@ static void load_more(results_t *r)
 	static yt_video page[40];
 	if (!r->cont[0] || r->count >= MAX_RESULTS || !net_is_up()) return;
 	ui_draw_loading(&app, "Cargando más videos...");
-	int n = r == &app.channel
+	int n = (r == &app.channel || r == &app.subs_one)
 		? yt_channel_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err))
 		: yt_search_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err));
 	if (n < 0) {
@@ -151,8 +151,9 @@ static void open_channel_id(const char *id, const char *name)
 	}
 	ui_draw_loading(&app, "Abriendo el canal...");
 	chname[0] = 0;
+	app.chan_avatar[0] = 0;
 	int n = yt_channel(id, "es", config_region_code(), r->items, MAX_RESULTS, chname, sizeof(chname),
-			   r->cont, sizeof(r->cont), err, sizeof(err));
+			   app.chan_avatar, sizeof(app.chan_avatar), r->cont, sizeof(r->cont), err, sizeof(err));
 	if (n < 0) {
 		snprintf(r->error, sizeof(r->error), "%s", err);
 		return;
@@ -186,7 +187,8 @@ static void toggle_follow(void)
 		snprintf(app.toast, sizeof(app.toast), "Ya sigues %d canales, el máximo", SUBS_MAX);
 		return;
 	} else {
-		subs_add(app.chan_id, app.chan_name);
+		subs_add(app.chan_id, app.chan_name, app.chan_avatar,
+			 app.channel.count ? app.channel.items[0].id : "");
 		snprintf(app.toast, sizeof(app.toast), "Ahora sigues a %.80s", app.chan_name);
 	}
 	subs_save();
@@ -205,6 +207,11 @@ static void load_subs(void)
 	int total = 0, failed = 0;
 
 	results_clear(r);
+	results_clear(&app.subs_one);
+	for (int i = 0; i < SUBS_MAX; i++) thumb_free(&app.avatars[i]);   /* la lista pudo cambiar */
+	app.subs_view = 0;
+	if (app.subs_list_sel > subs_count()) app.subs_list_sel = 0;
+	app.subs_list_scroll = 0;
 	r->loaded = 1;
 	subs_dirty = 0;
 	if (!net_is_up()) {
@@ -214,11 +221,12 @@ static void load_subs(void)
 	for (int i = 0; i < subs_count(); i++) {
 		snprintf(msg, sizeof(msg), "Actualizando suscripciones (%d de %d)...", i + 1, subs_count());
 		ui_draw_loading(&app, msg);
-		char name[96];
+		char name[96], avatar[320] = "";
 		snprintf(name, sizeof(name), "%s", subs_name(i));
 		int n = yt_channel(subs_id(i), "es", config_region_code(), page, 30, name, sizeof(name),
-				   NULL, 0, err, sizeof(err));
+				   avatar, sizeof(avatar), NULL, 0, err, sizeof(err));
 		if (n < 0) { failed++; plat_log("xenoncast: canal %s: %s", subs_id(i), err); continue; }
+		subs_update(i, name, avatar, n > 0 ? page[0].id : "");
 		for (int k = 0; k < n && k < SUBS_PER_CHANNEL; k++) {
 			all[total] = page[k];
 			age[total] = yt_age_seconds(page[k].published);
@@ -236,10 +244,38 @@ static void load_subs(void)
 	}
 	r->count = total < MAX_RESULTS ? total : MAX_RESULTS;
 	memcpy(r->items, all, sizeof(yt_video) * r->count);
+	subs_save();   /* fotos y nombres al dia */
 	if (failed && total == 0)
 		snprintf(r->error, sizeof(r->error), "No se pudieron cargar tus canales. Pulsa X para reintentar.");
 	else if (failed)
 		snprintf(app.toast, sizeof(app.toast), "%d canales no respondieron", failed);
+}
+
+/* Los videos de un solo canal de la lista, del mas nuevo al mas viejo. */
+static void load_subs_one(int i)
+{
+	char err[160], name[96], avatar[320] = "";
+	results_t *r = &app.subs_one;
+	results_clear(r);
+	r->loaded = 1;
+	app.subs_view = i + 1;
+	if (subs_mark_seen(i)) subs_save();
+	if (!net_is_up()) {
+		snprintf(r->error, sizeof(r->error), "Sin red: revisa la conexión de la consola.");
+		return;
+	}
+	char msg[140];
+	snprintf(msg, sizeof(msg), "Cargando los videos de %.90s...", subs_name(i));
+	ui_draw_loading(&app, msg);
+	snprintf(name, sizeof(name), "%s", subs_name(i));
+	int n = yt_channel(subs_id(i), "es", config_region_code(), r->items, MAX_RESULTS, name, sizeof(name),
+			   avatar, sizeof(avatar), r->cont, sizeof(r->cont), err, sizeof(err));
+	if (n < 0) {
+		snprintf(r->error, sizeof(r->error), "%s", err);
+		return;
+	}
+	r->count = n;
+	subs_update(i, name, avatar, n > 0 ? r->items[0].id : "");
 }
 
 /* Rehace la lista de Historial desde lo guardado. */
@@ -266,7 +302,16 @@ static int load_next_thumb(void)
 	if (app.section == SEC_HOME) r = &app.home;
 	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
 	else if (app.section == SEC_HISTORY) r = &app.history;
-	else if (app.section == SEC_SUBS) r = &app.subs;
+	else if (app.section == SEC_SUBS) {
+		/* primero las fotos de la lista de canales */
+		if (!app.chan_open)
+			for (int i = 0; i < subs_count(); i++)
+				if (app.avatars[i].state == 0 && subs_avatar(i)[0]) {
+					thumb_load_url(subs_avatar(i), &app.avatars[i]);
+					return 1;
+				}
+		r = app.subs_view ? &app.subs_one : &app.subs;
+	}
 	if (app.chan_open) r = &app.channel;
 	if (!r || !r->count) return 0;
 
@@ -774,6 +819,7 @@ static void play_from_list(results_t *r, int idx)
 		const yt_video *next = in_list && idx + 1 < r->count ? &r->items[idx + 1] : NULL;
 		int s2 = slot ^ 1;
 		thumb_free(&picked_thumb[s2]);
+		if (subs_saw_video(cur->channel_id, cur->id)) subs_save();   /* ya vio lo nuevo */
 		int act = play_video(cur, cur_thumb, next, &picked[s2], &picked_thumb[s2]);
 		if (act == PLAY_NEXT && next) {
 			idx++;
@@ -885,7 +931,7 @@ static void open_keyboard(void)
 	keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
 }
 
-enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY, GRID_SUBS, GRID_CHANNEL };
+enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY, GRID_SUBS, GRID_SUBS_ONE, GRID_CHANNEL };
 
 static int grid_input(results_t *r, int pressed, int mode)
 {
@@ -900,9 +946,12 @@ static int grid_input(results_t *r, int pressed, int mode)
 		if ((pressed & BTN_RB) && r->count && !r->error[0]) { open_channel(&r->items[r->sel]); return 1; }
 		if (pressed & BTN_Y) { open_keyboard(); return 1; }
 	}
+	int in_subs = mode == GRID_SUBS || mode == GRID_SUBS_ONE;
 	if (pressed & BTN_X) {
 		if (mode == GRID_SUBS) {
 			load_subs();
+		} else if (mode == GRID_SUBS_ONE) {
+			load_subs_one(app.subs_view - 1);
 		} else if (mode == GRID_HISTORY) {
 			if (r->count) {
 				watch_remove(r->sel);
@@ -920,7 +969,11 @@ static int grid_input(results_t *r, int pressed, int mode)
 		}
 		return 1;
 	}
-	if (pressed & BTN_B) { app.zone = ZONE_MENU; return 1; }
+	if (pressed & BTN_B) {
+		if (in_subs) app.subs_focus = 0;   /* vuelve a la lista de canales */
+		else app.zone = ZONE_MENU;
+		return 1;
+	}
 	if (r->error[0] || r->count == 0) {
 		if (mode == GRID_CHANNEL) return 0;
 		if (pressed & BTN_A) {
@@ -928,7 +981,11 @@ static int grid_input(results_t *r, int pressed, int mode)
 			else if (mode == GRID_HOME) load_home();
 			return 1;
 		}
-		if (pressed & BTN_LEFT) { app.zone = ZONE_MENU; return 1; }
+		if (pressed & BTN_LEFT) {
+			if (in_subs) app.subs_focus = 0;
+			else app.zone = ZONE_MENU;
+			return 1;
+		}
 		if (is_search && (pressed & BTN_UP)) { app.search_box_focus = 1; return 1; }
 		return 0;
 	}
@@ -938,6 +995,7 @@ static int grid_input(results_t *r, int pressed, int mode)
 	if (pressed & BTN_LEFT) {
 		if (col == 0) {
 			if (mode == GRID_CHANNEL) return 0;
+			if (in_subs) { app.subs_focus = 0; return 1; }
 			app.zone = ZONE_MENU;
 			return 1;
 		}
@@ -964,6 +1022,44 @@ static int grid_input(results_t *r, int pressed, int mode)
 			load_more(r);
 	}
 	return moved;
+}
+
+/* Suscripciones: la lista de canales de la izquierda. */
+static int subs_input(int pressed)
+{
+	int n = subs_count() + 1;   /* + "Todos" */
+	if (app.subs_focus == 1) {
+		results_t *r = app.subs_view ? &app.subs_one : &app.subs;
+		return grid_input(r, pressed, app.subs_view ? GRID_SUBS_ONE : GRID_SUBS);
+	}
+	int moved = 0;
+	if ((pressed & BTN_UP) && app.subs_list_sel > 0) { app.subs_list_sel--; moved = 1; }
+	else if ((pressed & BTN_DOWN) && app.subs_list_sel < n - 1) { app.subs_list_sel++; moved = 1; }
+	if (moved) {
+		int rows = ui_subs_list_rows(&app);
+		if (app.subs_list_sel < app.subs_list_scroll) app.subs_list_scroll = app.subs_list_sel;
+		if (app.subs_list_sel >= app.subs_list_scroll + rows) app.subs_list_scroll = app.subs_list_sel - rows + 1;
+		return 1;
+	}
+	if (pressed & BTN_A) {
+		int k = app.subs_list_sel;
+		if (k != app.subs_view || (k && !app.subs_one.loaded)) {
+			if (k == 0) { app.subs_view = 0; results_clear(&app.subs_one); }
+			else load_subs_one(k - 1);
+		}
+		app.subs_focus = 1;
+		return 1;
+	}
+	if (pressed & BTN_RIGHT) { app.subs_focus = 1; return 1; }
+	if (pressed & (BTN_LEFT | BTN_B)) { app.zone = ZONE_MENU; return 1; }
+	if (pressed & BTN_X) { load_subs(); return 1; }
+	if (pressed & BTN_Y) { open_keyboard(); return 1; }
+	if ((pressed & BTN_RB) && app.subs_list_sel > 0) {
+		int i = app.subs_list_sel - 1;
+		open_channel_id(subs_id(i), subs_name(i));
+		return 1;
+	}
+	return 0;
 }
 
 static int handle_input(int pressed)
@@ -1001,6 +1097,7 @@ static int handle_input(int pressed)
 		if ((pressed & BTN_DOWN) && app.section < SEC_COUNT - 1) { app.section++; return 1; }
 		if (pressed & (BTN_RIGHT | BTN_A)) {
 			app.zone = ZONE_CONTENT;
+			if (app.section == SEC_SUBS) app.subs_focus = 0;   /* empieza en la lista */
 			if (app.section == SEC_SEARCH && !app.search.loaded) {
 				open_keyboard();
 			} else if (app.section == SEC_SEARCH) {
@@ -1052,7 +1149,7 @@ static int handle_input(int pressed)
 			if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
 			return 0;
 		}
-		return grid_input(&app.subs, pressed, GRID_SUBS);
+		return subs_input(pressed);
 	default:
 		if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
 		return 0;

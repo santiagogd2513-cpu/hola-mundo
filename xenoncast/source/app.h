@@ -4,8 +4,9 @@
 #include "yt.h"
 #include "thumbs.h"
 #include "keyboard.h"
+#include "subs.h"
 
-#define APP_VERSION "0.11.0"
+#define APP_VERSION "0.12.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -34,6 +35,15 @@ typedef struct {
 	int section, zone;
 	results_t home, search, history, subs, channel;
 
+	/* Suscripciones: a la izquierda la lista de canales ("Todos" arriba),
+	 * a la derecha los videos del que este elegido. */
+	results_t subs_one;            /* videos de un solo canal */
+	int subs_focus;                /* 0 = lista de canales, 1 = videos */
+	int subs_list_sel;             /* 0 = Todos, 1.. = canal (indice + 1) */
+	int subs_list_scroll;
+	int subs_view;                 /* lo que se ve: 0 = Todos, k = canal k-1 */
+	thumb_t avatars[SUBS_MAX];     /* fotos de los canales */
+
 	/* Control desde el celular */
 	int remote_open;        /* pantalla con el QR y el codigo */
 	int remote_clients;     /* celulares conectados */
@@ -43,6 +53,7 @@ typedef struct {
 	int chan_open;
 	char chan_id[32];
 	char chan_name[96];
+	char chan_avatar[320];
 	int search_box_focus;
 	int kb_open;
 	keyboard_t kb;
@@ -96,5 +107,6 @@ void ui_draw_loading(const app_t *a, const char *msg);
 void ui_draw_splash(const char *msg, const char *detail);
 int  ui_grid_cols(const app_t *a);
 int  ui_grid_rows(const app_t *a);
+int  ui_subs_list_rows(const app_t *a);   /* canales que caben en la lista */
 
 #endif

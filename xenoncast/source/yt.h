@@ -24,9 +24,11 @@ int yt_search_more(const char *token, const char *hl, const char *gl,
 		   yt_video *out, int max, char *next, int nextlen, char *err, int errlen);
 
 /* Videos de un canal, del mas nuevo al mas viejo. name: el nombre del canal.
- * next: marca para la pagina siguiente (o NULL). Devuelve cuantos o -1. */
+ * avatar: URL de su foto pequeña (o NULL). next: marca para la pagina
+ * siguiente (o NULL). Devuelve cuantos o -1. */
 int yt_channel(const char *channel_id, const char *hl, const char *gl, yt_video *out, int max,
-	       char *name, int namelen, char *next, int nextlen, char *err, int errlen);
+	       char *name, int namelen, char *avatar, int avatarlen,
+	       char *next, int nextlen, char *err, int errlen);
 int yt_channel_more(const char *token, const char *hl, const char *gl, yt_video *out, int max,
 		    char *next, int nextlen, char *err, int errlen);
 /* "hace 3 dias" -> segundos aproximados (para ordenar); muy grande si no se entiende. */

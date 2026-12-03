@@ -24,6 +24,16 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.12.0 - Lista de canales en Suscripciones
+[ ] Al entrar a Suscripciones sale la lista con "Todos" arriba y las fotos.
+[ ] A en un canal muestra solo sus videos, del mas nuevo al mas viejo.
+[ ] Al llegar abajo en un canal carga mas videos.
+[ ] Izquierda / B desde los videos vuelve a la lista.
+[ ] Cuando un canal sube algo, sale la pantallita violeta y "Video nuevo";
+    se quita al abrir el canal o al ver el video.
+[ ] Al salir y volver a entrar a XenonCast, las fotos y los avisos se
+    mantienen (se guardan en xenoncast_canales.txt).
+
 v0.11.0 - Control desde el celular
 [ ] Ajustes > Control desde el celular muestra QR, direccion y codigo.
 [ ] El QR abre la pagina en el celular (mismo Wi-Fi).

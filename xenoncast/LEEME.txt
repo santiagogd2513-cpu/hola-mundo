@@ -1,9 +1,17 @@
-XenonCast - v0.11.0 (antes NocheTV 360)
+XenonCast - v0.12.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.12): LISTA DE CANALES EN SUSCRIPCIONES.
+  A la izquierda estan tus canales con su foto; arriba esta "Todos"
+  (lo nuevo de todos, elegido por defecto). Baja por la lista y pulsa A
+  en un canal para ver solo sus videos, del mas nuevo al mas viejo.
+  Si un canal subio algo que no has visto, su foto lleva una pantallita
+  violeta con un play y dice "Video nuevo". Se quita al abrir el canal
+  o al ver ese video. Derecha/Izquierda pasan de la lista a los videos;
+  B en los videos vuelve a la lista. RB en la lista abre el canal.
 - NUEVO (0.11): CONTROL DESDE EL CELULAR (o tablet, o PC).
   Ajustes > Control desde el celular muestra un codigo QR, la direccion
   (http://IP-de-la-Xbox:8360) y un codigo de 4 numeros.
@@ -102,7 +110,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.11.0.
+- Fijate que abajo a la izquierda diga v0.12.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

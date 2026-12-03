@@ -27,6 +27,19 @@ static int side_w(void) { return gfx_width() >= 1000 ? 250 : 190; }
 static int content_x(void) { return side_w() + 36; }
 static int content_w(void) { return gfx_width() - content_x() - 36; }
 
+/* En Suscripciones la cuadricula se corre a la derecha para dejar sitio a
+ * la lista de canales. */
+static int grid_inset;
+static int subs_list_w(void) { return gfx_width() >= 1000 ? 280 : 220; }
+static int subs_layout(const app_t *a)
+{
+	return a->section == SEC_SUBS && !a->chan_open && !a->kb_open && !a->diag_open &&
+	       !a->remote_open && subs_count() > 0;
+}
+static void layout(const app_t *a) { grid_inset = subs_layout(a) ? subs_list_w() + GAP : 0; }
+static int grid_x(void) { return content_x() + grid_inset; }
+static int grid_w(void) { return content_w() - grid_inset; }
+
 /* --- Piezas comunes -------------------------------------------------- */
 
 /* Logo de XenonCast: una "X" con un nucleo en el centro (Xenon es el
@@ -153,7 +166,7 @@ static void draw_header(const char *title, const char *subtitle)
 
 static void draw_message(int y, const char *title, const char *body)
 {
-	int x = content_x(), w = content_w();
+	int x = grid_x(), w = grid_w();
 	gfx_round_rect(x, y, w, 120, 16, COL_CARD);
 	gfx_text(x + 28, y + 28, title, 1, COL_TEXT);
 	gfx_text_wrap(x + 28, y + 56, body, 1, COL_TEXT_DIM, w - 56, 3, 20);
@@ -166,7 +179,7 @@ static int grid_top(const app_t *a)
 	return TOP_H + 92 + (a->section == SEC_SEARCH && !a->chan_open ? 64 : 0);
 }
 
-static int card_w_for(int cols)  { return (content_w() - GAP * (cols - 1)) / cols; }
+static int card_w_for(int cols)  { return (grid_w() - GAP * (cols - 1)) / cols; }
 static int thumb_h_for(int cols) { return card_w_for(cols) * 9 / 16; }
 static int card_h_for(int cols)  { return thumb_h_for(cols) + 74; }
 
@@ -180,7 +193,8 @@ static int rows_for(const app_t *a, int cols)
 /* Columnas: lo mas grande posible, pero que quepan al menos 2 filas. */
 int ui_grid_cols(const app_t *a)
 {
-	int c = content_w() / 300;
+	layout(a);
+	int c = grid_w() / 300;
 	if (c < 2) c = 2;
 	while (c < 4 && rows_for(a, c) < 2) c++;
 	return c > 4 ? 4 : c;
@@ -228,7 +242,7 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 	int first = r->scroll * cols;
 	for (int i = first; i < r->count && i < first + rows * cols; i++) {
 		int k = i - first;
-		int x = content_x() + (k % cols) * (card_w_for(cols) + GAP);
+		int x = grid_x() + (k % cols) * (card_w_for(cols) + GAP);
 		int y = top + (k / cols) * (card_h_for(cols) + GAP);
 		draw_card(x, y, cols, &r->items[i], &r->thumbs[i], r->progress[i], focus && i == r->sel);
 	}
@@ -236,7 +250,7 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 	int total_rows = (r->count + cols - 1) / cols;
 	if (r->scroll + rows < total_rows || r->cont[0]) {
 		const char *more = "Más abajo";
-		int mx = content_x() + content_w() - gfx_text_width(more, 1) - 22;
+		int mx = grid_x() + grid_w() - gfx_text_width(more, 1) - 22;
 		int y = gfx_height() - FOOT_H + 14;
 		gfx_text(mx, y, more, 1, COL_TEXT_FAINT);
 		for (int j = 0; j < 6; j++)
@@ -247,13 +261,106 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 static void draw_results(const app_t *a, const results_t *r)
 {
 	int focus = a->chan_open ||
-		    (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus));
+		    (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus) &&
+		     !(subs_layout(a) && a->subs_focus == 0));
 	if (r->error[0])
 		draw_message(grid_top(a), "No se pudo cargar", r->error);
 	else if (r->loaded && r->count == 0)
 		draw_message(grid_top(a), "Sin resultados", "Prueba con otras palabras.");
 	else
 		draw_grid(a, r, focus);
+}
+
+/* --- Lista de canales (Suscripciones) ---------------------------------- */
+
+#define SUBS_ROW_H 64
+
+int ui_subs_list_rows(const app_t *a)
+{
+	int avail = gfx_height() - FOOT_H - grid_top(a) - 16;
+	int rows = avail / SUBS_ROW_H;
+	return rows < 1 ? 1 : rows;
+}
+
+/* Aviso de video nuevo: una "pantallita" violeta con el boton de play. */
+static void draw_new_badge(int x, int y)
+{
+	gfx_round_rect(x - 3, y - 3, 34, 26, 9, COL_BG);   /* borde para separarlo de la foto */
+	gfx_round_rect(x, y, 28, 20, 6, COL_ACCENT);
+	gfx_triangle_right(x + 10, y + 4, 12, COL_TEXT);
+}
+
+/* Icono de "Todos": cuatro cuadritos dentro de un circulo violeta. */
+static void draw_all_icon(int x, int y, int d)
+{
+	gfx_circle(x + d / 2, y + d / 2, d / 2, COL_ACCENT_DARK);
+	int q = d / 5, g = 4, o = (d - 2 * q - g) / 2;
+	for (int i = 0; i < 4; i++)
+		gfx_round_rect(x + o + (i % 2) * (q + g), y + o + (i / 2) * (q + g), q, q, 3, COL_ACCENT);
+}
+
+static void draw_avatar(const app_t *a, int i, int x, int y, int d)
+{
+	const thumb_t *t = &a->avatars[i];
+	if (t->state == 1) {
+		gfx_image(x, y, d, d, d / 2, t->rgb, t->w, t->h);
+		return;
+	}
+	/* sin foto: la inicial del nombre */
+	gfx_circle(x + d / 2, y + d / 2, d / 2, COL_THUMB);
+	char ini[5] = { 0 };
+	const unsigned char *n = (const unsigned char *)subs_name(i);
+	int len = n[0] < 0x80 ? 1 : n[0] < 0xE0 ? 2 : n[0] < 0xF0 ? 3 : 4;
+	memcpy(ini, n, n[0] ? len : 0);
+	if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] -= 32;
+	gfx_text(x + d / 2 - gfx_text_width(ini, 2) / 2, y + d / 2 - 16, ini, 2, COL_TEXT_DIM);
+}
+
+static void draw_subs_list(const app_t *a)
+{
+	int x = content_x(), w = subs_list_w(), top = grid_top(a) - 8;
+	int h = gfx_height() - FOOT_H - top - 8;
+	gfx_round_rect(x, top, w, h, 16, COL_SURFACE);
+
+	int rows = ui_subs_list_rows(a), n = subs_count() + 1;
+	int focus = a->zone == ZONE_CONTENT && a->subs_focus == 0;
+	int d = 44;
+	for (int k = 0; k < rows; k++) {
+		int i = a->subs_list_scroll + k;   /* 0 = Todos */
+		if (i >= n) break;
+		int ry = top + 8 + k * SUBS_ROW_H;
+		int rx = x + 8, rw = w - 16;
+		if (i == a->subs_view)
+			gfx_round_rect(rx, ry, rw, SUBS_ROW_H - 6, 12, COL_SEL_BG);
+		if (focus && i == a->subs_list_sel)
+			gfx_round_rect_outline(rx, ry, rw, SUBS_ROW_H - 6, 12, 3, COL_FOCUS);
+		int ax = rx + 10, ay = ry + (SUBS_ROW_H - 6 - d) / 2;
+		int tx = ax + d + 14, tw = rx + rw - tx - 10;
+		color_t name_col = i == a->subs_view ? COL_TEXT : 0xDDDDDD;
+		if (i == 0) {
+			draw_all_icon(ax, ay, d);
+			gfx_text_fit(tx, ry + 10, "Todos", 1, name_col, tw);
+			char sub[48];
+			snprintf(sub, sizeof(sub), "%d canales", subs_count());
+			gfx_text_fit(tx, ry + 32, sub, 1, COL_TEXT_FAINT, tw);
+		} else {
+			int c = i - 1;
+			draw_avatar(a, c, ax, ay, d);
+			int fresh = subs_is_new(c);
+			if (fresh) draw_new_badge(ax + d - 16, ay + d - 14);
+			gfx_text_fit(tx, ry + 10, subs_name(c), 1, name_col, tw);
+			gfx_text_fit(tx, ry + 32, fresh ? "Video nuevo" : "Al día", 1,
+				     fresh ? 0xB9A8FF : COL_TEXT_FAINT, tw);
+		}
+	}
+	/* flechitas si hay mas canales arriba o abajo */
+	int cx = x + w / 2;
+	if (a->subs_list_scroll > 0)
+		for (int j = 0; j < 6; j++)
+			gfx_rect(cx - j, top + 1 + j, 1 + j * 2, 1, COL_TEXT_FAINT);
+	if (a->subs_list_scroll + rows < n)
+		for (int j = 0; j < 6; j++)
+			gfx_rect(cx - 5 + j, top + h - 9 + j, 11 - j * 2, 1, COL_TEXT_FAINT);
 }
 
 /* --- Secciones -------------------------------------------------------- */
@@ -456,6 +563,7 @@ static void draw_remote(const app_t *a)
 
 void ui_draw(const app_t *a)
 {
+	layout(a);
 	if (a->diag_open) {
 		draw_chrome(a, "A  Repetir prueba    B  Volver");
 		draw_diag(a);
@@ -501,7 +609,9 @@ void ui_draw(const app_t *a)
 	else if (a->section == SEC_HISTORY)
 		hints = "A  Seguir viendo    RB  Canal    X  Quitar del historial    B  Volver";
 	else if (a->section == SEC_SUBS)
-		hints = subs_count() ? "A  Ver video    RB  Canal    X  Actualizar    B  Volver" : "B  Volver";
+		hints = !subs_count() ? "B  Volver"
+			: a->subs_focus == 0 ? "A  Ver sus videos    RB  Abrir canal    X  Actualizar    B  Volver"
+			: "A  Ver video    RB  Canal    X  Actualizar    B  Lista de canales";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
 		hints = "A  Ver video    RB  Canal    Y  Buscar    X  Recargar    B  Volver";
 	else
@@ -531,10 +641,15 @@ void ui_draw(const app_t *a)
 				     "En cualquier video pulsa RB para abrir su canal, y ahí pulsa Y para seguirlo. "
 				     "Lo nuevo de tus canales aparecerá aquí.");
 		} else {
-			char sub[96];
-			snprintf(sub, sizeof(sub), "Lo nuevo de los %d canales que sigues", subs_count());
+			char sub[160];
+			if (a->subs_view)
+				snprintf(sub, sizeof(sub), "Videos de %.90s, del más nuevo al más viejo",
+					 subs_name(a->subs_view - 1));
+			else
+				snprintf(sub, sizeof(sub), "Lo nuevo de los %d canales que sigues", subs_count());
 			draw_header("Suscripciones", sub);
-			draw_results(a, &a->subs);
+			draw_subs_list(a);
+			draw_results(a, a->subs_view ? &a->subs_one : &a->subs);
 		}
 		break;
 	case SEC_HISTORY:

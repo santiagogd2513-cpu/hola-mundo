@@ -19,9 +19,15 @@
 
 int thumb_load(const char *video_id, thumb_t *t)
 {
-	char url[160], err[128];
-	http_response res;
+	char url[160];
 	yt_thumb_url(video_id, url, sizeof(url));
+	return thumb_load_url(url, t);
+}
+
+int thumb_load_url(const char *url, thumb_t *t)
+{
+	char err[128];
+	http_response res;
 	thumb_free(t);
 	t->state = -1;
 	if (http_request("GET", url, NULL, NULL, 0, &res, err, sizeof(err)) != 0)
