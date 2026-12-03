@@ -79,8 +79,26 @@ static void walk(const cJSON *node, yt_video *out, int max, int *count)
 	}
 }
 
-int yt_search(const char *query, const char *hl, const char *gl,
-	      yt_video *out, int max, char *err, int errlen)
+/* Busca la marca de "siguiente pagina" (continuationCommand.token). */
+static const char *find_token(const cJSON *node)
+{
+	if (!node) return NULL;
+	if (cJSON_IsObject(node)) {
+		const cJSON *cc = cJSON_GetObjectItemCaseSensitive(node, "continuationCommand");
+		const cJSON *tok = cJSON_GetObjectItemCaseSensitive(cc, "token");
+		if (cJSON_IsString(tok)) return tok->valuestring;
+	}
+	const cJSON *child;
+	cJSON_ArrayForEach(child, node) {
+		const char *t = find_token(child);
+		if (t) return t;
+	}
+	return NULL;
+}
+
+/* Una pagina de busqueda: con query (la primera) o con token (las siguientes). */
+static int search_call(const char *query, const char *token, const char *hl, const char *gl,
+		       yt_video *out, int max, char *next, int nextlen, char *err, int errlen)
 {
 	cJSON *req = cJSON_CreateObject();
 	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
@@ -89,8 +107,13 @@ int yt_search(const char *query, const char *hl, const char *gl,
 	cJSON_AddStringToObject(client, "clientVersion", CLIENT_VERSION);
 	cJSON_AddStringToObject(client, "hl", hl);
 	cJSON_AddStringToObject(client, "gl", gl);
-	cJSON_AddStringToObject(req, "query", query);
-	cJSON_AddStringToObject(req, "params", "EgIQAQ==");
+	if (visitor_data[0]) cJSON_AddStringToObject(client, "visitorData", visitor_data);
+	if (token) {
+		cJSON_AddStringToObject(req, "continuation", token);
+	} else {
+		cJSON_AddStringToObject(req, "query", query);
+		cJSON_AddStringToObject(req, "params", "EgIQAQ==");
+	}
 	char *body = cJSON_PrintUnformatted(req);
 	cJSON_Delete(req);
 	if (!body) { snprintf(err, errlen, "Sin memoria"); return -1; }
@@ -106,24 +129,42 @@ int yt_search(const char *query, const char *hl, const char *gl,
 	free(body);
 	if (r != 0) return -1;
 	if (res.status != 200) {
-		snprintf(err, errlen, "YouTube respondio %d", res.status);
+		snprintf(err, errlen, "YouTube respondió %d", res.status);
 		http_response_free(&res);
 		return -1;
 	}
 
 	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
 	http_response_free(&res);
-	if (!json) { snprintf(err, errlen, "No se entendio la respuesta"); return -1; }
+	if (!json) { snprintf(err, errlen, "No se entendió la respuesta"); return -1; }
 
 	const cJSON *rc = cJSON_GetObjectItemCaseSensitive(json, "responseContext");
 	const cJSON *vd = cJSON_GetObjectItemCaseSensitive(rc, "visitorData");
 	if (cJSON_IsString(vd))
 		snprintf(visitor_data, sizeof(visitor_data), "%s", vd->valuestring);
 
+	if (next && nextlen > 0) {
+		const char *t = find_token(json);
+		if (t && strlen(t) < (size_t)nextlen) snprintf(next, nextlen, "%s", t);
+		else next[0] = 0;
+	}
+
 	int count = 0;
 	walk(json, out, max, &count);
 	cJSON_Delete(json);
 	return count;
+}
+
+int yt_search(const char *query, const char *hl, const char *gl,
+	      yt_video *out, int max, char *next, int nextlen, char *err, int errlen)
+{
+	return search_call(query, NULL, hl, gl, out, max, next, nextlen, err, errlen);
+}
+
+int yt_search_more(const char *token, const char *hl, const char *gl,
+		   yt_video *out, int max, char *next, int nextlen, char *err, int errlen)
+{
+	return search_call(NULL, token, hl, gl, out, max, next, nextlen, err, errlen);
 }
 
 int yt_related(const char *video_id, const char *hl, const char *gl,

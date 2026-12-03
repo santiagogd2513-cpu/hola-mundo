@@ -1,0 +1,22 @@
+XenonCast - pruebas pendientes en la consola
+============================================
+(Lo que solo se puede comprobar en la Xbox real. Marcar con [x] al probar.)
+
+v0.9.0 - Historial de videos
+[ ] Los videos vistos aparecen en Historial con su barrita violeta.
+[ ] Salir a mitad de un video y reabrirlo: retoma y dice "Seguimos desde".
+[ ] X quita un video del historial.
+[ ] Ajustes > Borrar historial de videos lo deja vacio.
+
+v0.9.1 - Guia de la Xbox
+[ ] Abrir la Guia en el menu: se abre y se cierra normal.
+[ ] Abrir la Guia viendo un video: se pausa solo; al cerrar, A sigue.
+[ ] Abrir la Guia con el teclado de busqueda abierto.
+
+v0.9.2 - Mas resultados
+[ ] Bajar hasta la ultima fila de Inicio o de una busqueda: sale
+    "Cargando mas videos..." y aparecen 20 mas (hasta 100).
+[ ] El subtitulo de Buscar dice el total nuevo.
+
+Aurora
+[ ] Import\584E4331\cover.png + Multimedia > Importar: aparece la portada.

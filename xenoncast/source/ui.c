@@ -222,7 +222,7 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 	}
 	/* indicador de que hay mas abajo */
 	int total_rows = (r->count + cols - 1) / cols;
-	if (r->scroll + rows < total_rows) {
+	if (r->scroll + rows < total_rows || r->cont[0]) {
 		const char *more = "Más abajo";
 		int mx = content_x() + content_w() - gfx_text_width(more, 1) - 22;
 		int y = gfx_height() - FOOT_H + 14;

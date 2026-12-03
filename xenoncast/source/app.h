@@ -5,15 +5,16 @@
 #include "thumbs.h"
 #include "keyboard.h"
 
-#define APP_VERSION "0.9.1"
+#define APP_VERSION "0.9.2"
 #define APP_AUTHOR  "Santiago"
 
-#define MAX_RESULTS 40
+#define MAX_RESULTS 100
 
 typedef struct {
 	yt_video items[MAX_RESULTS];
 	thumb_t thumbs[MAX_RESULTS];
 	float progress[MAX_RESULTS];   /* historial: cuanto se vio (0..1), 0 = nada */
+	char cont[1024];               /* marca para pedir mas resultados ("" = no hay) */
 	int count, sel, scroll;
 	char title[96];
 	char subtitle[96];

@@ -54,4 +54,4 @@ target_link_libraries(xenoncast PRIVATE
 	${DEPS}/lib/libavformat.a ${DEPS}/lib/libavcodec.a ${DEPS}/lib/libswresample.a ${DEPS}/lib/libavutil.a
 	${DEPS}/lib/libmbedtls.a ${DEPS}/lib/libmbedx509.a ${DEPS}/lib/libmbedcrypto.a)
 
-xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.9.1.0)
+xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.9.2.0)

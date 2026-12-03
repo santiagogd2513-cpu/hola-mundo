@@ -13,9 +13,14 @@ typedef struct {
 /*
  * Busca videos con la API interna de YouTube (cliente movil).
  * hl = idioma ("es"), gl = pais ("CO"). Devuelve cuantos encontro o -1.
+ * next: la marca para pedir la pagina siguiente ("" si no hay), o NULL.
  */
 int yt_search(const char *query, const char *hl, const char *gl,
-	      yt_video *out, int max, char *err, int errlen);
+	      yt_video *out, int max, char *next, int nextlen, char *err, int errlen);
+/* La pagina siguiente de una busqueda. next: la marca para la otra ("" si
+ * no hay mas). Puede ser la misma memoria que token. */
+int yt_search_more(const char *token, const char *hl, const char *gl,
+		   yt_video *out, int max, char *next, int nextlen, char *err, int errlen);
 
 /* Videos relacionados con video_id ("que ver despues"). Devuelve cuantos o -1. */
 int yt_related(const char *video_id, const char *hl, const char *gl,

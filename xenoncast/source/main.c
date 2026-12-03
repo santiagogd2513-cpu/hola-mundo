@@ -51,6 +51,7 @@ static void results_clear(results_t *r)
 	}
 	r->count = r->sel = r->scroll = 0;
 	r->error[0] = 0;
+	r->cont[0] = 0;
 	r->loaded = 0;
 }
 
@@ -67,7 +68,7 @@ static void load_results(results_t *r, const char *query)
 	}
 	ui_draw_loading(&app, "Buscando videos...");
 	int n = yt_search(query, "es", config_region_code(), r->items, MAX_RESULTS,
-			  err, sizeof(err));
+			  r->cont, sizeof(r->cont), err, sizeof(err));
 	if (n < 0) {
 		snprintf(r->error, sizeof(r->error), "%s", err);
 		return;
@@ -95,6 +96,38 @@ static void do_search(const char *q)
 	snprintf(app.search.subtitle, sizeof(app.search.subtitle),
 		 "%d resultados para \"%s\"", app.search.count, q);
 	app.search_box_focus = app.search.count == 0;
+}
+
+/* Pide la pagina siguiente de una lista y la agrega al final (sin repetir). */
+static void load_more(results_t *r)
+{
+	char err[160];
+	static yt_video page[30];
+	if (!r->cont[0] || r->count >= MAX_RESULTS || !net_is_up()) return;
+	ui_draw_loading(&app, "Cargando más videos...");
+	int n = yt_search_more(r->cont, "es", config_region_code(), page, 30,
+			       r->cont, sizeof(r->cont), err, sizeof(err));
+	if (n < 0) {
+		plat_log("xenoncast: mas resultados: %s", err);
+		snprintf(app.toast, sizeof(app.toast), "No se pudieron cargar más videos");
+		return;
+	}
+	int added = 0;
+	for (int i = 0; i < n && r->count < MAX_RESULTS; i++) {
+		int dup = 0;
+		for (int k = 0; k < r->count && !dup; k++)
+			dup = !strcmp(r->items[k].id, page[i].id);
+		if (dup) continue;
+		r->items[r->count] = page[i];
+		thumb_free(&r->thumbs[r->count]);
+		r->progress[r->count] = 0;
+		r->count++;
+		added++;
+	}
+	if (r->count >= MAX_RESULTS || added == 0) r->cont[0] = 0;   /* tope, o ya no da nada nuevo */
+	if (r == &app.search)
+		snprintf(app.search.subtitle, sizeof(app.search.subtitle),
+			 "%d resultados para \"%.60s\"", r->count, cfg.last_query);
 }
 
 /* Rehace la lista de Historial desde lo guardado. */
@@ -754,6 +787,9 @@ static int grid_input(results_t *r, int pressed, int mode)
 		row = r->sel / cols;
 		if (row < r->scroll) r->scroll = row;
 		if (row >= r->scroll + rows) r->scroll = row - rows + 1;
+		/* En la ultima fila: pedir 20 mas (si YouTube tiene). */
+		if (mode != GRID_HISTORY && row >= (r->count - 1) / cols)
+			load_more(r);
 	}
 	return moved;
 }

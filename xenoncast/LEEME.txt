@@ -1,9 +1,11 @@
-XenonCast - v0.9.1 (antes NocheTV 360)
+XenonCast - v0.9.2 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.9.2): mas resultados. Al bajar hasta la ultima fila de Inicio o
+  de una busqueda, se cargan 20 videos mas solos (hasta 100).
 - ARREGLADO (0.9.1): abrir la Guia de la Xbox (boton Xbox) ya no congela
   la consola. Si estabas viendo un video, se pausa solo.
 - NUEVO (0.9): HISTORIAL de videos vistos (seccion Historial del menu).
@@ -81,7 +83,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.9.1.
+- Fijate que abajo a la izquierda diga v0.9.2.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.
