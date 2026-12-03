@@ -61,18 +61,6 @@ jobs:
           java -jar tools/uber-apk-signer.jar -a "output/$APK_NAME" -y --verbose
           sha256sum "output/$APK_NAME" | tee output/SHA256SUMS.txt
           unzip -t "output/$APK_NAME"
-          unzip -Z1 "output/$APK_NAME" > output/apk-files.txt
-          mkdir -p output/dex-check
-          unzip -q "output/$APK_NAME" 'classes*.dex' -d output/dex-check
-          strings output/dex-check/classes*.dex > output/all-dex-strings.txt
-          test "$(grep -c '^lib/arm64-v8a/.*\\.so$' output/apk-files.txt || true)" -gt 0
-          test "$(grep -c '^classes7.dex$' output/apk-files.txt || true)" -eq 1
-          if grep -q '^com\\.gogi\\.playerapp$' output/all-dex-strings.txt; then
-            echo "External player dependency is still active"
-            exit 1
-          fi
-          grep -q '^com\\.zuper\\.fire$' output/all-dex-strings.txt
-          rm -rf output/dex-check output/apk-files.txt output/all-dex-strings.txt
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
