@@ -1,4 +1,4 @@
-name: Build and publish ZUPER TV ARM64 APK
+name: Build and publish ZUPER TV ARM64 internal-player APK
 
 on:
   push:
@@ -6,6 +6,7 @@ on:
       - codex/nuevo-proyecto-2026-12-02
     paths:
       - .github/workflows/zuper-arm64-release.yml
+      - zuper-arm64/patch_internal_player.py
   workflow_dispatch:
 
 permissions:
@@ -14,10 +15,10 @@ permissions:
 jobs:
   build-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
-      TAG: zuper-tv-1.55-arm64
-      APK_NAME: ZUPER-TV-1.55-arm64.apk
+      TAG: zuper-tv-1.55-arm64-v2
+      APK_NAME: ZUPER-TV-1.55-arm64-internal-player.apk
       SOURCE_URL: https://d.apkpure.net/b/XAPK/com.zuper.fire?nc=arm64-v8a&sv=32&versionCode=10015
     steps:
       - name: Checkout
@@ -41,26 +42,36 @@ jobs:
       - name: Merge split APKs
         run: |
           set -euo pipefail
-          java -jar tools/APKEditor.jar m             -i source.xapk             -o output/ZUPER-TV-1.55-arm64-unsigned.apk             -extractNativeLibs true             -validate-modules
+          java -jar tools/APKEditor.jar m             -i source.xapk             -o output/ZUPER-TV-1.55-arm64-merged.apk             -extractNativeLibs true             -validate-modules
 
-      - name: Align and sign APK
+      - name: Replace external player with the internal player
         run: |
           set -euo pipefail
-          java -jar tools/uber-apk-signer.jar             -a output/ZUPER-TV-1.55-arm64-unsigned.apk             -o signed             --allowResign             --verbose
+          python zuper-arm64/patch_internal_player.py             tools/APKEditor.jar             output/ZUPER-TV-1.55-arm64-merged.apk             output/ZUPER-TV-1.55-arm64-internal-player-unsigned.apk
+          rm -f output/ZUPER-TV-1.55-arm64-merged.apk
+
+      - name: Align, sign, and verify APK
+        run: |
+          set -euo pipefail
+          java -jar tools/uber-apk-signer.jar             -a output/ZUPER-TV-1.55-arm64-internal-player-unsigned.apk             -o signed             --allowResign             --verbose
           signed_apk="$(find signed -maxdepth 1 -name '*-aligned-debugSigned.apk' -print -quit)"
           test -n "$signed_apk"
           mv "$signed_apk" "output/$APK_NAME"
-          rm -f output/ZUPER-TV-1.55-arm64-unsigned.apk
+          rm -f output/ZUPER-TV-1.55-arm64-internal-player-unsigned.apk
           java -jar tools/uber-apk-signer.jar -a "output/$APK_NAME" -y --verbose
           sha256sum "output/$APK_NAME" | tee output/SHA256SUMS.txt
-          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/arm64-v8a/.*\.so$')" -gt 0
+          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/arm64-v8a/.*\.so$')" -eq 14
+          test "$(unzip -Z1 "output/$APK_NAME" | grep -c '^lib/armeabi-v7a/.*\.so$')" -eq 14
+          unzip -Z1 "output/$APK_NAME" | grep -q '^classes7.dex$'
+          ! unzip -p "output/$APK_NAME" classes5.dex | strings | grep -q '^com\.gogi\.playerapp$'
+          unzip -p "output/$APK_NAME" classes5.dex | strings | grep -q '^com\.zuper\.fire$'
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZUPER-TV-1.55-arm64
+          name: ZUPER-TV-1.55-arm64-internal-player
           path: |
-            output/ZUPER-TV-1.55-arm64.apk
+            output/ZUPER-TV-1.55-arm64-internal-player.apk
             output/SHA256SUMS.txt
           compression-level: 0
           if-no-files-found: error
@@ -73,5 +84,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "output/$APK_NAME" output/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG"               "output/$APK_NAME"               output/SHA256SUMS.txt               --target "$GITHUB_SHA"               --title "ZUPER TV 1.55 ARM64"               --notes "APK único para ARM64, generado desde la variante arm64-v8a de ZUPER TV 1.55. El paquete fue unido, alineado y firmado por GitHub Actions."
+            gh release create "$TAG"               "output/$APK_NAME"               output/SHA256SUMS.txt               --target "$GITHUB_SHA"               --title "ZUPER TV 1.55 ARM64 — reproductor interno"               --notes "APK ARM64 corregida. Sustituye la dependencia obligatoria com.gogi.playerapp por un puente hacia el reproductor interno de ZUPER TV, conserva la URL y las cabeceras del stream y evita la redirección a Google Play."
           fi
