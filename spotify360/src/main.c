@@ -23,7 +23,7 @@
 #define MUTED 0xFFABB9B1u
 #define BACKGROUND 0xFF101714u
 
-enum action { NEW, STATUS, DELETE };
+enum action { PAIR_NEW, PAIR_STATUS, PAIR_DELETE };
 enum page { HOME, ACCOUNT };
 
 static struct sockaddr_in bridge;
@@ -140,10 +140,10 @@ static void submit(enum action action)
     job.action = action;
     job.response[0] = '\0';
     atomic_store(&job.done, false);
-    if (action == NEW)
+    if (action == PAIR_NEW)
         snprintf(job.request, sizeof job.request, "NEW\n");
     else
-        snprintf(job.request, sizeof job.request, "%s %s\n", action == STATUS ? "STATUS" : "DELETE", key);
+        snprintf(job.request, sizeof job.request, "%s %s\n", action == PAIR_STATUS ? "STATUS" : "DELETE", key);
     job.active = pthread_create(&job.thread, NULL, worker, NULL) == 0;
     if (!job.active)
         notice = "No se pudo iniciar la conexión.";
@@ -172,22 +172,22 @@ static void update_pairing(void)
         job.active = false;
         const char *reply = job.response;
         notice = NULL;
-        if (job.action == NEW && read_qr()) {
+        if (job.action == PAIR_NEW && read_qr()) {
             linked = false;
-        } else if (job.action == STATUS && !strcmp(reply, "LINKED")) {
+        } else if (job.action == PAIR_STATUS && !strcmp(reply, "LINKED")) {
             qr_size = 0;
             if (!linked && !save_link())
                 notice = "La vinculación no se pudo guardar en el disco.";
             linked = true;
-        } else if (job.action == DELETE && !strcmp(reply, "OK")) {
+        } else if (job.action == PAIR_DELETE && !strcmp(reply, "OK")) {
             remove("pairing.txt");
             key[0] = '\0';
             qr_size = 0;
             linked = false;
-        } else if (job.action == STATUS && (!strcmp(reply, "WAIT") || !strcmp(reply, "CHECK"))) {
+        } else if (job.action == PAIR_STATUS && (!strcmp(reply, "WAIT") || !strcmp(reply, "CHECK"))) {
             if (!strcmp(reply, "CHECK"))
                 notice = "Comprobando tu cuenta...";
-        } else if (job.action == STATUS && reply[0]) {
+        } else if (job.action == PAIR_STATUS && reply[0]) {
             remove("pairing.txt");
             key[0] = '\0';
             qr_size = 0;
@@ -201,7 +201,7 @@ static void update_pairing(void)
     }
     if (key[0] && !job.active && time(NULL) >= next_poll) {
         next_poll = time(NULL) + 2;
-        submit(STATUS);
+        submit(PAIR_STATUS);
     }
 }
 
@@ -289,9 +289,9 @@ int main(void)
             if (page == HOME)
                 page = ACCOUNT;
             else if (configured && !job.active && !key[0])
-                submit(NEW);
+                submit(PAIR_NEW);
         } else if ((pressed & INPUT_GAMEPAD_X) && page == ACCOUNT && key[0] && !job.active) {
-            submit(DELETE);
+            submit(PAIR_DELETE);
         }
         uint32_t address;
         if (!NT_SUCCESS(xsdk_present_begin(&address, 5000))) {
