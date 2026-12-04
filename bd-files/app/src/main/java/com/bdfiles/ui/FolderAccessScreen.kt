@@ -247,6 +247,14 @@ private fun androidDataDiagnosis(ctx: android.content.Context): String {
         sb.append("Permiso: ").append(doc.replace("\u200B", "[invisible]")).append('\n')
         val clean = doc.replace("\u200B", "")
         val candidates = linkedSetOf(doc, clean, "$clean/", doc.trimEnd('/') + "/")
+        // Dentro de la carpeta Android: data, obb y la carpeta de algunas apps (con el carácter invisible y sin él).
+        if (clean.endsWith(":Android")) {
+            val pkgs = listOf(ctx.packageName, "com.android.chrome", "com.google.android.youtube", "com.whatsapp", "com.android.vending")
+            for (sub in listOf("data", "obb")) {
+                candidates.add("$doc/$sub")
+                for (pk in pkgs) { candidates.add("$doc/$sub/$pk"); candidates.add("$clean/$sub/$pk") }
+            }
+        }
         for (parent in candidates) {
             val label = parent.replace("\u200B", "[invisible]")
             try {
