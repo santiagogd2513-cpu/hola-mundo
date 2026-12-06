@@ -1,0 +1,47 @@
+# Aether 360
+
+**Novedades de la V1.4**
+- **Autoconducción al destino:** va a tu marca del mapa; si no hay, al marcador que tenga la ruta del GPS (misiones, marcadores azules…). Conduce a 80 km/h, respeta el tráfico y para en los semáforos. Si cambias el destino, corrige la ruta; al llegar se detiene y avisa. Sin destino, pasea como antes pero a 80 km/h (se acabaron las «rutas salvajes» a 1800 km/h).
+- **Jugador → Teletransporte:** al destino marcado o a lugares fijos (Sandy Shores, caravana de Trevor, casas de Franklin y Michael, aeropuerto, Monte Chiliad, Fort Zancudo, Paleto Bay, puerto). Si vas al volante, viajas con el vehículo. Espera a que cargue el suelo antes de soltarte.
+- **Vehículos → Mecánicas:**
+  - **Motor al instante:** al ponerte al volante el motor arranca sin la animación de encendido.
+  - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
+  - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
+
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.4-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+
+Mantén **LB + derecha en la cruceta** medio segundo para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
+
+- **Jugador** incluye Sin caídas físicas, Invulnerabilidad y Habilidad especial infinita. La recarga usa la habilidad propia de cada protagonista.
+- **Mundo → Climas** fija el clima elegido. «Clima automático» devuelve la selección al motor del juego.
+- **Mundo → Tiempo** ajusta la hora y los minutos. «Siempre de día» fija las 12:00 y «Siempre de noche» las 00:00. Volver a activar la misma opción o editar la hora reanuda el reloj.
+
+## Compilación
+
+```sh
+make XSDK_DIR=/ruta/lsz-xsdk XSDK_TOOLCHAIN=/ruta/al/toolchain
+```
+
+El ejecutable queda en `build/Aether360-V1.4-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
+
+## Vehículos y tráfico
+
+- **Vehículos → Aparecer vehículo** comprueba los modelos en el juego al abrir el catálogo. Navega con la cruceta. Izquierda y derecha saltan seis posiciones. **A** carga y genera el modelo cerca del protagonista cuando el motor lo admite.
+- **Los Santos Customs** funciona donde estés. Ponte al volante para cambiar pintura clásica, perlado, color y tipo de rines, polarizado, calcomanías, turbo, xenón, accesorios y piezas compatibles con el modelo. Los colores que carecen de etiqueta se muestran por número.
+- **Vehículo inmortal** repara el vehículo al activarse y protege carrocería y neumáticos. **Aceleración** cambia el multiplicador de par de 1× a 1000×. **Velocidad máxima** ajusta un límite manual de 5 a 1000 km/h o se puede dejar libre. Mantén **RB** para pasos grandes y pulsa **A** para restablecer cualquiera de los dos ajustes.
+- **Autoconducción** sigue las calles con la IA del juego, que toma curvas y reacciona al tráfico y a los obstáculos. El límite manual queda suspendido durante la autoconducción. Frena o gira el stick izquierdo para recuperar el volante.
+- **Mundo → Tráfico** regula la aparición de vehículos en circulación o estacionados. El juego aplica sus propios topes de población.
+
+El catálogo comprueba 461 identificadores y muestra los vehículos que reconoce la instalación. Algunos modelos especiales pueden requerir una ruta de generación propia, como un tren sobre las vías. La cifra de aceleración es el multiplicador solicitado al motor. La velocidad efectiva depende de la física del juego y del vehículo.
+
+## Catálogo visual
+
+**Vehículos → Aparecer vehículo** agrupa los modelos compatibles por clase. Entra en **Todos** para recorrer el catálogo completo o elige una categoría. La cámara muestra el modelo de GTA a la derecha del panel mientras lo tienes seleccionado, con un encuadre más amplio para los vehículos grandes. El modelo de muestra se retira al cambiar de selección o cerrar el catálogo. Pulsa **A** para generar el vehículo en el mundo.
+
+La vista previa usa el modelo de tu instalación. Si el motor no consigue crear un modelo especial mediante la misma función que usa para los autos, el catálogo indica que su vista previa no está disponible.
+
+## Jugador y mecánicas
+
+**Sin policía** borra las estrellas y evita que suban mientras está activo. **Armas** permite dar todas las armas válidas del catálogo o elegir una por categoría. En **Balas** puedes activar munición explosiva, incendiaria, infinita y disparo rápido. A pie, mantén apuntar y disparar para el disparo rápido. En vehículos armados, mantén el botón de disparo del vehículo.
+
+En **Vehículos → Mecánicas**, activa **Direccionales** y mantén **RB** mientras pulsas izquierda o derecha en la cruceta. Repite la misma flecha para apagar la luz. **Abrir todas las puertas** incluye el capó y el baúl cuando el vehículo los tiene. Con **Carro interactivo** activado, mantén **Y** medio segundo junto a una pieza para abrirla o cerrarla.

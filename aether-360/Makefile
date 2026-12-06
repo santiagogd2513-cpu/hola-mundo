@@ -1,0 +1,43 @@
+XSDK_DIR ?=
+XSDK_TOOLCHAIN ?=
+PLUGIN_BASE ?= 0x91580000
+BUILD_DIR ?= build
+PYTHON ?= python3
+
+XSDK_DIR_ABS := $(abspath $(XSDK_DIR))
+TOOLCHAIN_PREFIX := $(abspath $(XSDK_TOOLCHAIN))/bin/powerpc-xsdk-elf-
+C_COMPILER := $(TOOLCHAIN_PREFIX)gcc
+OBJDUMP := $(TOOLCHAIN_PREFIX)objdump
+RUNTIME := $(XSDK_DIR_ABS)/build/libxsdk_plugin.a
+LINK_SCRIPT := $(XSDK_DIR_ABS)/src/xsdk_plugin.ld
+PACKER := $(XSDK_DIR_ABS)/tools/elf2xex.py
+CHECKER := $(XSDK_DIR_ABS)/tools/check_plugin.py
+NAME ?= Aether360-V1.4-TU0
+SOURCE := plugin.c
+HEADERS := menu.h travel.h gameplay.h gameplay_natives.h preview.h preview_natives.h vehicle.h vehicle_natives.h vehicle_catalog.h tu0_title.h tu0_programs.h
+
+.PHONY: all check-tools
+
+all: $(BUILD_DIR)/$(NAME).xex
+
+check-tools:
+	@test -n "$(XSDK_DIR)" && test -r "$(PACKER)" || { printf '%s\n' 'Indica la ruta de xsdk en XSDK_DIR.'; exit 1; }
+	@test -n "$(XSDK_TOOLCHAIN)" && test -x "$(C_COMPILER)" || { printf '%s\n' 'Indica la ruta del compilador de xsdk en XSDK_TOOLCHAIN.'; exit 1; }
+
+$(RUNTIME): | check-tools
+	$(MAKE) -C "$(XSDK_DIR_ABS)" TOOLCHAIN="$(TOOLCHAIN_PREFIX)" build/libxsdk_plugin.a
+
+$(BUILD_DIR)/$(NAME).o: $(SOURCE) $(HEADERS) | check-tools
+	mkdir -p "$(BUILD_DIR)"
+	"$(C_COMPILER)" -mcpu=cell -fno-pic -msoft-float -mno-altivec \
+		-fno-tree-loop-distribute-patterns -std=gnu17 -O2 -Wall -Wextra -Werror \
+		-I"$(XSDK_DIR_ABS)/include" -c "$<" -o "$@"
+
+$(BUILD_DIR)/$(NAME).elf: $(BUILD_DIR)/$(NAME).o $(RUNTIME) $(LINK_SCRIPT)
+	"$(C_COMPILER)" -static -nostdlib -T "$(LINK_SCRIPT)" \
+		-Wl,--defsym=xsdk_plugin_base=$(PLUGIN_BASE) "$<" "$(RUNTIME)" -o "$@"
+
+$(BUILD_DIR)/$(NAME).xex: $(BUILD_DIR)/$(NAME).elf $(PACKER) $(CHECKER)
+	"$(OBJDUMP)" -d "$<" > "$(BUILD_DIR)/$(NAME).asm"
+	$(PYTHON) "$(CHECKER)" < "$(BUILD_DIR)/$(NAME).asm"
+	$(PYTHON) "$(PACKER)" --dll "$(PLUGIN_BASE)" "$<" "$@"

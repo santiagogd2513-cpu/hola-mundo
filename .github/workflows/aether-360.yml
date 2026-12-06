@@ -1,0 +1,47 @@
+name: Aether 360 TU0
+
+on:
+  push:
+    paths:
+      - 'aether-360/**'
+      - '.github/workflows/aether-360.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: aether-360
+    env:
+      XSDK_REV: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar xsdk
+        run: |
+          git init "$RUNNER_TEMP/xsdk"
+          git -C "$RUNNER_TEMP/xsdk" fetch --depth 1 https://github.com/xenosworks/xsdk.git "$XSDK_REV"
+          git -C "$RUNNER_TEMP/xsdk" checkout --detach FETCH_HEAD
+      - uses: actions/cache@v4
+        id: powerpc
+        with:
+          path: ${{ runner.temp }}/xsdk-gcc
+          key: xbox360-powerpc-${{ runner.os }}-${{ runner.arch }}-${{ env.XSDK_REV }}
+      - name: Preparar compilador PowerPC
+        if: steps.powerpc.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch
+          PREFIX="$RUNNER_TEMP/xsdk-gcc" WORK="$RUNNER_TEMP/xsdk-build" JOBS="$(nproc)" \
+            bash "$RUNNER_TEMP/xsdk/tools/toolchain/build.sh"
+      - name: Compilar Aether 360
+        run: make XSDK_DIR="$RUNNER_TEMP/xsdk" XSDK_TOOLCHAIN="$RUNNER_TEMP/xsdk-gcc"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aether360-TU0
+          path: aether-360/build/*.xex
+          if-no-files-found: error
