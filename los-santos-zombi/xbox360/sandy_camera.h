@@ -1,0 +1,243 @@
+#ifndef LSZ_SANDY_CAMERA_H
+#define LSZ_SANDY_CAMERA_H
+
+#include "travel_audio.h"
+
+#define CREATE_CAM UINT32_C(0x82D58348)
+#define ATTACH_CAM_TO_ENTITY UINT32_C(0x82D6DFF0)
+#define SCENE_CAM_ACTIVE UINT32_C(0x82D685D0)
+#define POINT_CAM_AT_ENTITY UINT32_C(0x82D6E050)
+#define SET_CAM_NEAR_CLIP UINT32_C(0x82D58900)
+#define SET_CAM_FOV UINT32_C(0x82D588F0)
+#define RENDER_SCRIPT_CAMS UINT32_C(0x82D58310)
+#define DESTROY_CAM UINT32_C(0x82D584E8)
+#define SCENE_RADIO_STATION UINT32_C(0x82D6CEA8)
+#define SCENE_CAR UINT32_C(0x82DD1898)
+#define SCENE_DRIVER UINT32_C(0x82DF47C8)
+#define SCENE_SPEED UINT32_C(0x82DF48E8)
+#define SCENE_DRIVE_TO UINT32_C(0x82E0E0F8)
+#define SCENE_APPROACH UINT32_C(0x82DE5F48)
+#define SCENE_CLEAR_TASK UINT32_C(0x82DE6500)
+#define SCENE_ENTITY_SPEED UINT32_C(0x82D777F8)
+enum {
+    BRAKE_FOR_TRAFFIC = 1, BRAKE_FOR_PEDS = 2, AVOID_MOVING_CARS = 4,
+    AVOID_PARKED_CARS = 8, AVOID_PEDS = 16, AVOID_OBJECTS = 32, CHANGE_LANES = 262144,
+    ROAD_STYLE = BRAKE_FOR_TRAFFIC | BRAKE_FOR_PEDS | AVOID_MOVING_CARS |
+                 AVOID_PARKED_CARS | AVOID_PEDS | AVOID_OBJECTS | CHANGE_LANES
+};
+#define SCENE_LEAVE UINT32_C(0x82DE5F10)
+#define SCENE_WALK UINT32_C(0x82DB8070)
+#define SCENE_CONTROL UINT32_C(0x82DAD120)
+
+typedef struct {
+    uint32_t camera, player, car, attacker, civilian, start;
+    unsigned shot;
+    uint8_t transform_stage;
+    bool parked, walking, turned, scripted_task, final_leg, bitten;
+    uint32_t parked_at, walk_at, bitten_at, radio_at;
+} ArrivalScene;
+static ArrivalScene arrival_scene;
+static bool exploring;
+static uint32_t explore_started, cast_retry;
+enum { DRIVE_TIMEOUT = 420000, WALK_TIME = 10000, EXPLORE_TIME = 25000, ATTACK_TIMEOUT = 15000 };
+
+static bool scene_alive(uint32_t entity)
+{
+    return entity && CALL(LSZ_EXISTS, entity) && !CALL(LSZ_DEAD, entity, 0);
+}
+
+static void scene_clear(bool transfer)
+{
+    if (arrival_scene.car) lsz_travel_audio_set(false);
+    if (arrival_scene.scripted_task && scene_alive(arrival_scene.player))
+        (void)CALL(SCENE_CLEAR_TASK, arrival_scene.player);
+    if (arrival_scene.camera) {
+        (void)CALL(RENDER_SCRIPT_CAMS, 0, 0, 0, 1, 0);
+        (void)CALL(DESTROY_CAM, arrival_scene.camera, 0);
+    }
+    if (!transfer) lsz_scene_release(arrival_scene.attacker, arrival_scene.civilian);
+    arrival_scene = (ArrivalScene){0};
+}
+
+static bool scene_shot(unsigned shot, uint32_t anchor, uint32_t target,
+                       float x, float y, float z, float fov)
+{
+    if (arrival_scene.shot == shot) return true;
+    uint32_t camera = arrival_scene.camera;
+    bool first = !camera;
+    if (first) {
+        camera = CALL(CREATE_CAM, (uintptr_t)"DEFAULT_SCRIPTED_CAMERA", 0);
+        if (!camera || camera == UINT32_MAX) return false;
+    }
+    (void)CALL(ATTACH_CAM_TO_ENTITY, camera, anchor, lsz_float(x), lsz_float(y), lsz_float(z), 1);
+    (void)CALL(POINT_CAM_AT_ENTITY, camera, target, 0, 0, lsz_float(.7f), 1);
+    (void)CALL(SET_CAM_FOV, camera, lsz_float(fov));
+    if (first) {
+        (void)CALL(SET_CAM_NEAR_CLIP, camera, lsz_float(.2f));
+        (void)CALL(SCENE_CAM_ACTIVE, camera, 1);
+        (void)CALL(RENDER_SCRIPT_CAMS, 1, 0, 0, 1, 0);
+    }
+    arrival_scene.camera = camera;
+    arrival_scene.shot = shot;
+    return true;
+}
+
+static void scene_radio_off(uint32_t time, uint32_t car)
+{
+    (void)CALL(SCENE_RADIO_STATION, car, (uintptr_t)"OFF");
+    arrival_scene.radio_at = time + 2000u;
+}
+
+static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
+{
+    if (!scene_shot(1, car, car, -8, -12, 7, 58)) return false;
+    arrival_scene.player = player;
+    arrival_scene.car = car;
+    arrival_scene.start = time;
+    arrival_scene.scripted_task = true;
+    scene_radio_off(time, car);
+    lsz_travel_audio_set(true);
+    (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
+               lsz_float(CALL(PED_MODEL, player) == FRANKLIN ? 44.0f : 38.0f), ROAD_STYLE, lsz_float(5));
+    return true;
+}
+
+static void drive_shot(uint32_t car, uint32_t elapsed)
+{
+    switch ((elapsed / 2600) % 7) {
+    case 0: scene_shot(1, car, car, -8, -12, 7, 58); break;
+    case 1: scene_shot(10, car, car, -2, 8, 1.6f, 56); break;
+    case 2: scene_shot(11, car, car, 6, -.5f, 1.4f, 61); break;
+    case 3: scene_shot(18, car, car, -5, 6, 3, 57); break;
+    case 4: scene_shot(2, car, car, 6, 4, 2, 54); break;
+    case 5: scene_shot(13, car, car, 3, -6, 11, 56); break;
+    case 6: scene_shot(14, car, car, -4, -7, 1.3f, 58); break;
+    }
+}
+
+static void scene_controls(void)
+{
+    static const unsigned char controls[] = {21, 22, 23, 24, 25, 30, 31, 59, 60, 63, 64, 71, 72, 75, 76};
+    for (unsigned i = 0; i < sizeof controls; ++i) (void)CALL(SCENE_CONTROL, 0, controls[i], 1);
+    if (arrival_scene.car && !arrival_scene.parked) (void)CALL(SCENE_CONTROL, 0, 85, 1);
+}
+
+static bool scene_drive(uint32_t car)
+{
+    uint32_t player = arrival_scene.player;
+    if (!arrival_scene.final_leg) {
+        if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
+                 lsz_float(32), lsz_float(32), lsz_float(8), 0, 1, 0)) {
+            arrival_scene.final_leg = true;
+            (void)CALL(SCENE_APPROACH, player, car, lsz_float(1710.2f), lsz_float(3256), lsz_float(41.1f),
+                       lsz_float(9), 0, CALL(PED_MODEL, car), ROAD_STYLE, lsz_float(4), lsz_float(40));
+        }
+    } else if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1710.2f), lsz_float(3256), lsz_float(41.1f),
+                    lsz_float(8), lsz_float(8), lsz_float(4), 0, 1, 0) &&
+               CALL(SCENE_ENTITY_SPEED, car) <= lsz_float(2)) {
+        (void)CALL(SCENE_CLEAR_TASK, player);
+        arrival_scene.scripted_task = false;
+        (void)CALL(SCENE_SPEED, car, 0);
+        return true;
+    }
+    return false;
+}
+
+static void walk_and_look(uint32_t player, int leg)
+{
+    LszVector point = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(leg ? -5 : 3),
+                             lsz_float(leg ? 6 : 7), 0);
+    (void)CALL(SCENE_WALK, player, point.x, point.y, point.z, lsz_float(1),
+               4800, lsz_float(400), lsz_float(.2f));
+}
+
+static int scene_tick(uint32_t time, uint32_t player)
+{
+    uint32_t car = arrival_scene.car;
+    uint32_t elapsed = time - arrival_scene.start;
+    if (player != arrival_scene.player || !scene_alive(player)) return -1;
+    if (!arrival_scene.parked) {
+        if (elapsed >= DRIVE_TIMEOUT || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
+            return -1;
+        if ((int32_t)(time - arrival_scene.radio_at) >= 0) scene_radio_off(time, car);
+        if (!scene_drive(car)) {
+            drive_shot(car, elapsed);
+            return 0;
+        }
+        arrival_scene.parked = true;
+        lsz_travel_audio_set(false);
+        arrival_scene.parked_at = time;
+        arrival_scene.scripted_task = true;
+        (void)CALL(SCENE_LEAVE, player, car, 0);
+        scene_shot(3, player, player, -3, -4, 2, 55);
+    }
+
+    if (CALL(LSZ_PED_IN_VEHICLE, player, 1))
+        return time - arrival_scene.parked_at >= 6000 ? 1 : 0;
+    if (!arrival_scene.walking) {
+        arrival_scene.walking = true;
+        arrival_scene.walk_at = time;
+        walk_and_look(player, 0);
+        scene_shot(4, player, player, 3, -5, 2, 54);
+    }
+    uint32_t walked = time - arrival_scene.walk_at;
+    if (walked >= WALK_TIME) return 1;
+    if (walked >= 7500) scene_shot(16, player, player, -4, -3, 4, 60);
+    else if (walked >= 5000) {
+        if (!arrival_scene.turned) {
+            walk_and_look(player, 1);
+            arrival_scene.turned = true;
+        }
+        scene_shot(5, player, player, -4, 0, 2, 60);
+    } else if (walked >= 2500) scene_shot(15, player, player, 2, 4, 2, 54);
+    return 0;
+}
+
+static void explore_begin(uint32_t time)
+{
+    explore_started = time;
+    cast_retry = time + EXPLORE_TIME;
+    exploring = true;
+}
+
+static bool infection_scene_begin(uint32_t time, uint32_t player)
+{
+    if (!scene_alive(player) || (int32_t)(time - cast_retry) < 0) return false;
+    cast_retry = time + 500;
+    if (!lsz_scene_cast(&arrival_scene.attacker, &arrival_scene.civilian)) return false;
+    uint32_t attacker = arrival_scene.attacker;
+    if (!scene_shot(6, attacker, attacker, 1, -4, 2, 60)) {
+        scene_clear(false);
+        return false;
+    }
+    arrival_scene.player = player;
+    arrival_scene.start = time;
+    lsz_scene_run(attacker, arrival_scene.civilian);
+    return true;
+}
+
+static int infection_scene_tick(uint32_t time, uint32_t player)
+{
+    uint32_t a = arrival_scene.attacker, b = arrival_scene.civilian;
+    if (player != arrival_scene.player || !scene_alive(player) || !scene_alive(a) || !scene_alive(b))
+        return -1;
+    if (!arrival_scene.bitten) {
+        if (!lsz_scene_contact(a, b)) {
+            uint32_t chase = time - arrival_scene.start;
+            if (chase >= ATTACK_TIMEOUT) return -1;
+            if (chase >= 5600) scene_shot(19, a, b, 4, -3, 2, 62);
+            else if (chase >= 2800) scene_shot(17, a, a, 3, 3, 1.7f, 55);
+            return 0;
+        }
+        arrival_scene.bitten = true;
+        arrival_scene.bitten_at = time;
+        scene_shot(7, b, a, 3, -3, 1.6f, 50);
+        lsz_scene_bite(a, b);
+    }
+    uint32_t since_bite = time - arrival_scene.bitten_at;
+    if (since_bite >= 5200) return 1;
+    if (since_bite >= 1700) scene_shot(8, b, b, -3, 2, 1.5f, 48);
+    lsz_scene_transform(time, b, arrival_scene.bitten_at + 5200, &arrival_scene.transform_stage);
+    return 0;
+}
+#endif

@@ -1,0 +1,134 @@
+# Los Santos Zombi V2.25
+
+Plugin de Dash Launch para GTA V Xbox 360 TU0, disco de juego con Media ID 79E465C5. Reemplaza el plugin anterior en su espacio de Dash Launch, guarda y reinicia.
+
+En modo historia, Franklin primero recoge a Chop y luego se pone al volante de un auto. Chop se reúne con Franklin a pie tras la llegada. Con Trevor, el único objetivo de partida es subir a un auto. La secuencia toma el volante desde donde estés y sigue la vía hasta el desierto de Trevor. Franklin solicita 44 m/s de crucero y Trevor 38 m/s. La maniobra final baja a 9 m/s. La tormenta dura cinco minutos de juego desde la llegada al aeródromo. Después de estacionar, el protagonista se baja y camina despacio durante unos diez segundos. Recuperas el control con el objetivo «Explora Sandy Shores». A los 25 segundos, el mod comienza a generar dos personajes en el aeródromo y cambia a la cámara del primer infectado cuando la pareja está lista. Luego recuperas el control y comienza el brote. Si el carro no logra estacionarse, ponte al volante de un auto para reintentar el trayecto.
+
+La conducción alterna tomas frontales, laterales, traseras y elevadas. La cinemática reutiliza una sola cámara por secuencia y cambia su encuadre entre tomas. El paseo y la persecución del primer infectado también cambian de ángulo.
+
+La radio se apaga durante el viaje automático. La V2.25 vuelve a solicitar la reproducción PCM del ambiente del viaje. Corrige la vida útil del descriptor que el sistema de audio conserva después de registrar el cliente. La pista provista se decodifica desde `audio/LSZ-Rumbo-al-desierto.xma` y se distribuye como `LSZ Music and Sounds/LSZ-Rumbo-al-desierto.pcm`. Coloca la carpeta completa en la raíz de la memoria USB desde la que usas el plugin. El mod busca primero en disco interno y luego en hasta tres dispositivos USB. La cámara mantiene el ajuste de V2.24 que reutiliza una cámara durante la secuencia.
+
+Esta compilación permite comprobar si la cinemática se reproduce con audio activado en la consola. Las pruebas de Linux no verifican el controlador de audio de GTA V ni la imagen de la Xbox 360. Si ocurre un bloqueo, conserva la V2.24 para recuperar la prueba sin audio y anota el momento exacto del fallo. El registro `LosSantosZombi-V1.log` en la raíz del USB puede mostrar «pista iniciada», «archivo PCM ausente» o un error del mezclador.
+
+### Conducta y animaciones
+
+Al recuperarse de una caída o de un atropello, un infectado vivo recupera su tarea. El plugin bloquea los eventos ambientales que suelen sustituir la tarea por huida y vuelve a aplicar la persecución periódicamente.
+
+`animations/zombie_motions.blend` contiene las ocho acciones editables en un esqueleto de autoría con nombres y etiquetas de huesos de GTA V. `animations/zombie_motions.gltf` conserva las mismas poses en formato de intercambio. Los scripts de la carpeta reconstruyen ambos archivos.
+
+El plugin solicita el diccionario `lsz_zombie_motions` a GTA. Cuando el juego lo registra y carga, el código elige los clips originales para reposo, marcha, persecución, mordida, reacción, transformación y recuperación. Franklin tiene su propia marcha. Queda pendiente generar el recurso de animación con formato Xbox 360, ajustarlo al esqueleto exacto del juego y montarlo en sus archivos. Esta entrega contiene las fuentes y el selector del plugin. GTA conserva los clips anteriores mientras el diccionario personalizado no esté cargado.
+
+#### Preparación del banco para TU0
+
+`animations/lsz_zombie_motions.ycd.xml` contiene las ocho animaciones muestreadas sobre el esqueleto de autoría. Sirve de archivo intermedio para inspeccionar las pistas y sus enlaces con los clips del plugin. La caminata de Franklin se puede exportar sola para verificar la integración antes de cargar el banco completo.
+
+Con Blender 4.3 y el módulo [szio](https://github.com/Sollumz/szio) disponible para su Python, ejecuta desde la raíz del proyecto:
+
+```sh
+blender -b animations/zombie_motions.blend --python-use-system-env --python-exit-code 1 \
+  -P animations/export_zombie_tracks.py -- \
+  --armature 'Rig de animaciones' --clip franklin_infected_walk marcha_franklin.ycd.xml
+```
+
+Para exportar los ocho clips, omite `--clip`. Para adaptar el movimiento al esqueleto definitivo, abre un `.blend` que contenga el esqueleto importado de TU0 y pasa su nombre con `--armature`. El exportador toma en cuenta la pose de reposo y el padre inmediato de cada hueso. La coincidencia de nombres por sí sola deja pendiente la revisión visual en el modelo real.
+
+Extrae un `.xcd` original de caminata como recurso con cabecera y conserva su ruta dentro del RPF. `python3 tools/inspect_animation_resource.py muestra.xcd` informa qué cabecera trae y lista los clips en diccionarios de Xbox 360 versión 45 exportados sin compresión. Se verificó el índice con muestras de Franklin y Trevor. La escritura de las pistas nativas y el montaje en TU0 siguen pendientes.
+
+La prueba de integración requiere un `.xcd` generado con las pistas originales dentro de un RPF que TU0 lea. Comprueba que el plugin detecte el diccionario y que Franklin reproduzca la caminata dentro del juego antes de empaquetar la versión jugable.
+
+### Funciones del modo zombi en Xbox 360
+
+La V2.12 limita las consultas de proximidad según el umbral de la oleada y evita repetir parte de las órdenes de comportamiento de los infectados en cada barrido. Esto reduce las llamadas del plugin durante las hordas. La tasa de cuadros se comprueba en la consola.
+
+- Al alcanzar a una víctima a pie, el zombi se abalanza y la víctima retrocede. La escena reutiliza dos clips de combate del juego. El contagio se confirma si ambos siguen al alcance en el momento del contacto.
+- Los casos nuevos tardan 25 segundos en activarse. Cerca del final de la incubación se ve la tos y luego el tambaleo, antes de que entre la marcha de infectado. Si controlas al personaje, se aplica la animación al torso para conservar el movimiento. Al llegar a seis activos, parte de la horda persigue al jugador y los demás siguen buscando civiles. Los que alcanzan tu vehículo pueden romper sus ventanillas laterales.
+- El brote continúa por todo el mapa durante la sesión. Fuera de Los Santos aparecen infectados sueltos y oleadas de hasta 20. Dentro de la ciudad, las hordas toman tamaños aleatorios entre 6 y 100 y se forman en tandas en los puntos fuera de cámara. Los grupos dan un aviso de murmullos al detectarte. Un vehículo rápido puede alertarlos desde más lejos. Parte del grupo puede seguir tras los civiles cercanos.
+- El límite mundial simulado es de 700 casos, incluyendo casos que aún se incuban y los que están fuera de la zona cargada. Hay un límite de 116 infectados activos o en incubación cerca del jugador en la ciudad y de 56 para nuevas incorporaciones fuera de ella. Hasta 20 perseguidores conservan su avance cuando se descargan. Pueden reincorporarse fuera de cámara cuando su tiempo de viaje les permite llegar.
+- Franklin, Trevor, Michael y personajes como Denise pueden contagiarse por contacto. Tras la incubación aparecen síntomas. Los protagonistas infectados conservan el movimiento a pie, con una cadencia irregular. En modo libre se bloquean el disparo, la entrada a vehículos y los mandos de conducción. Si se convierten dentro de un vehículo, se les ordena salir. Los infectados dejan de elegir al protagonista convertido como objetivo. Los actores secundarios contagian y persiguen cuando están disponibles como peatones de modo libre.
+- La tormenta desactiva la búsqueda policial en modo libre, borra las estrellas y dispersa patrullas ambientales. Los refuerzos del brote combaten a los infectados y después se retiran.
+- Al sintonizar una emisora en el vehículo, el mod apaga la música y solicita el bucle de estática del juego. Al elegir radio apagada o salir del vehículo, detiene el sonido.
+- Con la tormenta se desactiva la reaparición ambiental de peatones en todo el mapa. Algunos civiles huyen a pie, sigue habiendo conductores en movimiento y se generan infectados sueltos y oleadas. Aparecen autos y algunos camiones vacíos fuera de la vista, con más intentos en vías principales. Los vehículos abandonados se pueden conducir y desarmar con los controles del mod.
+- Para el parkour, empuja la palanca hacia un borde bajo y pulsa **X**, o mantenla durante un salto corto. El mod comprueba que haya un borde, espacio por encima y superficie arriba, y pide a GTA la maniobra de trepar. La recogida de piezas conserva prioridad.
+- Se desactivan los escenarios de martillo, taladro y soldadura. Los NPC ambientales que ya los ejecutaban se dispersan. El control de esos escenarios no silencia las pistas ambientales fijas de los edificios.
+- Los cuatro refugios empiezan vacíos. Puedes construir cerca de la casa de la tía de Franklin, su casa de Vinewood, la residencia de Michael y la caravana de Trevor. La chatarrería del desierto ofrece un lote físico de piezas. El guardado local conserva hasta 48 defensas y registra el material ya recogido de ese lote.
+- Acércate a una pieza suelta o a un panel intacto de un auto estacionado y vacío. El círculo amarillo señala la pieza y el aviso indica qué puedes recoger. Mantén **X** durante medio segundo. Puedes sacar puertas, capós y tapas del baúl. El marcador también detecta neumáticos, rines y placas montados, según los puntos de cada modelo. Busca la pieza a pie en vehículos parados y vacíos, incluidos camiones, camionetas y tractomulas. La extracción usa poses y tiempos de la pieza definidos por el mod sobre clips de personaje de GTA. El neumático queda reventado, el rin se registra como retirado y la inscripción de la placa se borra. TU0 conserva las mallas originales del rin y la placa. El círculo se oculta dentro de los vehículos y el salto se bloquea cuando X está reservada para una interacción. Dentro del perímetro de un refugio, mira hacia donde la quieres poner y **mantén X** otra vez. **Cruceta arriba o abajo** cambia entre altura de suelo/andén, puerta y ventana. El círculo y el aviso muestran la altura seleccionada antes de colocar. Puedes levantar una defensa ya colocada.
+- **Empujar un auto**. A pie, sitúate frente al baúl de un auto vacío y casi detenido. Mantén **LB + RB** o **G** en un teclado USB que la consola reconozca. Camina detrás mientras el auto rueda. El empuje se interrumpe al soltar el control, alejarte o si alguien se sube. El círculo sigue sirviendo para ubicar la interacción.
+- **Mantén X** junto al círculo de una volqueta detenida para sujetar la pieza en la caja. Se admiten tres volquetas cargadas a la vez, con hasta ocho piezas por caja. Puedes volver a recoger las piezas de cualquiera de las tres. En un refugio, añade **RB** para elegir la volqueta en vez de colocar en el suelo. La carga física existe y el ascenso y lanzamiento del personaje todavía siguen pendientes. **LB + Y** voltea un carro vacío en un refugio o endereza uno volcado al alcance.
+- Quedan pendientes la electricidad de las rejas y la selección automática de protagonista.
+
+El registro y las defensas se guardan juntos. En consolas sin disco interno quedan en la raíz de la primera memoria USB disponible, normalmente `Usb0:`. El archivo `LosSantosZombi-V1.log` incluye la detección de GTA V, la conexión con el modo libre y el inicio automático de Sandy Shores. Si hay un disco interno utilizable se usa primero para conservar los guardados existentes.
+
+```sh
+make -C xbox360 BUILD_DIR=build-v212 XSDK_DIR=/ruta/xsdk XSDK_TOOLCHAIN=/ruta/xsdk-gcc \
+  NAME=LosSantosZombi-V2.12-TU0 SOURCE=sandy_tu0.c HEADERS=tu0_title.h PHASE_ONE=1
+```
+
+El resto del documento recoge el diseño del prototipo de Linux y las versiones de prueba previas.
+## Jugabilidad implementada en la lógica
+
+- La primera llegada a Sandy Shores pone a Trevor al volante de su camioneta a toda velocidad bajo la tormenta. Si Trevor está bloqueado, Franklin llega en su propio carro con Chop de copiloto. Michael sirve de respaldo si es el único disponible.
+- La introducción espera a que el juego confirme que el personaje llegó, que la zona cargó y que ya está la tormenta. Después de 45 segundos de juego libre, se solicita convertir a un solo NPC local. Si no hay un NPC válido, espera.
+- El contagio avanza entre NPC. Un infectado confirmado puede exponer a otro en su distrito o el adyacente. Cada infectado espera al menos 15 segundos entre exposiciones. Un nuevo caso tarda 25 segundos en poder convertirse y el motor admite 290 NPC activos por defecto entre convertidos y pendientes. El ajuste acepta hasta 542 para pruebas. Al bajar el presupuesto, se frenan las nuevas altas sin borrar NPC que ya estén activos. La cifra configura el motor y no corresponde a una medición de FPS en consola. La ruta de expansión es Sandy Shores, Grand Senora, Route 68 y Los Santos.
+- Los refugios de Franklin, Michael y Trevor empiezan vacíos. Una pieza debe existir en el mundo antes de recogerse. Se pueden aprovechar puertas, capós, tapas del baúl y ruedas de vehículos, además de neumáticos sueltos y rejas metálicas. Los ladrillos proceden del edificio en construcción inconcluso. Las cercas eléctricas se habilitan como botín cuando la estación de policía está completamente abandonada. El jugador decide posición y orientación dentro de los límites del refugio. Puede desmontar una pieza y llevarla a otra casa.
+- La volqueta tiene 24 posiciones para mezclar piezas. La carga se registra al confirmar el aterrizaje del lanzamiento tras la subida a la caja. Si se cancela, el objeto conserva su estado anterior. Las piezas se pueden bajar al suelo o usar para construir. Las posiciones de carga se conservan al guardar.
+- Los vehículos vacíos pueden usarse como paredes, rodar sobre cualquiera de sus costados y volver a quedar sobre las ruedas. La acción está disponible fuera del refugio, siempre que haya espacio y la física confirme la orientación final. Un vehículo vuelto a enderezar puede liberarse como barrera.
+- Las rejas eléctricas exigen un generador funcional y con combustible en el mismo refugio. Una reja sin corriente funciona como cerca.
+- El guardado registra posiciones, estado de las piezas, transporte, orientación de vehículos y avance por distrito. La versión LSZ4 lee guardados LSZ2 y LSZ3. Los identificadores temporales de NPC se descartan al cargar. Los infectados confirmados pueden recuperarse gradualmente sobre NPC ambientales en su zona, con el límite global de NPC. Los casos que seguían pendientes de convertirse antes de cerrar la partida se descartan.
+
+## Controles y parkour
+
+Con X pulsada brevemente fuera de una interacción, el juego recibe la acción normal de saltar o trepar. Si hay una pieza al alcance, mantener X durante 500 ms solicita levantarla. Acercarse a una volqueta detenida con esa pieza y mantener X solicita subir y lanzarla a la caja. Ambas acciones se confirman al terminar la animación. El control de carga se cancela si cambia el objetivo o se pierde el control del personaje.
+
+El agarre automático requiere un salto dirigido a un borde, espacio para las manos y la salida y una caída dentro de los límites de alcance. Colgado, X sube y B suelta. Las aterrizadas de pie de impacto moderado pueden llevar a una rodada cuando hay espacio. El adaptador aporta las comprobaciones de geometría y aplica las animaciones en el juego. Los umbrales del código son iniciales y requieren calibración en consola.
+
+## Calles y tráfico durante el brote
+
+La evacuación de cada distrito se activa cuando allí se confirma el primer infectado. El juego libre deja de pedir peatones y tráfico normal en ese distrito. En Los Santos esto sucede cuando el brote llega a la ciudad. Los únicos conductores ambientales que se habilitan entonces son los que intentan escapar en rutas de salida. El adaptador recibe un objetivo de velocidad y un máximo local de un conductor en calles y montaña o dos en autopista. Los intentos están espaciados para evitar tráfico continuo. Las reglas ambientales se desactivan durante las misiones.
+
+Los vehículos abandonados se distribuyen por tramos estables. Las autopistas pueden tener grupos de cuatro a ocho. En las calles aparecen grupos de dos a cuatro y en montaña aparece un vehículo aislado en algunos tramos. La mezcla incluye carros, vans, camionetas, buses, camiones, tractocamiones, remolques y volquetas. Las montañas tienen principalmente vehículos más pequeños. Si el jugador se lleva un vehículo del tramo para conducirlo, desarmarlo por completo o usarlo como pared, su identificador puede registrarse en el guardado para que ese espacio quede vacío incluso al recargar.
+
+## Integración pendiente en Xbox 360
+
+Implementar `StoryGame` para la actualización de título que se confirme en Aurora. Ejecutar el flujo desde un punto seguro del juego, solo en modo historia libre. La implementación de llegada debe terminar el cambio de personaje, cargar las colisiones antes de devolver el control y aplicar la tormenta y confirmar el carro, el conductor y Chop cuando corresponda. Hacer que Chop siga a Franklin al salir, sin modificar el progreso de misiones, y devolver el control de Trevor en una recta segura. El flujo del mundo debe transmitir exposiciones solo tras contactos confirmados con NPC ambientales y excluir personajes de misión y protagonistas. Para recuperar infectados guardados, usar NPC elegibles de ese distrito de uno en uno fuera de la vista del jugador. El primer infectado de la introducción se puede presentar cerca del tramo que recorre el personaje.
+
+Para el tráfico, alimentar `RoadFrame` con el distrito, el tipo de vía y un identificador de tramo estable para la actualización de GTA V elegida. Respetar ese identificador al cargar y al cambiar de protagonista. Usar `suppressAmbientPopulation` para parar nuevas apariciones ambientales normales y dejar retirarse a los NPC que ya son visibles. Mantener las entidades de misión y los zombis. Colocar cada vehículo abandonado solamente en una posición válida fuera de la vista, conservando carril de paso cuando no haya alternativa. Los remolques necesitan posiciones que admitan su tamaño. Si un espacio está ocupado, omitirlo hasta que pueda usarse. Las piezas de un vehículo abandonado deben usar el mismo identificador en cada visita. Registrar el vehículo como recuperado al moverlo o desarmarlo por completo. Implementar la conducción evasiva con rutas de salida, velocidad adaptada a la curva y al tráfico y retirada fuera de la vista. La implementación visible depende de las llamadas de GTA V y se verifica en Xbox 360.
+
+Registrar cada pieza a partir de un objeto físico e identificador estable del punto de recogida. Verificar que la estación de policía esté totalmente abandonada antes de habilitar sus cercas. Para piezas de automóvil, identificar el vehículo y cada componente de forma estable para impedir recolecciones repetidas. Validar proximidad, suelo y colisiones al colocar, y confirmar el resultado visual antes de guardar el cambio. El plano de cada refugio queda libre dentro de su perímetro.
+
+El adaptador debe usar el punto de aterrizaje asignado por `DumpLoading`, animar al personaje subiéndose y lanzando la pieza y sujetar el objeto a la caja de la volqueta al confirmar. Si falla la confirmación, devolver el objeto al punto de origen. Para voltear vehículos, aplicar el movimiento solamente a vehículos detenidos, vacíos, alcanzables y ajenos a misiones. Conservar la entidad y sus colisiones. Al enderezarla para seguir conduciendo, liberar la barrera al confirmar que la recuperación fue exitosa. Quedan pendientes los modelos y puntos precisos, las animaciones de consola, el menú de cruceta, el sonido del generador y la reacción de los NPC.
+
+Asignar a cada partida su propio archivo. Guardar en un archivo temporal y reemplazar la copia anterior al terminar, manteniendo el último guardado válido si una operación falla.
+
+Dash Launch carga módulos de sistema. La prueba escribe `LosSantosZombi-prueba.log` en la raíz del disco interno y solicita el aviso «Los Santos Zombi: plugin cargado» unos 15 segundos después de cargar. El módulo queda residente hasta apagar la consola. Usa un único espacio de plugins para esta prueba y sustituye el archivo de diagnóstico anterior. El adaptador de GTA V y la identificación de la actualización del juego se desarrollan aparte. El módulo jugable requerirá una prueba real en Xbox 360.
+
+El workflow manual «Prueba de carga para Dash Launch» prepara una revisión fija del xsdk comunitario y compila el módulo de diagnóstico. En un entorno que ya tenga xsdk y su compilador instalado, se puede usar `make -C xbox360 XSDK_DIR=/ruta/xsdk XSDK_TOOLCHAIN=/ruta/xsdk-gcc`. El resultado de ese objetivo es `xbox360/build/LosSantosZombi-PruebaDashLaunch-v2.xex`. El Makefile acepta `PLUGIN_BASE` para evitar que el módulo ocupe la misma dirección que otro plugin instalado.
+
+## Verificación
+
+Ejecuta `make test` para probar el motor de reglas y la introducción de Sandy Shores en Linux. El workflow incluido ejecuta el mismo comando. Para probar solo la introducción, usa `make test-sandy`. Solo requiere un compilador C17 y Make.
+
+El banco de pruebas ejecuta en Linux las funciones de la V2.12 con respuestas simuladas de GTA. Comprueba la recogida de Chop, los objetivos, la llegada automática, la solicitud de tormenta, la cámara, la pareja inicial, el contagio, el umbral de persecución, las ventanillas, la reposición de la horda, la aparición urbana de 100 infectados con visibilidad y fallos de creación simulados, las mordidas, la transformación, la radio, la policía, los autos abandonados y la asistencia para trepar. El comportamiento visual de esta compilación se verifica en Xbox 360. También conserva la prueba de la intro por traslado de versiones anteriores.
+
+### Integración con GTA V vanilla
+
+El objetivo es la edición base de Xbox 360 (TU0). La secuencia de Sandy Shores se ejecuta en etapas confirmadas por el juego, con limpieza al cancelar o si una etapa no termina en 30 segundos. Pasos: seleccionar al protagonista, cargar carretera y modelos, activar la tormenta, sentar al conductor y a Chop si corresponde, conducir hasta la recta y devolver el control. El cronómetro del brote comienza después de devolver el control. La capa que conecta esas etapas con el ejecutable de GTA V sigue pendiente.
+
+El binario `LosSantosZombi-DeteccionTU0.xex` consulta únicamente los metadatos que reporta la consola. Si ve GTA V con el número de versión base, solicita un aviso al entrar en el juego y registra el Media ID, las dos versiones y el número de disco en `Hdd1:\LosSantosZombi-TU0.log`. En Dash Launch, usa el mismo espacio que ocupaba el diagnóstico anterior. Este binario comprueba la edición y no activa el modo zombi.
+
+Para compilar el detector, usa el objetivo de Xbox 360 con `NAME=LosSantosZombi-DeteccionTU0 SOURCE=tu0_detect.c HEADERS=tu0_title.h`. La utilidad `tools/inspect_tu0_xex.py` identifica un ejecutable XEX2 local en modo de lectura. El detector y la utilidad tratan el número de versión base como un candidato. La comprobación de identidad exacta usa también el ejecutable del disco 2.
+
+### Alfa de Sandy Shores para la edición 79E465C5
+
+`LosSantosZombi-SandyTU0-Alfa.xex` está compilado para GTA V de Xbox 360 con **Title ID 545408A7, Media ID 79E465C5, disco 2, versión base 00000009**. Identifiqué la compilación a partir del ejecutable original. El paquete contiene solo el código del mod y archivos de compilación. El módulo comprueba el identificador, la versión y firmas del ejecutable cargado antes de acoplarse al modo historia.
+
+Usa en Dash Launch el espacio que ocupaba la prueba anterior. Guarda la configuración, reinicia y entra al modo historia. Estando a pie y fuera de misión con Franklin o Trevor, espera al aviso de Los Santos Zombi y pulsa **LB + RB + X**. La alfa pide cargar el aeródromo de Sandy Shores, verifica el terreno, intenta llevarte allí en el vehículo del protagonista y activa la tormenta. Con Franklin intenta sentar a Chop de copiloto. Pasados 45 segundos, si todavía estás por Sandy Shores, busca un peatón ambiental elegible para iniciar el primer encuentro. Esta alfa usa al protagonista que ya está activo. La selección automática, la propagación, los refugios y el parkour siguen pendientes de integrar en Xbox.
+
+El registro se guarda en `Hdd1:\LosSantosZombi-Sandy.log`. También indica si el módulo reconoció la edición y encontró el programa de juego necesario. La sesión jugable no se ha probado en una consola.
+
+Compila con el objetivo de Xbox 360 usando `NAME=LosSantosZombi-SandyTU0-Alfa SOURCE=sandy_tu0.c HEADERS=tu0_title.h`. El firmware necesita un espacio de Dash Launch libre. Esta alfa usa la misma base de carga que las pruebas del proyecto, por lo que se sustituye el módulo anterior.
+
+La prueba del empuje se ejecuta en Linux con `make test-push XSDK_DIR=/ruta/xsdk`. Comprueba la zona del baúl, el límite de velocidad, la ocupación y los eventos de teclado simulados.
+
+### GitHub Actions
+
+El flujo **Compilar Los Santos Zombi TU0** ejecuta las pruebas y genera el plugin completo en cada push. También puedes iniciarlo desde **Actions → Compilar Los Santos Zombi TU0 → Run workflow**. Al terminar, descarga el artefacto **LosSantosZombi-TU0** en la página de la ejecución y extrae el `.xex`. El flujo descarga la revisión de xsdk usada para esta versión y guarda el compilador PowerPC en caché para las siguientes ejecuciones.

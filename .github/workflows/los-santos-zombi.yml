@@ -1,0 +1,57 @@
+name: Los Santos Zombi TU0
+
+on:
+  push:
+    paths:
+      - 'los-santos-zombi/**'
+      - '.github/workflows/los-santos-zombi.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: los-santos-zombi
+    env:
+      XSDK_REV: 9e6de98f6b5d737bce0fecd2864edae94bdd2637
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar xsdk
+        run: |
+          git init "$RUNNER_TEMP/xsdk"
+          git -C "$RUNNER_TEMP/xsdk" fetch --depth 1 https://github.com/xenosworks/xsdk.git "$XSDK_REV"
+          git -C "$RUNNER_TEMP/xsdk" checkout --detach FETCH_HEAD
+      - uses: actions/cache@v4
+        id: powerpc
+        with:
+          path: ${{ runner.temp }}/xsdk-gcc
+          key: xbox360-powerpc-${{ runner.os }}-${{ runner.arch }}-${{ env.XSDK_REV }}
+      - name: Preparar compilador PowerPC
+        if: steps.powerpc.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bison flex texinfo libgmp-dev libmpfr-dev libmpc-dev curl xz-utils patch
+          PREFIX="$RUNNER_TEMP/xsdk-gcc" WORK="$RUNNER_TEMP/xsdk-build" JOBS="$(nproc)" \
+            bash "$RUNNER_TEMP/xsdk/tools/toolchain/build.sh"
+      - name: Ejecutar pruebas
+        run: make test test-push XSDK_DIR="$RUNNER_TEMP/xsdk"
+      - name: Compilar plugin para Dash Launch
+        run: |
+          make -C xbox360 XSDK_DIR="$RUNNER_TEMP/xsdk" XSDK_TOOLCHAIN="$RUNNER_TEMP/xsdk-gcc" \
+            NAME=LosSantosZombi-TU0 SOURCE=sandy_tu0.c HEADERS=tu0_title.h PHASE_ONE=1 TRAVEL_PCM=1
+      - name: Preparar pista del viaje
+        run: |
+          mkdir -p 'release/LSZ Music and Sounds'
+          python3 audio/build_travel_pcm.py 'release/LSZ Music and Sounds/LSZ-Rumbo-al-desierto.pcm'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LosSantosZombi-TU0
+          path: |
+            los-santos-zombi/xbox360/build/LosSantosZombi-TU0.xex
+            los-santos-zombi/release/LSZ Music and Sounds/LSZ-Rumbo-al-desierto.pcm
+          if-no-files-found: error

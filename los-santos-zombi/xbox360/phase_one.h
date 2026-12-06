@@ -1,0 +1,55 @@
+#ifndef LSZ_PHASE_ONE_H
+#define LSZ_PHASE_ONE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct { uint32_t x, y, z; } LszVector;
+
+uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count);
+LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count);
+void lsz_show(const uint16_t *message);
+
+#define CALL0(entry) lsz_native(entry, 0, 0)
+#define CALL(entry, ...) lsz_native(entry, (uint32_t[]){__VA_ARGS__}, \
+    sizeof((uint32_t[]){__VA_ARGS__}) / sizeof(uint32_t))
+#define VECTOR(entry, ...) lsz_vector_native(entry, (uint32_t[]){__VA_ARGS__}, \
+    sizeof((uint32_t[]){__VA_ARGS__}) / sizeof(uint32_t))
+
+#define LSZ_GET_COORDS UINT32_C(0x82D773A0)
+#define LSZ_ENTITY_AT_COORD UINT32_C(0x82D77B10)
+#define LSZ_EXISTS UINT32_C(0x82D5C598)
+#define LSZ_DEAD UINT32_C(0x82D77C78)
+#define LSZ_PED_IN_VEHICLE UINT32_C(0x82DD12F8)
+#define LSZ_PED_MODEL UINT32_C(0x82D8A300)
+#define LSZ_PED_NEARBY UINT32_C(0x82DD6268)
+#define LSZ_MISSION_ENTITY UINT32_C(0x82D77A50)
+#define LSZ_REQUEST_MODEL UINT32_C(0x82DB5E68)
+#define LSZ_MODEL_LOADED UINT32_C(0x82DB5E98)
+#define LSZ_RELEASE_MODEL UINT32_C(0x82DB5EE8)
+#define LSZ_WAYPOINT_OFFSET UINT32_C(0x82D77658)
+
+static inline uint32_t lsz_float(float value)
+{
+    union { float real; uint32_t bits; } number = { .real = value };
+    return number.bits;
+}
+
+bool lsz_phase_signatures(bool (*exact_code)(uint32_t, uint32_t));
+void lsz_phase_reset(void);
+void lsz_phase_begin(uint32_t time);
+bool lsz_scene_cast(uint32_t *attacker, uint32_t *civilian);
+void lsz_scene_release(uint32_t attacker, uint32_t civilian);
+void lsz_scene_run(uint32_t attacker, uint32_t civilian);
+bool lsz_scene_contact(uint32_t attacker, uint32_t civilian);
+void lsz_scene_bite(uint32_t attacker, uint32_t civilian);
+void lsz_scene_commit(uint32_t time, uint32_t attacker, uint32_t civilian);
+void lsz_scene_transform(uint32_t time, uint32_t civilian, uint32_t ready, uint8_t *stage);
+void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick);
+void lsz_phase_pause(void);
+bool lsz_refuge_signatures(bool (*exact_code)(uint32_t, uint32_t));
+void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick);
+void lsz_refuge_pause(void);
+void lsz_refuge_reset(void);
+
+#endif
