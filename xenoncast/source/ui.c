@@ -23,7 +23,17 @@ static const char *const menu_items[SEC_COUNT] = {
 	"Inicio", "Buscar", "Suscripciones", "Historial", "Ajustes",
 };
 
-static int side_w(void) { return gfx_width() >= 1000 ? 250 : 190; }
+/* Con los videos en foco el menu se encoge a una franja de iconos (rail),
+ * para que quepan 4 videos por fila. */
+#define RAIL_W 84
+static int rail;
+static int side_w(void) { return rail ? RAIL_W : gfx_width() >= 1000 ? 250 : 190; }
+static int use_rail(const app_t *a)
+{
+	if (a->diag_open || a->remote_open) return 0;
+	if (a->chan_open) return 1;
+	return a->zone == ZONE_CONTENT && a->section != SEC_SETTINGS;
+}
 static int content_x(void) { return side_w() + 36; }
 static int content_w(void) { return gfx_width() - content_x() - 36; }
 
@@ -36,7 +46,11 @@ static int subs_layout(const app_t *a)
 	return a->section == SEC_SUBS && !a->chan_open && !a->kb_open && !a->diag_open &&
 	       !a->remote_open && subs_count() > 0;
 }
-static void layout(const app_t *a) { grid_inset = subs_layout(a) ? subs_list_w() + GAP : 0; }
+static void layout(const app_t *a)
+{
+	rail = use_rail(a);
+	grid_inset = subs_layout(a) ? subs_list_w() + GAP : 0;
+}
 static int grid_x(void) { return content_x() + grid_inset; }
 static int grid_w(void) { return content_w() - grid_inset; }
 
@@ -127,6 +141,15 @@ static void draw_chrome(const app_t *a, const char *hints)
 		int iy = TOP_H + 24 + i * 52;
 		int sel = (i == a->section);
 		color_t bg = COL_SURFACE;
+		if (rail) {
+			/* solo iconos; la seccion actual en violeta */
+			if (sel) {
+				bg = COL_ACCENT_DARK;
+				gfx_round_rect(14, iy, sw - 28, 44, 10, bg);
+			}
+			draw_menu_icon(i, (sw - 18) / 2, iy + 13, sel ? 0xB9A8FF : COL_TEXT_FAINT, bg);
+			continue;
+		}
 		if (sel) {
 			bg = COL_SEL_BG;
 			gfx_round_rect(12, iy, sw - 24, 44, 10, bg);
@@ -137,7 +160,7 @@ static void draw_chrome(const app_t *a, const char *hints)
 		draw_menu_icon(i, 32, iy + 13, c, bg);
 		gfx_text(66, iy + 14, menu_items[i], 1, c);
 	}
-	gfx_text(28, H - 30, "v" APP_VERSION, 1, COL_TEXT_FAINT);
+	if (!rail) gfx_text(28, H - 30, "v" APP_VERSION, 1, COL_TEXT_FAINT);
 
 	/* Pie */
 	gfx_text(content_x(), H - FOOT_H + 14, hints, 1, COL_TEXT_DIM);
@@ -194,7 +217,7 @@ static int rows_for(const app_t *a, int cols)
 int ui_grid_cols(const app_t *a)
 {
 	layout(a);
-	int c = grid_w() / 300;
+	int c = grid_w() / 260;
 	if (c < 2) c = 2;
 	while (c < 4 && rows_for(a, c) < 2) c++;
 	return c > 4 ? 4 : c;
@@ -235,11 +258,23 @@ static void draw_card(int x, int y, int cols, const yt_video *v, const thumb_t *
 	gfx_text_fit(x + 2, y + th + 52, meta, 1, COL_TEXT_FAINT, cw - 4);
 }
 
+/* Primera fila visible: la guardada, corregida para que el video elegido
+ * se vea (al abrir o cerrar el menu cambian las columnas). */
+int ui_grid_first_row(const app_t *a, const results_t *r)
+{
+	int cols = ui_grid_cols(a), rows = ui_grid_rows(a);
+	int row = r->sel / cols, first = r->scroll;
+	if (row < first) first = row;
+	if (row >= first + rows) first = row - rows + 1;
+	return first < 0 ? 0 : first;
+}
+
 static void draw_grid(const app_t *a, const results_t *r, int focus)
 {
 	int cols = ui_grid_cols(a), rows = ui_grid_rows(a);
 	int top = grid_top(a);
-	int first = r->scroll * cols;
+	int first_row = ui_grid_first_row(a, r);
+	int first = first_row * cols;
 	for (int i = first; i < r->count && i < first + rows * cols; i++) {
 		int k = i - first;
 		int x = grid_x() + (k % cols) * (card_w_for(cols) + GAP);
@@ -248,7 +283,7 @@ static void draw_grid(const app_t *a, const results_t *r, int focus)
 	}
 	/* indicador de que hay mas abajo */
 	int total_rows = (r->count + cols - 1) / cols;
-	if (r->scroll + rows < total_rows || r->cont[0]) {
+	if (first_row + rows < total_rows || r->cont[0]) {
 		const char *more = "Más abajo";
 		int mx = grid_x() + grid_w() - gfx_text_width(more, 1) - 22;
 		int y = gfx_height() - FOOT_H + 14;

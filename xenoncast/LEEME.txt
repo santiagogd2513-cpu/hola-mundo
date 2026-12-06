@@ -1,9 +1,15 @@
-XenonCast - v0.12.0 (antes NocheTV 360)
+XenonCast - v0.13.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.13): MENU QUE SE ESCONDE Y 4 VIDEOS POR FILA.
+  Al entrar a los videos el menu de la izquierda se encoge a una franja
+  de iconos (la seccion actual en violeta) y caben 4 videos por fila.
+  Izquierda ahora tambien sigue de corrido: del primer video de una fila
+  pasa al ultimo de la fila de arriba. Desde el primer video de todos,
+  Izquierda (o B) vuelve a abrir el menu.
 - NUEVO (0.12): LISTA DE CANALES EN SUSCRIPCIONES.
   A la izquierda estan tus canales con su foto; arriba esta "Todos"
   (lo nuevo de todos, elegido por defecto). Baja por la lista y pulsa A
@@ -110,7 +116,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda diga v0.12.0.
+- Fijate que abajo a la izquierda (con el menu abierto) diga v0.13.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

@@ -316,7 +316,7 @@ static int load_next_thumb(void)
 	if (!r || !r->count) return 0;
 
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
-	int first = r->scroll * cols;
+	int first = ui_grid_first_row(&app, r) * cols;
 	int last = first + (rows + 1) * cols;   /* una fila extra de adelanto */
 	for (int i = first; i < r->count && i < last; i++) {
 		if (r->thumbs[i].state == 0) {
@@ -990,10 +990,13 @@ static int grid_input(results_t *r, int pressed, int mode)
 		return 0;
 	}
 
-	int col = r->sel % cols, row = r->sel / cols;
+	int row = r->sel / cols;
 	int moved = 0;
+	r->scroll = ui_grid_first_row(&app, r);
 	if (pressed & BTN_LEFT) {
-		if (col == 0) {
+		/* Izquierda sigue de corrido: del primero de una fila al ultimo de la
+		 * de arriba. Solo desde el primer video de todos se sale al menu. */
+		if (r->sel == 0) {
 			if (mode == GRID_CHANNEL) return 0;
 			if (in_subs) { app.subs_focus = 0; return 1; }
 			app.zone = ZONE_MENU;

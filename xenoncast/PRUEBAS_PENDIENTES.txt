@@ -24,6 +24,13 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.13.0 - Menu que se esconde
+[ ] Al entrar a los videos el menu queda solo con iconos y hay 4 por fila.
+[ ] Izquierda desde el primero de una fila va al ultimo de la de arriba.
+[ ] Izquierda desde el primer video de todos abre el menu completo.
+[ ] Al volver al menu, el video que tenias elegido se sigue viendo.
+[ ] En Suscripciones: Izquierda desde el primer video va a la lista.
+
 v0.12.0 - Lista de canales en Suscripciones
 [ ] Al entrar a Suscripciones sale la lista con "Todos" arriba y las fotos.
 [ ] A en un canal muestra solo sus videos, del mas nuevo al mas viejo.

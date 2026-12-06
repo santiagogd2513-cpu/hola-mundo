@@ -6,7 +6,7 @@
 #include "keyboard.h"
 #include "subs.h"
 
-#define APP_VERSION "0.12.0"
+#define APP_VERSION "0.13.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -107,6 +107,7 @@ void ui_draw_loading(const app_t *a, const char *msg);
 void ui_draw_splash(const char *msg, const char *detail);
 int  ui_grid_cols(const app_t *a);
 int  ui_grid_rows(const app_t *a);
+int  ui_grid_first_row(const app_t *a, const results_t *r);
 int  ui_subs_list_rows(const app_t *a);   /* canales que caben en la lista */
 
 #endif
