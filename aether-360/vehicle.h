@@ -94,6 +94,8 @@ static void stop_autodrive(void)
     vehicles.auto_ped = vehicles.auto_car = 0;
 }
 
+static void fuel_new_vehicle(uint32_t car);
+
 static void car_protect(uint32_t car, bool protect)
 {
     CALL(VEHICLE_INV, car, protect);
@@ -144,7 +146,10 @@ static void vehicle_tick(uint32_t time, bool manual)
         uint32_t spawned = CALL(NEW_CAR, vehicles.pending_model, point[0], point[1], point[2],
                                 CALL(HEADING, ped), 0, 0);
         vehicles.status = spawned ? "Vehículo generado" : "Busca un sitio con espacio";
-        if (spawned) CALL(RELEASE_CAR, (uintptr_t)&spawned);
+        if (spawned) {
+            fuel_new_vehicle(spawned);
+            CALL(RELEASE_CAR, (uintptr_t)&spawned);
+        }
     } else return;
     CALL(RELEASE_MODEL, vehicles.pending_model);
     vehicles.pending_model = 0;

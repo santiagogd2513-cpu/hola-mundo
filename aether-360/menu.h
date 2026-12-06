@@ -31,7 +31,10 @@
     X(FIX_DEFORMATION, 0x82df5ef8, 0x0d299165) \
     X(DIRT_LEVEL, 0x82df5788, 0x7d4d31fc) \
     X(ENGINE_HEALTH, 0x82df6498, 0xccf0021e) \
-    X(TANK_HEALTH, 0x82df6548, 0xccf0021e)
+    X(TANK_HEALTH, 0x82df6548, 0xccf0021e) \
+    X(VEHICLE_CLASS, 0x82df8878, 0x0b3ab005) \
+    X(ENGINE_RUNNING, 0x82df7ee0, 0x094c230d) \
+    X(ENTITY_SPEED, 0x82d777f8, 0x1a9537c6)
 
 #define ADDRESS(name, address, hash) static const uint32_t name = address;
 MENU_NATIVES(ADDRESS)
@@ -51,7 +54,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     return true;
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -82,6 +85,7 @@ static uint32_t bits(float f)
 #include "preview.h"
 #include "gameplay.h"
 #include "travel.h"
+#include "fuel.h"
 
 static void menu_suspend(void)
 {
@@ -98,6 +102,7 @@ static void menu_reset(void)
     __builtin_memset(&preview, 0, sizeof preview);
     for (unsigned i = 0; i < sizeof gameplay; ++i) ((unsigned char *)&gameplay)[i] = 0;
     __builtin_memset(&travel, 0, sizeof travel);
+    fuel_reset();
 }
 
 static void ragdoll_update(uint32_t ped)
@@ -139,7 +144,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {4, 5, 3, WEATHER_COUNT, 4, 8, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT};
+    static const unsigned sizes[] = {5, 5, 3, WEATHER_COUNT, 4, 8, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count;
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -239,6 +244,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case SHOP: page_open(VEHICLES); menu.row = 1; break;
         case MECHANICS: page_open(VEHICLES); menu.row = 6; break;
         case TELEPORT: page_open(HOME); menu.row = 3; break;
+        case FUEL: page_open(HOME); menu.row = 4; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -273,7 +279,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
     }
     if (!(pressed & INPUT_GAMEPAD_A)) return;
     switch (menu.page) {
-    case HOME: page_open(menu.row == 3 ? TELEPORT : menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
+    case HOME: page_open(menu.row == 4 ? FUEL : menu.row == 3 ? TELEPORT : menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
+    case FUEL:
+        if (menu.row == 0) fuel.enabled = !fuel.enabled;
+        else if (menu.row == 1) fuel.hud = !fuel.hud;
+        else if (menu.row == 2) fuel.mode = (enum FuelMode)((fuel.mode + 1) % 3);
+        else if (menu.row == 3) fuel_fill_current();
+        else fuel.infinite = !fuel.infinite;
+        break;
     case WORLD: page_open(menu.row == 2 ? TRAFFIC : menu.row ? CLOCK : WEATHER); break;
     case PLAYER:
         if (menu.row == 0) menu.no_ragdoll = !menu.no_ragdoll;
@@ -403,8 +416,8 @@ static void number(char text[14], unsigned n, unsigned width, const char *suffix
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte"};
-    static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte"};
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina"};
+    static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
@@ -457,6 +470,11 @@ static void draw_menu(uint32_t elapsed)
                                  i == 4 ? travel.keep : travel.quick_limit) ? "Sí" : "No";
             break;
         case TELEPORT: label = places[i].label; break;
+        case FUEL:
+            label = fuel_rows[i];
+            if (i == 2) value = fuel_mode_names[fuel.mode];
+            else if (i != 3) value = (i == 0 ? fuel.enabled : i == 1 ? fuel.hud : fuel.infinite) ? "Sí" : "No";
+            break;
         case WEAPONS: label = i == 0 ? "Dar todas las armas" : i == 1 ? "Balas" : weapon_groups[i - 2]; break;
         case ARM_LIST:
             label = i < gameplay.count ? arms[gameplay.available[i]].label : "Sin armas disponibles";
@@ -513,6 +531,9 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
                        menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
+                                            menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
+                                            "A: elegir   B: volver") :
                        menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) ? "RB: paso grande   A: restablecer" :
                        menu.page == CLOCK ? "Cruceta: ajustar   B: volver" : "A: elegir   B: volver";
     if (menu.page == CATALOG && menu.row < vehicles.visible_count && !preview.camera)
@@ -538,6 +559,8 @@ static void menu_frame(uint32_t time)
     mechanics_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
     travel_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
     ammo_tick(time, connected && !menu.open);
+    fuel_tick(time);
+    fuel_hud();
     if (!menu.open || menu.page != CATALOG) preview_clear();
     if (!menu.open) return;
     static const uint8_t controls[] = {22, 23, 27, 29, 37, 44, 73, 74, 75, 85, 172, 173, 174, 175, 201, 202};

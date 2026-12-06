@@ -1,4 +1,7 @@
-# Los Santos Zombi V2.35
+# Los Santos Zombi V2.36
+
+**V2.36:** la tormenta del viaje empieza unos 100 m después de entrar en el desierto (4 s después de que se active la
+cámara cinematográfica), en vez de al llegar a la pista.
 
 **V2.35:** la carpeta `LSZ Music and Sounds` se organiza en subcarpetas: `Music` (la canción del viaje va en
 `Music\LSZ-Rumbo-al-desierto.pcm`), `Sounds` y `Effects` (para más adelante). El plugin las crea al arrancar y sigue
