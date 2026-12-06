@@ -46,6 +46,7 @@ jobs:
             NAME=LosSantosZombi-TU0 SOURCE=sandy_tu0.c HEADERS=tu0_title.h PHASE_ONE=1 TRAVEL_PCM=1
       - name: Preparar pista del viaje
         run: |
+          command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
           mkdir -p 'release/LSZ Music and Sounds'
           python3 audio/build_travel_pcm.py 'release/LSZ Music and Sounds/LSZ-Rumbo-al-desierto.pcm'
       - uses: actions/upload-artifact@v4
