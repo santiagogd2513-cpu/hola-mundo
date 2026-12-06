@@ -1287,6 +1287,80 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- crear AWC (modo seguro: mismas pistas que el AWC abierto) ----------
+
+    class AwcCreatePart(val uri: Uri, val name: String)
+
+    /** Plan del AWC nuevo: [parts] en el orden en que irán a las pistas del AWC abierto (null = la pista no cambia). */
+    class AwcCreatePlan(val tracks: List<AwcTrack>, val parts: List<AwcCreatePart?>, val extra: List<AwcCreatePart>)
+
+    var awcCreate by mutableStateOf<AwcCreatePlan?>(null)
+
+    /** Orden «natural»: parte2 antes que parte10. */
+    private fun naturalKey(s: String): String = Regex("\\d+").replace(s.lowercase()) { it.value.padStart(8, '0') }
+
+    fun startAwcCreate(uris: List<Uri>) {
+        val st = awcState ?: return
+        if (uris.isEmpty()) return
+        if (st.awc.isMultiChannel) { message = "Este AWC es multicanal: por ahora el creador solo funciona con AWC de pistas sueltas."; return }
+        val parts = uris.map { AwcCreatePart(it, ctx.contentResolver.displayName(it)) }.sortedBy { naturalKey(it.name) }
+        val tracks = st.awc.tracks
+        awcCreate = AwcCreatePlan(tracks, List(tracks.size) { parts.getOrNull(it) }, parts.drop(tracks.size))
+    }
+
+    fun cancelAwcCreate() { awcCreate = null }
+
+    /** Crea el AWC con el orden confirmado y lo mete en el RPF en lugar del original. */
+    fun buildAwcCreate(order: List<AwcCreatePart?>) {
+        val plan = awcCreate ?: return
+        awcCreate = null
+        val st = awcState ?: return
+        runTask("Creando el AWC") {
+            val scope = coroutineContext
+            val rw = AwcRewriter(st.tempFile.readBytes())
+            var changed = 0
+            for ((i, part) in order.withIndex()) {
+                if (part == null) continue
+                val t = plan.tracks[i]
+                progress("Pista ${i + 1} de ${order.size}", part.name, i.toFloat() / order.size)
+                val xma = if (part.name.endsWith(".xma", true)) {
+                    val bytes = ctx.contentResolver.openInputStream(part.uri)?.use { it.readBytes() } ?: throw UserMessage("No se pudo leer ${part.name}")
+                    try { com.libertyv.core.audio.XmaRiff.read(bytes) } catch (e: IllegalArgumentException) { throw UserMessage("${part.name}: ${e.message}") }
+                } else {
+                    // Otro audio (WAV, MP3, OGG…): se convierte a XMA con la frecuencia que tenía la pista.
+                    val pcm = AudioFileDecoder.decode(ctx, part.uri) { scope.ensureActive() }
+                    if (pcm.samples.isEmpty()) throw UserMessage("${part.name} no tiene audio")
+                    val rate = listOf(24000, 32000, 44100, 48000).firstOrNull { it >= t.sampleRate } ?: 48000
+                    XmaEncoder.encodeForBitrate(PcmTools.resample(pcm.samples, pcm.sampleRate, rate), rate, 64) { scope.ensureActive() }
+                }
+                rw.replaceTrack(t.id, xma)
+                changed++
+            }
+            if (changed == 0) throw UserMessage("No elegiste ningún audio para las pistas.")
+            val bytes = rw.build()
+            // Comprobación: el AWC nuevo se vuelve a leer y debe tener las mismas pistas.
+            val check = AwcFile(com.libertyv.core.io.ByteArraySource(bytes), st.platform)
+            if (check.tracks.size != plan.tracks.size) throw UserMessage("El AWC creado no se pudo comprobar (salen ${check.tracks.size} pistas en vez de ${plan.tracks.size}).")
+            val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: ábrelo desde el RPF para crear el nuevo.")
+            val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
+            val dir = entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
+            val out = File.createTempFile("awc_new", ".awc", importDir)
+            out.writeBytes(bytes)
+            withContext(Dispatchers.Main) {
+                try {
+                    a.putFile(dir, entry.name, FileSource(out), (entry as? RpfRegularFile)?.isCompressed)
+                    closeAwc()
+                    changed()
+                    message = "AWC creado: $changed de ${plan.tracks.size} pistas con tu audio, en el orden que confirmaste. " +
+                        "Las mismas pistas e ids que el original (modo seguro). Recuerda guardar el RPF y haz copia antes de probar en la consola."
+                } catch (e: Exception) {
+                    out.delete()
+                    message = e.message
+                }
+            }
+        }
+    }
+
     /** Mete el audio ya en XMA dentro de la pista y del RPF. */
     private suspend fun finishReplace(track: AwcTrack, xma: XmaStream, detail: String) {
         val st = awcState ?: throw UserMessage("El AWC se cerró antes de terminar")

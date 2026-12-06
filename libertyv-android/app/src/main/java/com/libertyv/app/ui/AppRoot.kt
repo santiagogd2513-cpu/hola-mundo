@@ -135,6 +135,7 @@ fun AppRoot(vm: AppViewModel) {
     }
     val pickAudioConvert = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.audioPickedForConvert(uri) }
     val pickAwcFile = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri) }
+    val pickAwcParts = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.startAwcCreate(uris) }
     val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
     val createListing = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> vm.writeListing(uri) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -195,8 +196,9 @@ fun AppRoot(vm: AppViewModel) {
         AwcDialog(vm, st, onExportAll = {
             folderPick = FolderPick.AWC
             pickFolder.safe(null)
-        }, onReplace = { t -> vm.askReplaceSource(t) })
+        }, onReplace = { t -> vm.askReplaceSource(t) }, onCreate = { pickAwcParts.safe(arrayOf("*/*")) })
     }
+    vm.awcCreate?.let { plan -> AwcCreateDialog(vm, plan) }
 
     vm.awcSourceAsk?.let { t ->
         ReplaceSourceDialog(
@@ -822,7 +824,7 @@ private fun InfoLine(label: String, value: String) {
 // ---------------------------------------------------------------- audio
 
 @Composable
-private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit) {
+private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit, onCreate: () -> Unit) {
     AlertDialog(
         onDismissRequest = { vm.closeAwc() },
         title = { Text(st.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -833,6 +835,9 @@ private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportA
                         "${st.awc.tracks.size} pista(s)" + if (st.awc.isMultiChannel) " · multicanal" else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                }
+                if (st.entry != null && !st.awc.isMultiChannel) item {
+                    TextButton(onClick = onCreate) { Text("Crear AWC con mis audios (mismas pistas)…") }
                 }
                 items(st.awc.tracks, key = { it.id }) { t ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -937,4 +942,49 @@ private fun PreviewDialog(name: String, text: String, onClose: () -> Unit) {
             }
         }
     }
+}
+
+
+/** Tabla para confirmar qué audio va en cada pista antes de crear el AWC. */
+@Composable
+private fun AwcCreateDialog(vm: AppViewModel, plan: AppViewModel.AwcCreatePlan) {
+    val items = remember(plan) {
+        androidx.compose.runtime.mutableStateListOf<AppViewModel.AwcCreatePart?>().apply { addAll(plan.parts); addAll(plan.extra) }
+    }
+    val n = plan.tracks.size
+    fun swap(a: Int, b: Int) { if (a in items.indices && b in items.indices) { val t = items[a]; items[a] = items[b]; items[b] = t } }
+    AlertDialog(
+        onDismissRequest = { vm.cancelAwcCreate() },
+        title = { Text("Orden de las pistas") },
+        text = {
+            LazyColumn {
+                item {
+                    Text(
+                        "Cada audio va a la pista de su fila. Usa ▲ ▼ para cambiar el orden. Las pistas sin audio se quedan como están. " +
+                            "Los .xma se meten tal cual; otros audios (WAV, MP3…) se convierten a XMA.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                items(items.size) { i ->
+                    val part = items[i]
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            if (i < n) {
+                                val t = plan.tracks[i]
+                                Text("Pista ${i + 1} · id ${t.id} · %.1f s".format(t.durationSeconds), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            } else {
+                                Text("Sobra (no se usa)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            }
+                            Text(part?.name ?: "— sin cambiar —", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        TextButton(onClick = { swap(i, i - 1) }, enabled = i > 0) { Text("▲") }
+                        TextButton(onClick = { swap(i, i + 1) }, enabled = i < items.size - 1) { Text("▼") }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.buildAwcCreate(items.take(n)) }) { Text("Crear AWC") } },
+        dismissButton = { TextButton(onClick = { vm.cancelAwcCreate() }) { Text("Cancelar") } },
+    )
 }

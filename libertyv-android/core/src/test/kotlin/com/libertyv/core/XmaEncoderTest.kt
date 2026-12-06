@@ -126,6 +126,19 @@ class XmaRiffTest {
     }
 }
 
+class XmaRiffReadTest {
+    @Test
+    fun leeLoQueEscribe() {
+        var st = 5L
+        val pcm = DoubleArray(24000) { st = (st * 1103515245L + 12345L) and 0x7fffffffL; ((((st shr 8) and 0xFFFF).toInt() - 32768) / 32768.0) * 0.3 }
+        val x = com.libertyv.core.audio.XmaEncoder.encodeForBitrate(pcm, 24000, 48)
+        val back = com.libertyv.core.audio.XmaRiff.read(com.libertyv.core.audio.XmaRiff.wrap(x))
+        assertEquals(x.sampleRate, back.sampleRate)
+        assertEquals(x.frames, back.frames)
+        org.junit.Assert.assertArrayEquals(x.data, back.data)
+    }
+}
+
 class XmaFitTest {
     private fun noise(n: Int): DoubleArray { var st = 99L; return DoubleArray(n) { st = (st * 1103515245L + 12345L) and 0x7fffffffL; ((((st shr 8) and 0xFFFF).toInt() - 32768) / 32768.0) * 0.4 } }
 
