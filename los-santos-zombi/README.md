@@ -1,4 +1,11 @@
-# Los Santos Zombi V2.33
+# Los Santos Zombi V2.34
+
+**V2.34:** mundo del brote más vivo. Solo 1 de cada 3 conductores es un superviviente loco (unos 160 km/h, agresividad
+al máximo); los demás abandonan el vehículo y huyen, y hay menos tráfico. En el campo, los grupos grandes son raros
+(1 de cada 5 intentos, de 4 a 6 minutos entre uno y otro, y nunca fuera de la carretera), y salen más zombis
+solitarios, lejos (110-150 m), que caminan hacia el jugador y solo atacan de cerca. Autos abandonados: hasta 22 en la
+ciudad (con autobuses, camiones y chatarra oxidada), 1-3 fuera; cada uno con puertas abiertas o arrancadas, sin capó,
+hecho chatarra o estrellado fuera de la carretera (o dentro del agua si hay un río o lago al lado).
 
 **V2.33:** con Franklin, el viaje no arranca hasta que Chop está dentro: se le ordena subir al instante y, si a los
 2 s no ha subido, se le mete en el asiento (si no hay asiento libre o a los 6 s sigue fuera, se viaja sin él).

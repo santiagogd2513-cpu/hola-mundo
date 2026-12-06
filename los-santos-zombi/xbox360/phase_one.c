@@ -82,18 +82,30 @@
 #define CREATE_VEHICLE UINT32_C(0x82E06618)
 #define PLACE_VEHICLE UINT32_C(0x82DF3F40)
 #define RELEASE_VEHICLE UINT32_C(0x82D782D8)
+// V2.34: autos abandonados con daños y supervivientes más locos (direcciones y firmas comprobadas contra TU0).
+#define SET_VEHICLE_DOOR_OPEN UINT32_C(0x82DF4B78)
+#define SET_VEHICLE_DOOR_BROKEN UINT32_C(0x82DF59B8)
+#define SET_VEHICLE_TYRE_BURST UINT32_C(0x82DF4AB0)
+#define SET_VEHICLE_DIRT_LEVEL UINT32_C(0x82DF5788)
+#define SET_VEHICLE_ENGINE_HEALTH UINT32_C(0x82DF6498)
+#define SET_VEHICLE_DAMAGE UINT32_C(0x82DF6430)
+#define GET_WATER_HEIGHT UINT32_C(0x82DF9250)
+#define SET_DRIVER_AGGRESSIVENESS UINT32_C(0x82DD4100)
+#define SET_DRIVER_ABILITY UINT32_C(0x82DD40F0)
+#define SET_ENTITY_HEADING UINT32_C(0x82D783F8)
 #define SET_VEHICLE_ENGINE UINT32_C(0x82DF5820)
 #define SET_VEHICLE_LOCKS UINT32_C(0x82DF4178)
 
 enum {
     MAX_INFECTED = 700, RURAL_LIMIT = 56, URBAN_LIMIT = 116, URBAN_GROUP_MAX = 100,
     PURSUERS = 20, NEARBY = 20, RESPONDER_COUNT = 4,
-    PURSUIT_THRESHOLD = 6, REPLACEMENT_WAVE = 20, ABANDONED_MAX = 16,
+    PURSUIT_THRESHOLD = 6, REPLACEMENT_WAVE = 20, ABANDONED_MAX = 24,
 };
 typedef struct {
     uint32_t id, ready, target, left_at, previous_id, next_task, group, next_protection;
     LszVector last_position;
     bool active, styled, owned, task_assigned, pursuit, story, original_motion, recovering;
+    bool loner;  // V2.34: zombi solitario del campo; camina hacia el jugador y solo ataca de cerca
     uint8_t transform_stage;
 } Infection;
 static Infection infected[MAX_INFECTED];
@@ -588,7 +600,7 @@ static void add_infection(uint32_t id, uint32_t ready, uint32_t target,
     entry->last_position.x = entry->last_position.y = entry->last_position.z = 0;
     entry->active = active;
     entry->transform_stage = 0;
-    entry->styled = entry->pursuit = entry->original_motion = entry->recovering = false;
+    entry->styled = entry->pursuit = entry->original_motion = entry->recovering = entry->loner = false;
     entry->task_assigned = target != 0;
     entry->owned = owned;
     entry->story = story;
@@ -892,6 +904,18 @@ static bool local_infected_at_least(uint32_t player, unsigned limit)
     return false;
 }
 
+/* V2.34: azar aparte para el mundo (autos abandonados, grupos del campo), para no alterar las oleadas urbanas. */
+static uint32_t world_random_state = UINT32_C(0x2545f491);
+static unsigned world_random(unsigned bound)
+{
+    uint32_t value = world_random_state;
+    value ^= value << 13;
+    value ^= value >> 17;
+    value ^= value << 5;
+    world_random_state = value;
+    return value % bound;
+}
+
 static unsigned city_random(unsigned bound)
 {
     uint32_t value = urban_wave.random;
@@ -993,8 +1017,19 @@ static void replenish_wave(uint32_t time, uint32_t player)
 {
     if (!wave_remaining && (!physical_count ||
         (due(time, next_regional_wave) && !local_infected_at_least(player, 8)))) {
-        wave_remaining = REPLACEMENT_WAVE;
         next_regional_wave = time + 95000;
+        // V2.34: en el campo los grupos grandes son raros: 1 de cada 5 intentos y nunca fuera de la carretera
+        // (montañas, monte). Si sale uno, el siguiente tarda de 4 a 6 minutos. Sin zombis, sí llega siempre.
+        bool group = true;
+        if (physical_count) {
+            const LszVector here = VECTOR(LSZ_GET_COORDS, player, 1);
+            group = CALL(IS_POINT_ON_ROAD, here.x, here.y, here.z, 0) && world_random(5) == 0;
+            if (group) next_regional_wave = time + 240000 + world_random(120001);
+        }
+        if (group) {
+            lsz_trace_event("campo: llega un grupo grande");
+            wave_remaining = REPLACEMENT_WAVE;
+        }
     }
     if (!wave_remaining || !infection_room() || !load_civilians()) return;
     for (unsigned spawned = 0; spawned < 2 && wave_remaining && infection_room(); ++spawned) {
@@ -1060,7 +1095,8 @@ static void spread(uint32_t time, uint32_t player)
                 continue;
             }
         }
-        const bool alert = !city_group || (current_group && urban_wave.alerted) ||
+        const bool alert = entry->loner ? close_to(ped, player, 40.0f) :
+                           !city_group || (current_group && urban_wave.alerted) ||
                            close_to(ped, player, alert_range);
         const bool pursue_player = !immune && (entry->pursuit ||
                                   (hunting_player && alert && (!civilian || ped % 3u != 0)));
@@ -1069,7 +1105,9 @@ static void spread(uint32_t time, uint32_t player)
             entry->last_position = VECTOR(LSZ_GET_COORDS, ped, 1);
             ++pursuit_count;
         }
-        const uint32_t target = pursue_player ? (vehicle ? vehicle : player) : civilian;
+        uint32_t target = pursue_player ? (vehicle ? vehicle : player) : civilian;
+        // El solitario que aún está lejos camina despacio hacia el jugador (o su vehículo).
+        if (!target && entry->loner && hunting_player && !immune) target = vehicle ? vehicle : player;
         if (target != entry->target || !entry->task_assigned || due(time, entry->next_task)) {
             entry->target = target;
             entry->task_assigned = true;
@@ -1210,7 +1248,16 @@ static void manage_traffic(uint32_t player)
             (void)CALL(LEAVE_VEHICLE, driver, car, 0);
             leaving_drivers[index] = driver;
         } else {
-            (void)CALL(DRIVE_WANDER, driver, car, lsz_float(34.0f), 786468);
+            // V2.34: solo 1 de cada 3 conductores es un superviviente loco (unos 160 km/h, agresividad y
+            // habilidad al máximo, adelanta por donde sea); los demás abandonan el vehículo y huyen.
+            if (driver % 3u == 0) {
+                (void)CALL(SET_DRIVER_AGGRESSIVENESS, driver, lsz_float(1.0f));
+                (void)CALL(SET_DRIVER_ABILITY, driver, lsz_float(1.0f));
+                (void)CALL(DRIVE_WANDER, driver, car, lsz_float(45.0f), 786468);
+            } else {
+                (void)CALL(LEAVE_VEHICLE, driver, car, 0);
+                leaving_drivers[index] = driver;
+            }
         }
         road_drivers[index] = driver;
         ++road_actions;
@@ -1320,6 +1367,67 @@ static void release_car_model(void)
     parked_model = 0;
 }
 
+/* V2.34: cada auto abandonado queda distinto. 0-1 puertas abiertas, 2-3 sin puertas, 4 sin capó y maletero
+ * abierto, 5-6 chatarra (ventanas rotas, llantas pinchadas, motor humeando), 7-9 estrellado (frente destrozado
+ * y humo; colocado fuera de la carretera, ladeado, o dentro del agua si hay un río o lago al lado). */
+enum { WRECK_CRASHED = 7, WRECK_KINDS = 10 };
+
+static void wreck_vehicle(uint32_t car, unsigned kind)
+{
+    (void)CALL(SET_VEHICLE_DIRT_LEVEL, car, lsz_float(kind >= 5 ? 15.0f : 9.0f));
+    switch (kind) {
+    case 0: case 1:
+        for (unsigned door = 0; door < 4; ++door) {
+            if (world_random(3)) (void)CALL(SET_VEHICLE_DOOR_OPEN, car, door, 0, 1);
+        }
+        break;
+    case 2: case 3:
+        for (unsigned door = 0; door < 4; ++door) {
+            if (world_random(2)) (void)CALL(SET_VEHICLE_DOOR_BROKEN, car, door, 1);
+        }
+        (void)CALL(SET_VEHICLE_DOOR_OPEN, car, 0, 0, 1);
+        break;
+    case 4:
+        (void)CALL(SET_VEHICLE_DOOR_BROKEN, car, 4, 1);
+        (void)CALL(SET_VEHICLE_DOOR_OPEN, car, 5, 0, 1);
+        break;
+    case 5: case 6:
+        for (unsigned window = 0; window < 4; ++window) (void)CALL(SMASH_VEHICLE_WINDOW, car, window);
+        for (unsigned tyre = 0; tyre < 4; ++tyre) {
+            if (world_random(2)) (void)CALL(SET_VEHICLE_TYRE_BURST, car, tyre, 1, lsz_float(1000.0f));
+        }
+        if (world_random(2)) (void)CALL(SET_VEHICLE_DOOR_BROKEN, car, 4, 1);
+        (void)CALL(SET_VEHICLE_ENGINE_HEALTH, car, lsz_float(300.0f));
+        break;
+    default:
+        (void)CALL(SET_VEHICLE_DAMAGE, car, 0, lsz_float(1.6f), lsz_float(0.2f),
+                   lsz_float(1000.0f), lsz_float(250.0f), 1);
+        (void)CALL(SET_VEHICLE_DAMAGE, car, lsz_float(-0.5f), lsz_float(1.2f), lsz_float(0.4f),
+                   lsz_float(700.0f), lsz_float(180.0f), 1);
+        (void)CALL(SMASH_VEHICLE_WINDOW, car, 0);
+        (void)CALL(SET_VEHICLE_DOOR_OPEN, car, 0, 0, 1);
+        (void)CALL(SET_VEHICLE_ENGINE_HEALTH, car, lsz_float(220.0f));
+        break;
+    }
+}
+
+/* Sitio para un auto estrellado: a un lado de la carretera, fuera del asfalto. Si ahí hay agua, dentro. */
+static bool crash_site(uint32_t player, unsigned candidate, LszVector *at, uint32_t *ground, bool *in_water)
+{
+    static const float sides[] = {-14.0f, 15.0f, -22.0f, 21.0f, -12.0f, 13.0f};
+    static const float ahead[] = {-48.0f, -60.0f, 70.0f, 82.0f, -75.0f, 64.0f};
+    *at = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(sides[candidate]), lsz_float(ahead[candidate]),
+                 lsz_float(5.0f));
+    uint32_t water = 0;
+    *in_water = CALL(GET_WATER_HEIGHT, at->x, at->y, at->z, (uintptr_t)&water) != 0;
+    if (*in_water) {
+        *ground = water;
+        return true;
+    }
+    if (!CALL(GROUND_HEIGHT, at->x, at->y, at->z, (uintptr_t)ground, 0)) return false;
+    return !CALL(IS_POINT_ON_ROAD, at->x, at->y, *ground, 0);
+}
+
 static void abandoned_cars(uint32_t time, uint32_t player)
 {
     if (!due(time, next_abandoned)) return;
@@ -1336,22 +1444,34 @@ static void abandoned_cars(uint32_t time, uint32_t player)
         else if (slot == ABANDONED_MAX) slot = i;
     }
 
+    // V2.34: muchos en la ciudad, pocos en las afueras y casi ninguno en el campo abierto.
+    const bool city = in_los_santos(player);
     const bool on_highway = highway(player);
     const LszVector here = VECTOR(LSZ_GET_COORDS, player, 1);
     const bool on_road = CALL(IS_POINT_ON_ROAD, here.x, here.y, here.z, 0) != 0;
-    const unsigned limit = on_highway ? 12 : on_road ? 6 : 2;
+    const unsigned limit = city ? 22 : on_highway ? 3 : on_road ? 2 : 1;
     if (present >= limit || slot == ABANDONED_MAX) {
         release_car_model();
         next_abandoned = time + 5500;
         return;
     }
-    static const uint32_t models[] = {
-        UINT32_C(0x94204d89), UINT32_C(0xa7ede74d), UINT32_C(0x6210cbb0),
-        UINT32_C(0x98171bd3), UINT32_C(0xfefd644f), UINT32_C(0x809aa4cb),
-        UINT32_C(0x02e19879),
+    // Ciudad: los 7 de siempre, autobuses, camiones y chatarra oxidada. Fuera: pickups, furgonetas y chatarra.
+    static const uint32_t city_models[] = {
+        UINT32_C(0x94204d89), UINT32_C(0xa7ede74d), UINT32_C(0x6210cbb0), UINT32_C(0x98171bd3),
+        UINT32_C(0xfefd644f), UINT32_C(0x809aa4cb), UINT32_C(0x02e19879),
+        UINT32_C(0xd577c962) /* bus */, UINT32_C(0x84718d34) /* coach */, UINT32_C(0x35ed670b) /* mule */,
+        UINT32_C(0x7a61b330) /* benson */, UINT32_C(0x7de35e7d) /* pounder */,
+        UINT32_C(0x8fc3aadc) /* emperor2 */, UINT32_C(0x690a4153) /* tornado3 */,
+        UINT32_C(0x86cf7cdd) /* tornado4 */, UINT32_C(0x1f3766e3) /* voodoo2 */,
+    };
+    static const uint32_t rural_models[] = {
+        UINT32_C(0xfefd644f) /* bison */, UINT32_C(0xdc434e51) /* sadler */, UINT32_C(0xb802dd46) /* rebel */,
+        UINT32_C(0xd83c13ce) /* ratloader */, UINT32_C(0xaa699bb6) /* bodhi2 */, UINT32_C(0xb1d80e06) /* surfer2 */,
+        UINT32_C(0x8fc3aadc) /* emperor2 */, UINT32_C(0x690a4153) /* tornado3 */,
     };
     if (!parked_model) {
-        const uint32_t model = models[abandoned_cursor++ % (on_highway ? 7u : 5u)];
+        const uint32_t model = city ? city_models[world_random(sizeof city_models / sizeof *city_models)]
+                                    : rural_models[world_random(sizeof rural_models / sizeof *rural_models)];
         if (!CALL(VEHICLE_MODEL_VALID, model)) return;
         parked_model = model;
         parked_since = time;
@@ -1364,34 +1484,45 @@ static void abandoned_cars(uint32_t time, uint32_t player)
     }
     if (!CALL(LSZ_MODEL_LOADED, parked_model)) return;
 
-    static const float distances[] = {-42.0f, -55.0f, -69.0f, 68.0f, 85.0f, -80.0f};
+    const unsigned kind = world_random(WRECK_KINDS);
     const unsigned candidate = abandoned_cursor++ % 6u;
-    static const float shoulders[] = {-4.0f, 4.0f, -8.0f, 8.0f, 2.0f, -2.0f};
-    const float side = shoulders[candidate];
-    LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(side),
-                          lsz_float(distances[candidate]), lsz_float(5.0f));
-    uint32_t heading = CALL(ENTITY_HEADING, player);
-    uint32_t ground = 0;
-    if (!CALL(GROUND_HEIGHT, at.x, at.y, at.z, (uintptr_t)&ground, 0) ||
-        !CALL(IS_POINT_ON_ROAD, at.x, at.y, ground, 0)) {
-        if (!CALL(CLOSEST_ROAD_NODE, at.x, at.y, at.z, (uintptr_t)&at,
-                  (uintptr_t)&heading, 1, lsz_float(3.0f), 0)) return;
-        const uint32_t near = lsz_float(30.0f), far = lsz_float(118.0f);
-        if (CALL(LSZ_ENTITY_AT_COORD, player, at.x, at.y, at.z, near, near, near, 0, 1, 0) ||
-            !CALL(LSZ_ENTITY_AT_COORD, player, at.x, at.y, at.z, far, far, far, 0, 1, 0)) return;
-        ground = at.z;
+    LszVector at;
+    uint32_t ground = 0, heading = CALL(ENTITY_HEADING, player);
+    bool in_water = false;
+    if (kind >= WRECK_CRASHED) {
+        if (!crash_site(player, candidate, &at, &ground, &in_water)) return;
+        static const float crash_headings[] = {35.0f, 80.0f, 145.0f, 200.0f, 260.0f, 320.0f};
+        heading = lsz_float(crash_headings[world_random(6)]);
+    } else {
+        static const float distances[] = {-42.0f, -55.0f, -69.0f, 68.0f, 85.0f, -80.0f};
+        static const float shoulders[] = {-4.0f, 4.0f, -8.0f, 8.0f, 2.0f, -2.0f};
+        at = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(shoulders[candidate]),
+                    lsz_float(distances[candidate]), lsz_float(5.0f));
+        if (!CALL(GROUND_HEIGHT, at.x, at.y, at.z, (uintptr_t)&ground, 0) ||
+            !CALL(IS_POINT_ON_ROAD, at.x, at.y, ground, 0)) {
+            if (!CALL(CLOSEST_ROAD_NODE, at.x, at.y, at.z, (uintptr_t)&at,
+                      (uintptr_t)&heading, 1, lsz_float(3.0f), 0)) return;
+            const uint32_t near = lsz_float(30.0f), far = lsz_float(118.0f);
+            if (CALL(LSZ_ENTITY_AT_COORD, player, at.x, at.y, at.z, near, near, near, 0, 1, 0) ||
+                !CALL(LSZ_ENTITY_AT_COORD, player, at.x, at.y, at.z, far, far, far, 0, 1, 0)) return;
+            ground = at.z;
+        }
     }
     if (CALL(IS_SPHERE_VISIBLE, at.x, at.y, ground, lsz_float(5.0f)) ||
         CALL(VEHICLE_NEAR_POINT, at.x, at.y, ground, lsz_float(8.0f))) return;
-    const uint32_t car = CALL(CREATE_VEHICLE, parked_model, at.x, at.y, ground, heading, 0, 0);
+    const uint32_t model = parked_model;
+    const uint32_t car = CALL(CREATE_VEHICLE, model, at.x, at.y, ground, heading, 0, 0);
     release_car_model();
     if (!car) return;
     abandoned[slot] = car;
-    (void)CALL(PLACE_VEHICLE, car);
+    if (!in_water) (void)CALL(PLACE_VEHICLE, car);
     (void)CALL(SET_VEHICLE_ENGINE, car, 0, 1, 1);
     (void)CALL(SET_VEHICLE_LOCKS, car, 1);
     (void)CALL(SET_VEHICLE_RADIO, car, string_argument("OFF"));
-    next_abandoned = time + (on_highway ? 3000u : on_road ? 6000u : 14000u);
+    wreck_vehicle(car, kind);
+    lsz_trace_event("abandonado: modelo %08X, tipo %u%s", (unsigned)model, kind,
+                    in_water ? ", en el agua" : "");
+    next_abandoned = time + (city ? 2500u : on_highway ? 6000u : on_road ? 9000u : 16000u);
 }
 
 static void stray_zombie(uint32_t time, uint32_t player)
@@ -1399,14 +1530,29 @@ static void stray_zombie(uint32_t time, uint32_t player)
     if (!seeded || wave_remaining || urban_wave.remaining || !infection_room() ||
         !due(time, next_stray) || (physical_count < 2 && near_sandy(player)) ||
         local_infected_at_least(player, 26)) return;
-    next_stray = time + (hunting_player ? 11000u : 19500u);
+    const bool rural = local_limit != URBAN_LIMIT;
+    // V2.34: en el campo salen más solitarios (cada 6,5 s), pero lejos (110-150 m), y caminan hacia ti.
+    next_stray = time + (rural ? (hunting_player ? 6500u : 12000u) : (hunting_player ? 11000u : 19500u));
     if (!load_civilians()) {
         next_stray = time + 3500;
         return;
     }
-    const uint32_t ped = spawn_civilian(player, wave_spawn_slot++ % 8u, true);
+    uint32_t ped;
+    if (rural) {
+        static const float far_back[] = {-110.0f, -125.0f, -140.0f, -150.0f, 115.0f, 135.0f};
+        static const float far_side[] = {-35.0f, 30.0f, -15.0f, 40.0f, -40.0f, 20.0f};
+        const unsigned pick = wave_spawn_slot++ % 6u;
+        const LszVector position = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(far_side[pick]),
+                                          lsz_float(far_back[pick]), lsz_float(2.0f));
+        ped = spawn_at(position, true);
+    } else {
+        ped = spawn_civilian(player, wave_spawn_slot++ % 8u, true);
+    }
     release_civilian_model();
-    if (ped) add_infection(ped, time, 0, true, true, false);
+    if (ped) {
+        add_infection(ped, time, 0, true, true, false);
+        infected[infection_count - 1].loner = rural;
+    }
 }
 
 static void civilian_runner(uint32_t time, uint32_t player)
@@ -1459,7 +1605,12 @@ static void dismiss_construction_workers(uint32_t player)
 
 bool lsz_phase_signatures(bool (*exact_code)(uint32_t, uint32_t))
 {
-    return exact_code(SET_ALTERNATE_ANIM, 0x1ca5e8ea) && exact_code(CLEAR_ALTERNATE_ANIM, 0x9cd00c2f) &&
+    return exact_code(SET_VEHICLE_DOOR_OPEN, 0x1f83c511) && exact_code(SET_VEHICLE_DOOR_BROKEN, 0x0decc6fe) &&
+           exact_code(SET_VEHICLE_TYRE_BURST, 0xc12de5c8) && exact_code(SET_VEHICLE_DIRT_LEVEL, 0x7d4d31fc) &&
+           exact_code(SET_VEHICLE_ENGINE_HEALTH, 0xccf0021e) && exact_code(SET_VEHICLE_DAMAGE, 0x9834cd8b) &&
+           exact_code(GET_WATER_HEIGHT, 0x5349b7b5) && exact_code(SET_DRIVER_AGGRESSIVENESS, 0xa43eef28) &&
+           exact_code(SET_DRIVER_ABILITY, 0xd124830d) && exact_code(SET_ENTITY_HEADING, 0xeb141917) &&
+           exact_code(SET_ALTERNATE_ANIM, 0x1ca5e8ea) && exact_code(CLEAR_ALTERNATE_ANIM, 0x9cd00c2f) &&
            exact_code(BLOCK_PED_EVENTS, 0xc128253b) &&
            exact_code(SET_FLEE_ATTRIBUTES, 0x65f06118) &&
            exact_code(DISABLE_PLAYER_FIRE, 0xfb5761ef) &&
@@ -1568,8 +1719,8 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     LSZ_STEP("fase: densidades");
     (void)CALL(SET_PED_DENSITY, 0);
     (void)CALL(SET_SCENARIO_DENSITY, 0, 0);
-    (void)CALL(SET_VEHICLE_DENSITY, lsz_float(0.26f));
-    (void)CALL(SET_RANDOM_VEHICLE_DENSITY, lsz_float(0.24f));
+    (void)CALL(SET_VEHICLE_DENSITY, lsz_float(0.18f));
+    (void)CALL(SET_RANDOM_VEHICLE_DENSITY, lsz_float(0.16f));
     (void)CALL(SET_PARKED_DENSITY, lsz_float(0.08f));
     LSZ_STEP("fase: restringir jugador infectado");
     restrict_infected_player(time, player, full_tick);

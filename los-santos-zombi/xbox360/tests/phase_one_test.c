@@ -64,6 +64,9 @@ static uint32_t urban_x[100], urban_y[100];
 static uint32_t station = 255, wanted_max = 5;
 static unsigned wanted_cleared, playing, stopped, released, cars, density_calls, traffic_calls;
 static bool road_ready;
+static unsigned wrecked_windows, dirt_calls, crash_damage;
+#define DIRT_LEVEL UINT32_C(0x82DF5788)
+#define VEHICLE_DAMAGE UINT32_C(0x82DF6430)
 static uint32_t last_civil_source, last_civil_target;
 enum { PLAYER = 1, VEHICLE = 1000, MAX_FAKE_PEDS = 256 };
 static bool alive[MAX_FAKE_PEDS], dead[MAX_FAKE_PEDS], window_broken[4];
@@ -126,7 +129,7 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         assert(!args[0]);
         return ++density_calls;
     case VEH_DENSITY:
-        assert(args[0] == lsz_float(0.26f));
+        assert(args[0] == lsz_float(0.18f));
         return ++traffic_calls;
     case LSZ_PED_NEARBY: {
         assert(count == 3);
@@ -216,7 +219,14 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     case WINDOW_INTACT:
         assert(args[0] == VEHICLE && args[1] < 4);
         return !window_broken[args[1]];
+    case DIRT_LEVEL:
+        assert(args[0] >= 1100 && args[0] < 1100 + cars);
+        return ++dirt_calls;
+    case VEHICLE_DAMAGE:
+        assert(count == 7 && args[0] >= 1100 && args[0] < 1100 + cars);
+        return ++crash_damage;
     case SMASH_WINDOW:
+        if (args[0] >= 1100 && args[0] < 1100 + cars) return ++wrecked_windows;  // autos abandonados (V2.34)
         assert(args[0] == VEHICLE && args[1] < 4 && !window_broken[args[1]]);
         window_broken[args[1]] = true;
         return ++windows;
@@ -471,6 +481,8 @@ static void *run(void *arg)
     }
     assert(urban_positions >= 18 && urban_positions <= 36 && urban_alerts == 1);
     lsz_phase_pause();
+    assert(cars > 0 && dirt_calls == cars);  // V2.34: cada abandonado recibe su desgaste
+    fprintf(stderr, "abandonados: %u, ventanas rotas: %u, golpes de choque: %u\n", cars, wrecked_windows, crash_damage);
     puts("V2.12: brote, banco de animaciones y horda urbana de 100 con alerta y aparicion oculta: OK");
     return NULL;
 }
