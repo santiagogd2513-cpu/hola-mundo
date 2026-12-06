@@ -25,7 +25,13 @@
     X(DISABLE_CONTROL, 0x82dad120, 0x9c06c745) \
     X(SET_WEATHER, 0x82d66208, 0x5a4730cc) \
     X(CLEAR_WEATHER, 0x82d50be8, 0xc6ced182) \
-    X(ENTITY_EXISTS, 0x82d5c598, 0x4bc43005)
+    X(ENTITY_EXISTS, 0x82d5c598, 0x4bc43005) \
+    X(HELP_BEGIN, 0x82d60cd0, 0x4046b858) \
+    X(HELP_END, 0x82d60ce0, 0x3538d4a1) \
+    X(FIX_DEFORMATION, 0x82df5ef8, 0x0d299165) \
+    X(DIRT_LEVEL, 0x82df5788, 0x7d4d31fc) \
+    X(ENGINE_HEALTH, 0x82df6498, 0xccf0021e) \
+    X(TANK_HEALTH, 0x82df6548, 0xccf0021e)
 
 #define ADDRESS(name, address, hash) static const uint32_t name = address;
 MENU_NATIVES(ADDRESS)
@@ -133,7 +139,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {3, 6, 3, WEATHER_COUNT, 4, 7, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT};
+    static const unsigned sizes[] = {4, 5, 3, WEATHER_COUNT, 4, 8, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count;
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -144,6 +150,30 @@ static void page_open(enum Page page)
     menu.page = page;
     menu.row = page == WEATHER ? menu.weather_choice : page == TRAFFIC ? vehicles.traffic : 0;
     if (page == SHOP && vehicles.car && CALL(NUM_KITS, vehicles.car)) CALL(MOD_KIT, vehicles.car, 0);
+}
+
+/* V1.5: cuadro de ayuda del propio juego (el recuadro negro de arriba a la izquierda), con pitido. */
+static void help_box(const char *text)
+{
+    CALL(HELP_BEGIN, (uintptr_t)"STRING");
+    CALL(TEXT_ADD, (uintptr_t)text);
+    CALL(HELP_END, 0, 0, 1, UINT32_MAX);
+}
+
+static void repair_vehicle(void)
+{
+    uint32_t ped = CALL0(PLAYER_PED_ID);
+    uint32_t car = ped ? CALL(CURRENT_CAR, ped, 0) : 0;
+    if (!car) {
+        help_box("Súbete a un vehículo para repararlo.");
+        return;
+    }
+    CALL(FIX_CAR, car);
+    CALL(FIX_DEFORMATION, car);
+    CALL(DIRT_LEVEL, car, bits(0.0f));
+    CALL(ENGINE_HEALTH, car, bits(1000.0f));
+    CALL(TANK_HEALTH, car, bits(1000.0f));
+    help_box("Vehículo reparado.");
 }
 
 static void edit_time(int step)
@@ -208,7 +238,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case CATEGORIES: page_open(VEHICLES); break;
         case SHOP: page_open(VEHICLES); menu.row = 1; break;
         case MECHANICS: page_open(VEHICLES); menu.row = 6; break;
-        case TELEPORT: page_open(PLAYER); menu.row = 5; break;
+        case TELEPORT: page_open(HOME); menu.row = 3; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -243,7 +273,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
     }
     if (!(pressed & INPUT_GAMEPAD_A)) return;
     switch (menu.page) {
-    case HOME: page_open(menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
+    case HOME: page_open(menu.row == 3 ? TELEPORT : menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
     case WORLD: page_open(menu.row == 2 ? TRAFFIC : menu.row ? CLOCK : WEATHER); break;
     case PLAYER:
         if (menu.row == 0) menu.no_ragdoll = !menu.no_ragdoll;
@@ -252,8 +282,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
             menu.infinite = !menu.infinite;
             menu.next_fill = time;
         } else if (menu.row == 3) gameplay.no_police = !gameplay.no_police;
-        else if (menu.row == 4) page_open(WEAPONS);
-        else page_open(TELEPORT);
+        else page_open(WEAPONS);
         break;
     case WEATHER:
         menu.weather_choice = menu.row;
@@ -270,6 +299,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 4: vehicles.kmh = 0; break;
         case 5: autodrive_toggle(); break;
         case 6: page_open(MECHANICS); break;
+        case 7: repair_vehicle(); break;
         }
         break;
     case CATALOG:
@@ -374,8 +404,8 @@ static void number(char text[14], unsigned n, unsigned width, const char *suffix
 static void draw_menu(uint32_t elapsed)
 {
     static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte"};
-    static const char *const home[] = {"Jugador", "Mundo", "Vehículos"};
-    static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas","Teletransporte"};
+    static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte"};
+    static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
     static const float y[] = {.245f,.294f,.343f,.392f,.441f,.490f};
@@ -481,6 +511,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == CATALOG ? (vehicles.status ? vehicles.status : "Izq/der: página   A: generar") :
                        menu.page == SHOP ? (vehicles.car ? "Izq/der: ajustar   B: volver" : "Ponte al volante para personalizar") :
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
+                       menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
                        menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) ? "RB: paso grande   A: restablecer" :
                        menu.page == CLOCK ? "Cruceta: ajustar   B: volver" : "A: elegir   B: volver";

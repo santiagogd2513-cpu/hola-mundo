@@ -1,5 +1,11 @@
 # Aether 360
 
+**Novedades de la V1.5**
+
+- Teletransporte pasa al menú principal, junto a Jugador, Mundo y Vehículos.
+- Vehículos → Reparar: arregla el vehículo en el que vas (carrocería, motor, tanque y suciedad) y lo confirma con el
+  cuadro de ayuda del propio juego.
+
 **Novedades de la V1.4**
 - **Autoconducción al destino:** va a tu marca del mapa; si no hay, al marcador que tenga la ruta del GPS (misiones, marcadores azules…). Conduce a 80 km/h, respeta el tráfico y para en los semáforos. Si cambias el destino, corrige la ruta; al llegar se detiene y avisa. Sin destino, pasea como antes pero a 80 km/h (se acabaron las «rutas salvajes» a 1800 km/h).
 - **Jugador → Teletransporte:** al destino marcado o a lugares fijos (Sandy Shores, caravana de Trevor, casas de Franklin y Michael, aeropuerto, Monte Chiliad, Fort Zancudo, Paleto Bay, puerto). Si vas al volante, viajas con el vehículo. Espera a que cargue el suelo antes de soltarte.
@@ -8,7 +14,7 @@
   - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
   - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
 
-Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.4-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.5-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
 
 Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
 
@@ -22,7 +28,7 @@ Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba
 make XSDK_DIR=/ruta/lsz-xsdk XSDK_TOOLCHAIN=/ruta/al/toolchain
 ```
 
-El ejecutable queda en `build/Aether360-V1.4-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
+El ejecutable queda en `build/Aether360-V1.5-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
 
 ## Vehículos y tráfico
 

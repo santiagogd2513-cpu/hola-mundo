@@ -21,15 +21,38 @@ static bool open_sound_path(const char *path, HANDLE *handle, uint32_t dispositi
         FILE_SYNCHRONOUS_IO_NONALERT | type));
 }
 
+/* V2.35: «LSZ Music and Sounds» se organiza en subcarpetas para no mezclar:
+ *   Music   la música (por ahora, la canción del viaje)
+ *   Sounds  los sonidos del juego que use el mod (zombis, etc.), para más adelante
+ *   Effects efectos de sonido, para más adelante
+ * Al arrancar se crean la carpeta y las tres subcarpetas en el primer disco donde se pueda. */
+static bool make_folder(const char *path)
+{
+    HANDLE folder = 0;
+    if (!open_sound_path(path, &folder, FILE_OPEN_IF, FILE_DIRECTORY_FILE)) return false;
+    (void)NtClose(folder);
+    return true;
+}
+
 bool lsz_travel_audio_folder(void)
 {
-#define DIRECTORY(root) root SOUND_FOLDER,
-    static const char *const directories[] = { SOUND_ROOTS(DIRECTORY) };
-#undef DIRECTORY
-    for (unsigned i = 0; i < sizeof directories / sizeof directories[0]; ++i) {
-        HANDLE folder = 0;
-        if (!open_sound_path(directories[i], &folder, FILE_OPEN_IF, FILE_DIRECTORY_FILE)) continue;
-        (void)NtClose(folder);
+#define ROOT(root) root,
+    static const char *const roots[] = { SOUND_ROOTS(ROOT) };
+#undef ROOT
+    for (unsigned i = 0; i < sizeof roots / sizeof roots[0]; ++i) {
+        char path[96];
+        unsigned n = 0;
+        for (const char *c = roots[i]; *c && n < 40; ++c) path[n++] = *c;
+        for (const char *c = SOUND_FOLDER; *c && n < 70; ++c) path[n++] = *c;
+        path[n] = 0;
+        if (!make_folder(path)) continue;
+        static const char *const subfolders[] = { "\\Music", "\\Sounds", "\\Effects" };
+        for (unsigned j = 0; j < 3; ++j) {
+            unsigned m = n;
+            for (const char *c = subfolders[j]; *c && m < 94; ++c) path[m++] = *c;
+            path[m] = 0;
+            (void)make_folder(path);
+        }
         return true;
     }
     return false;
@@ -91,9 +114,13 @@ static void audio_frame(const uint32_t *context)
 static bool load_track(void)
 {
     if (track) return true;
-#define TRACK(root) root SOUND_FOLDER "\\LSZ-Rumbo-al-desierto.pcm",
-    static const char *const paths[] = { SOUND_ROOTS(TRACK) };
+    // Primero en Music (V2.35); si no, en el sitio antiguo (suelta en la carpeta), avisando en el registro.
+#define TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Rumbo-al-desierto.pcm",
+#define OLD_TRACK(root) root SOUND_FOLDER "\\LSZ-Rumbo-al-desierto.pcm",
+    static const char *const paths[] = { SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
 #undef TRACK
+#undef OLD_TRACK
+    enum { NEW_PATHS = sizeof paths / sizeof paths[0] / 2 };
     for (unsigned i = 0; i < sizeof paths / sizeof paths[0]; ++i) {
         IO_STATUS_BLOCK io;
         HANDLE file = 0;
@@ -108,8 +135,12 @@ static bool load_track(void)
         (void)NtClose(file);
         if (valid) {
             track = data;
+            xsdk_plugin_log("Audio del viaje: cancion encontrada en %s", paths[i]);
+            if (i >= NEW_PATHS)
+                xsdk_plugin_log("Audio del viaje: aviso, muevela a la subcarpeta Music.");
             return true;
         }
+        xsdk_plugin_log("Audio del viaje: %s existe pero no mide %u bytes.", paths[i], (unsigned)PCM_SIZE);
         if (data) MmFreePhysicalMemory(0, data);
     }
     return false;

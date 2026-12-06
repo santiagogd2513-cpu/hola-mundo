@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.34
+# Los Santos Zombi V2.35
+
+**V2.35:** la carpeta `LSZ Music and Sounds` se organiza en subcarpetas: `Music` (la canción del viaje va en
+`Music\LSZ-Rumbo-al-desierto.pcm`), `Sounds` y `Effects` (para más adelante). El plugin las crea al arrancar y sigue
+encontrando la canción en el sitio antiguo, avisando en el registro. El zip ya viene ordenado para copiar tal cual
+a la raíz del disco o de la USB: los dos `.xex` y la carpeta de sonido.
 
 **V2.34:** mundo del brote más vivo. Solo 1 de cada 3 conductores es un superviviente loco (unos 160 km/h, agresividad
 al máximo); los demás abandonan el vehículo y huyen, y hay menos tráfico. En el campo, los grupos grandes son raros

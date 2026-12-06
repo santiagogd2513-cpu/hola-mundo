@@ -16,7 +16,7 @@ static const char *const traffic_names[] = {
 };
 static const char *const vehicle_names[] = {
     "Aparecer vehículo", "Los Santos Customs", "Vehículo inmortal",
-    "Aceleración", "Velocidad máxima", "Autoconducción", "Mecánicas"
+    "Aceleración", "Velocidad máxima", "Autoconducción", "Mecánicas", "Reparar"
 };
 
 enum ShopRow {

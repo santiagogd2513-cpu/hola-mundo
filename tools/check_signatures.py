@@ -41,6 +41,15 @@ def main():
                 if got != expected:
                     print(f'{f}: {name} {a:#010x}: esperada {expected:#010x}, el juego tiene {got if got is None else hex(got)}')
                     bad += 1
+    # Formato del AETHER: X(NOMBRE, 0xdireccion, 0xfirma) dentro de las listas *_NATIVES.
+    for f in files:
+        for m in re.finditer(r'\bX\(\s*(\w+)\s*,\s*(0x[0-9A-Fa-f]{8})\s*,\s*(0x[0-9A-Fa-f]{8})\s*\)', open(f).read()):
+            name, a, expected = m.group(1), int(m.group(2), 16), int(m.group(3), 16)
+            checked += 1
+            got = fnv(image, a)
+            if got != expected:
+                print(f'{f}: {name} {a:#010x}: esperada {expected:#010x}, el juego tiene {got if got is None else hex(got)}')
+                bad += 1
     print(f'{checked} firmas revisadas, {bad} con problemas')
     sys.exit(1 if bad else 0)
 

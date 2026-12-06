@@ -12,7 +12,7 @@ RUNTIME := $(XSDK_DIR_ABS)/build/libxsdk_plugin.a
 LINK_SCRIPT := $(XSDK_DIR_ABS)/src/xsdk_plugin.ld
 PACKER := $(XSDK_DIR_ABS)/tools/elf2xex.py
 CHECKER := $(XSDK_DIR_ABS)/tools/check_plugin.py
-NAME ?= Aether360-V1.4-TU0
+NAME ?= Aether360-V1.5-TU0
 SOURCE := plugin.c
 HEADERS := menu.h travel.h gameplay.h gameplay_natives.h preview.h preview_natives.h vehicle.h vehicle_natives.h vehicle_catalog.h tu0_title.h tu0_programs.h
 
