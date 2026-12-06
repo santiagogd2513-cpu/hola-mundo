@@ -27,7 +27,8 @@ enum { FUEL_ROWS = sizeof fuel_rows / sizeof *fuel_rows };
 
 static void fuel_reset(void)
 {
-    __builtin_memset(&fuel, 0, sizeof fuel);
+    // Bucle a mano: con una estructura tan grande, __builtin_memset llama a memset, que el plugin no tiene.
+    for (unsigned i = 0; i < sizeof fuel; ++i) ((unsigned char *)&fuel)[i] = 0;
     fuel.enabled = fuel.hud = fuel.configured = true;
     fuel.seed = UINT32_C(0x6d2b79f5);
 }
