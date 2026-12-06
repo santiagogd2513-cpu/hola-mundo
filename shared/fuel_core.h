@@ -496,7 +496,8 @@ FUEL_FN void fuel_start_motion(uint32_t time)
         fuel.nozzle = CALL(FN_CREATE_OBJECT, FUEL_NOZZLE, at[0], at[1], at[2], 0, 0, 1);
         if (fuel.nozzle) {
             CALL(FN_COLLISION, fuel.nozzle, 0, 0);
-            uint32_t hand = CALL(FN_PED_BONE, fuel.ped, 57005);  // mano derecha
+            // SKEL_L_Hand (18905) del esqueleto de Franklin, con la pose que usan los scripts de gasolina del PC.
+            uint32_t hand = CALL(FN_PED_BONE, fuel.ped, 18905);
             CALL(FN_ATTACH, fuel.nozzle, fuel.ped, hand, fuel_f(0.11f), fuel_f(0.02f), fuel_f(0.02f),
                  fuel_f(-80.0f), fuel_f(-90.0f), fuel_f(15.0f), 0, 0, 0, 0, 2, 1);
         }

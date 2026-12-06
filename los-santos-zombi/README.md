@@ -1,4 +1,12 @@
-# Los Santos Zombi V2.40
+# Los Santos Zombi V2.41
+
+**V2.41:** cargar, soltar y lanzar piezas, usando el esqueleto de Franklin (`player_one.xft`). Las piezas pequeñas
+(neumático, rin, placa, ladrillo) van en el punto de agarre de la mano derecha (`PH_R_Hand`, 28422), donde el juego
+pone las armas; las grandes (puertas, capó, tapa del baúl, vallas) van delante del cuerpo con los brazos en pose de
+cargar (animación del gimnasio de Vespucci, de cintura para arriba, caminando). Con una pieza: **B** la suelta a tus
+pies y **Y** la lanza hacia delante (las pequeñas llegan más lejos); mientras cargas no se golpea, no se recarga y no
+se sube a autos. Las piezas soltadas se vuelven a recoger con X. Cada animación tiene alternativas: el registro anota
+cuál cargó. La manguera de la gasolina pasa a la mano izquierda (`SKEL_L_Hand`, 18905).
 
 **V2.40:** gasolina, con el mismo sistema que Aether 360 (`shared/fuel_core.h`). Después de llegar a Sandy Shores
 cada vehículo gasta según su clase y su velocidad; al final el motor tose y, vacío, se apaga. Los autos que encuentras

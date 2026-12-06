@@ -59,6 +59,9 @@
 #define STOP_SALVAGE_CLIP UINT32_C(0x82E01698)
 #define VEHICLE_FORWARD_SPEED UINT32_C(0x82DF48E8)
 #define ENTITY_LOCAL_OFFSET UINT32_C(0x82D77600)
+#define PED_BONE UINT32_C(0x82DD5E80)
+#define SET_VELOCITY UINT32_C(0x82D78630)
+#define RELEASE_OBJECT UINT32_C(0x82D782D8)
 
 #include "parkour.h"
 
@@ -185,7 +188,9 @@ static bool known_model(uint32_t hash)
 
 bool lsz_refuge_signatures(bool (*exact_code)(uint32_t, uint32_t))
 {
-    return exact_code(DRAW_MARKER, 0xeeb52fa7) && exact_code(HELP_BEGIN, 0x4046b858) &&
+    return exact_code(PED_BONE, 0x5ccb70f2) && exact_code(SET_VELOCITY, 0x088f2086) &&
+           exact_code(RELEASE_OBJECT, 0xf528a907) &&
+           exact_code(DRAW_MARKER, 0xeeb52fa7) && exact_code(HELP_BEGIN, 0x4046b858) &&
            exact_code(HELP_END, 0x3538d4a1) && exact_code(HELP_TEXT, 0x09c69394) &&
            exact_code(BONE_INDEX, 0x915915c0) && exact_code(BONE_POSITION, 0xad568bd2) &&
            exact_code(DOOR_DAMAGED, 0x915915c0) && exact_code(BREAK_DOOR, 0x0decc6fe) &&
@@ -391,6 +396,211 @@ static void attach(uint32_t object, uint32_t target, uint32_t x, uint32_t y, uin
     (void)CALL(ATTACH, object, target, 0, x, y, z, 0, 0, 0, 0, 0, 0, 0, 2, 1);
 }
 
+/* ---------------------------------------------------------------- V2.41: cargar, soltar y lanzar piezas
+ * Con el esqueleto de Franklin (player_one.xft): PH_R_Hand (28422) es el punto de agarre de la mano derecha, el
+ * mismo donde el juego pone las armas. Las piezas pequeñas (neumático, rin, placa, ladrillo) van en esa mano; las
+ * grandes (puertas, capó, tapa del baúl, vallas) siguen delante del cuerpo, con los brazos en pose de cargar.
+ * Mientras cargas: B suelta la pieza a tus pies y Y la lanza hacia delante.
+ * Las animaciones se prueban en orden y el registro anota cuál cargó; si ninguna carga, la acción se hace igual. */
+enum { BONE_RIGHT_GRIP = 28422, DROPPED_MAX = 12, CLIP_CHOICES = 3 };
+enum { CLIP_CARRY, CLIP_DROP, CLIP_THROW, CLIP_KINDS };
+typedef struct { const char *dict, *clip; uint32_t release_at; } CarryClip;
+static const CarryClip carry_clips[CLIP_KINDS][CLIP_CHOICES] = {
+    {{"amb@world_human_muscle_free_weights@male@barbell@base", "base", 0},
+     {"missfbi4prepp1", "_idle_garbage_man", 0}, {NULL, NULL, 0}},
+    {{"pickup_object", "putdown_low", 450}, {"pickup_object", "pickup_low", 450}, {NULL, NULL, 0}},
+    {{"weapons@projectile@", "throw_m_fb_stand", 330}, {"missfbi4prepp1", "_bag_throw_garbage_man", 600},
+     {"melee@unarmed@streamed_core", "walking_punch", 420}},
+};
+/* Pose en la mano (metros y grados, ejes de la mano): valores de partida, se ajustan con fotos. */
+typedef struct { const char *model; float x, y, z, pitch, roll, yaw; } HandPose;
+static const HandPose hand_poses[] = {
+    {"prop_wheel_tyre", 0.30f, 0.0f, 0.06f, 0, 0, 90},
+    {"prop_wheel_rim_01", 0.24f, 0.0f, 0.05f, 0, 0, 90},
+    {"p_num_plate_01", 0.08f, 0.0f, 0.02f, 0, 90, 0},
+    {"prop_brick_01", 0.06f, 0.0f, 0.0f, 0, 0, 0},
+};
+static struct {
+    uint32_t object, player, began, toss_object, toss_at, toss_until;
+    const CarryClip *playing, *toss_clip;
+    bool requested, gave_up, throwing;
+} carry;
+static uint32_t dropped[DROPPED_MAX];
+static unsigned dropped_next;
+
+static int32_t sixteenths(uint32_t raw)
+{
+    int shift = (int)((raw >> 23) & 255u) - 127 + 4 - 23;
+    if (shift < -24) return 0;
+    if (shift > 6) shift = 6;
+    const uint32_t mantissa = (raw & 0x7fffffu) | 0x800000u;
+    const int32_t value = shift >= 0 ? (int32_t)(mantissa << shift) : (int32_t)(mantissa >> -shift);
+    return raw >> 31 ? -value : value;
+}
+
+static uint32_t int_float(int32_t value)
+{
+    if (!value) return 0;
+    const uint32_t sign = value < 0 ? UINT32_C(0x80000000) : 0;
+    const uint32_t magnitude = value < 0 ? (uint32_t)-value : (uint32_t)value;
+    const unsigned exponent = 31u - (unsigned)__builtin_clz(magnitude);
+    const uint32_t mantissa = exponent <= 23 ? magnitude << (23 - exponent) : magnitude >> (exponent - 23);
+    return sign | ((127u + exponent) << 23) | (mantissa & 0x7fffffu);
+}
+
+static const HandPose *hand_pose(uint32_t object)
+{
+    const uint32_t model = CALL(ENTITY_MODEL, object);
+    for (unsigned i = 0; i < sizeof hand_poses / sizeof *hand_poses; ++i)
+        if (model_hash(hand_poses[i].model) == model) return &hand_poses[i];
+    return NULL;
+}
+
+/* Pega la pieza para llevarla: en la mano si es pequeña, delante del cuerpo si es grande. */
+static void carry_attach(uint32_t object, uint32_t player)
+{
+    const HandPose *pose = hand_pose(object);
+    if (!pose) {
+        attach(object, player, 0, lsz_float(0.95f), lsz_float(0.05f));
+        return;
+    }
+    const uint32_t bone = CALL(PED_BONE, player, BONE_RIGHT_GRIP);
+    (void)CALL(FREEZE, object, 0);
+    (void)CALL(COLLISION, object, 0, 0);
+    (void)CALL(ATTACH, object, player, bone, lsz_float(pose->x), lsz_float(pose->y), lsz_float(pose->z),
+               lsz_float(pose->pitch), lsz_float(pose->roll), lsz_float(pose->yaw), 0, 0, 0, 0, 2, 1);
+}
+
+static void carry_request(void)
+{
+    for (unsigned k = 0; k < CLIP_KINDS; ++k)
+        for (unsigned i = 0; i < CLIP_CHOICES; ++i)
+            if (carry_clips[k][i].dict) (void)CALL(REQUEST_CLIP_DICT, (uintptr_t)carry_clips[k][i].dict);
+    carry.requested = true;
+}
+
+static void carry_release_dicts(void)
+{
+    if (!carry.requested) return;
+    for (unsigned k = 0; k < CLIP_KINDS; ++k)
+        for (unsigned i = 0; i < CLIP_CHOICES; ++i)
+            if (carry_clips[k][i].dict) (void)CALL(RELEASE_CLIP_DICT, (uintptr_t)carry_clips[k][i].dict);
+    carry.requested = false;
+}
+
+static const CarryClip *carry_loaded(unsigned kind)
+{
+    for (unsigned i = 0; i < CLIP_CHOICES; ++i) {
+        const CarryClip *clip = &carry_clips[kind][i];
+        if (clip->dict && CALL(CLIP_DICT_READY, (uintptr_t)clip->dict)) return clip;
+    }
+    return NULL;
+}
+
+static void carry_stop_clip(void)
+{
+    if (carry.playing && entity_live(carry.player))
+        (void)CALL(STOP_SALVAGE_CLIP, carry.player, (uintptr_t)carry.playing->dict, (uintptr_t)carry.playing->clip,
+                   lsz_float(3.0f));
+    carry.playing = NULL;
+}
+
+static void remember_dropped(uint32_t object)
+{
+    for (unsigned i = 0; i < DROPPED_MAX; ++i) if (dropped[i] == object) return;
+    uint32_t *slot = &dropped[dropped_next++ % DROPPED_MAX];
+    if (entity_live(*slot)) (void)CALL(RELEASE_OBJECT, (uintptr_t)slot);  // la más vieja vuelve a ser del juego
+    *slot = object;
+}
+
+/* Suelta la pieza ya: cae con física. Al lanzarla sale hacia delante y un poco hacia arriba. */
+static void carry_let_go(uint32_t object, uint32_t player, bool throwing)
+{
+    if (!entity_live(object)) return;
+    const bool small = hand_pose(object) != NULL;
+    (void)CALL(DETACH, object, 1, 1);
+    (void)CALL(COLLISION, object, 1, 1);
+    (void)CALL(FREEZE, object, 0);
+    if (throwing) {
+        const LszVector here = VECTOR(LSZ_GET_COORDS, player, 1);
+        const LszVector ahead = VECTOR(LSZ_WAYPOINT_OFFSET, player, 0, lsz_float(1.0f), 0);
+        const int32_t speed = small ? 9 : 5;  // m/s: las grandes pesan más
+        const int32_t dx = sixteenths(ahead.x) - sixteenths(here.x), dy = sixteenths(ahead.y) - sixteenths(here.y);
+        (void)CALL(SET_VELOCITY, object, int_float(dx * speed / 16), int_float(dy * speed / 16),
+                   int_float(small ? 3 : 2));
+    }
+    remember_dropped(object);
+    lsz_trace_event("piezas: %s %08X", throwing ? "lanzada" : "soltada", (unsigned)object);
+}
+
+/* B o Y mientras cargas: empieza la animación y la pieza sale de la mano en su momento. */
+static void carry_toss(uint32_t time, uint32_t player, bool throwing)
+{
+    const uint32_t object = carried;
+    carried = 0;
+    carry_stop_clip();
+    const CarryClip *clip = carry_loaded(throwing ? CLIP_THROW : CLIP_DROP);
+    lsz_trace_event("piezas: %s con animacion %s", throwing ? "lanzar" : "soltar", clip ? clip->dict : "(ninguna cargo)");
+    if (!clip) {
+        carry_let_go(object, player, throwing);
+        return;
+    }
+    (void)CALL(PLAY_SALVAGE_CLIP, player, (uintptr_t)clip->dict, (uintptr_t)clip->clip, lsz_float(6.0f),
+               lsz_float(-4.0f), clip->release_at + 500, 48, 0, 0, 0, 0);
+    carry.toss_object = object;
+    carry.toss_clip = clip;
+    carry.throwing = throwing;
+    carry.toss_at = time + clip->release_at;
+    carry.toss_until = time + clip->release_at + 500;
+    carry.player = player;
+}
+
+/* Cada fotograma: la animación de cargar mientras llevas una pieza grande, y el final de soltar o lanzar. */
+static void carry_tick(uint32_t time, uint32_t player, bool on_foot)
+{
+    if (carry.toss_object) {
+        if (due(time, carry.toss_at)) {
+            carry_let_go(carry.toss_object, carry.player, carry.throwing);
+            carry.toss_object = 0;
+        }
+        return;
+    }
+    if (carry.toss_clip) {
+        if (!due(time, carry.toss_until)) return;
+        carry.toss_clip = NULL;
+    }
+    const bool holding = on_foot && carried && carrier == player && entity_live(carried);
+    if (!holding) {
+        carry_stop_clip();
+        carry_release_dicts();
+        carry.object = 0;
+        return;
+    }
+    if (carry.object != carried) {
+        carry_stop_clip();
+        carry.object = carried;
+        carry.player = player;
+        carry.began = time;
+        carry.gave_up = false;
+        carry_request();
+        lsz_trace_event("piezas: cargando %08X (%s)", (unsigned)carried, hand_pose(carried) ? "en la mano" : "delante del cuerpo");
+    }
+    if (hand_pose(carried) || carry.playing || carry.gave_up) return;
+    const CarryClip *clip = carry_loaded(CLIP_CARRY);
+    if (!clip) {
+        if (time - carry.began > 3000u) {
+            carry.gave_up = true;
+            lsz_trace_event("piezas: ninguna animacion de cargar cargo");
+        }
+        return;
+    }
+    // En bucle (1), solo de cintura para arriba (16) y dejando caminar (32).
+    (void)CALL(PLAY_SALVAGE_CLIP, player, (uintptr_t)clip->dict, (uintptr_t)clip->clip, lsz_float(4.0f),
+               lsz_float(-4.0f), UINT32_MAX, 49, 0, 0, 0, 0);
+    carry.playing = clip;
+    lsz_trace_event("piezas: animacion de cargar %s/%s", clip->dict, clip->clip);
+}
+
 static uint32_t find_truck(uint32_t player)
 {
     const LszVector where = VECTOR(LSZ_GET_COORDS, player, 1);
@@ -574,6 +784,11 @@ static Pickup find_piece(uint32_t player)
             return (Pickup){yard_objects[i], NO_PANEL};
         }
     }
+    for (unsigned i = 0; i < DROPPED_MAX; ++i) {  // V2.41: piezas que soltaste o lanzaste
+        if (entity_live(dropped[i]) && !CALL(IS_ATTACHED, dropped[i]) && near_point(dropped[i], point, radius)) {
+            return (Pickup){dropped[i], NO_PANEL};
+        }
+    }
     for (unsigned i = 0; i < sizeof(salvage_models) / sizeof(*salvage_models); ++i) {
         const uint32_t model = model_hash(salvage_models[i]);
         const uint32_t found = CALL(CLOSEST_OBJECT, point.x, point.y, point.z,
@@ -624,13 +839,14 @@ static bool pick_up(uint32_t player, uint32_t object)
     if (!entity_live(object)) return false;
     (void)CALL(SET_OWNED, object, 1, 0);
     (void)CALL(DETACH, object, 1, 0);
-    attach(object, player, 0, lsz_float(0.95f), lsz_float(0.05f));
+    carry_attach(object, player);
     if (!CALL(ATTACHED_TO, object, player)) {
         (void)CALL(COLLISION, object, 1, 1);
         return false;
     }
     carried = object;
     carrier = player;
+    for (unsigned i = 0; i < DROPPED_MAX; ++i) if (dropped[i] == object) dropped[i] = 0;
     for (unsigned i = 0; i < YARD_STOCK; ++i) {
         if (yard_objects[i] == object) {
             saved.yard_claimed |= 1u << i;
@@ -671,7 +887,7 @@ static bool load_truck(uint32_t vehicle)
         (void)CALL(DETACH, carried, 1, 0);
         attach(carried, vehicle, lsz_float(offsets[i][0]), lsz_float(offsets[i][1]), lsz_float(3.8f));
         if (!CALL(ATTACHED_TO, carried, vehicle)) {
-            attach(carried, carrier, 0, lsz_float(0.95f), lsz_float(0.05f));
+            carry_attach(carried, carrier);
             return false;
         }
         load->cargo[i] = carried;
@@ -827,7 +1043,7 @@ static void end_removal(void)
     }
     (void)CALL(RELEASE_CLIP_DICT, (uintptr_t)motion->dict);
     if (removal.detached && entity_live(removal.object)) {
-        attach(removal.object, removal.player, 0, lsz_float(0.95f), lsz_float(0.05f));
+        carry_attach(removal.object, removal.player);
         if (!CALL(ATTACHED_TO, removal.object, removal.player)) {
             (void)CALL(COLLISION, removal.object, 1, 1);
             if (carried == removal.object) carried = 0;
@@ -1002,11 +1218,11 @@ static void show_interaction(uint32_t time, uint32_t player, unsigned home, bool
     static const char *const prompts[] = {
         "", "Manten ~INPUT_JUMP~ para sacar la puerta.", "Manten ~INPUT_JUMP~ para sacar el capo.",
         "Manten ~INPUT_JUMP~ para sacar la tapa del baul.", "Manten ~INPUT_JUMP~ para recoger la pieza.",
-        "Manten ~INPUT_JUMP~ para cargar la volqueta.",
-        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Suelo / anden.~n~Manten ~INPUT_JUMP~ para colocar.",
-        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Puerta.~n~Manten ~INPUT_JUMP~ para colocar.",
-        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Ventana.~n~Manten ~INPUT_JUMP~ para colocar.",
-        "Lleva la pieza a un refugio o a una volqueta detenida.",
+        "Manten ~INPUT_JUMP~ para cargar la volqueta.~n~B: soltar | Y: lanzar",
+        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Suelo / anden.~n~Manten ~INPUT_JUMP~ para colocar.~n~B: soltar | Y: lanzar",
+        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Puerta.~n~Manten ~INPUT_JUMP~ para colocar.~n~B: soltar | Y: lanzar",
+        "~INPUT_CELLPHONE_UP~ ~INPUT_CELLPHONE_DOWN~ Cambiar altura | Ventana.~n~Manten ~INPUT_JUMP~ para colocar.~n~B: soltar | Y: lanzar",
+        "Lleva la pieza a un refugio o a una volqueta detenida.~n~B: soltar | Y: lanzar",
         "Manten ~INPUT_JUMP~ para retirar la defensa.",
         "Manten ~INPUT_JUMP~ para sacar el neumatico.",
         "Manten ~INPUT_JUMP~ para retirar el rin.",
@@ -1072,6 +1288,8 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     last_buttons = buttons;
     const bool in_air = CALL(IN_AIR, player) != 0;
     const bool in_vehicle = CALL(LSZ_PED_IN_VEHICLE, player, 1) != 0;
+    LSZ_STEP("controles: cargar piezas");
+    carry_tick(time, player, !in_vehicle && !removal.part.entity && !CALL(LSZ_DEAD, player, 0));
     if (in_vehicle) {
         exit_settling = true;
         exit_settle_at = time + 600;
@@ -1091,8 +1309,20 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         else update_removal(time, player);
         return;
     }
+    if (carry.toss_object || carry.toss_clip) return;  // soltando o lanzando
     const bool x_down = (buttons & INPUT_GAMEPAD_X) != 0;
     const bool x_pressed = (pressed & INPUT_GAMEPAD_X) != 0;
+    if (carried && carrier == player && !in_air) {
+        // V2.41: con una pieza en las manos, B la suelta y Y la lanza (sin golpear, recargar ni subir a autos).
+        static const uint16_t blocked[] = {23, 45, 140, 141, 142, 257, 263, 264};
+        for (unsigned i = 0; i < sizeof blocked / sizeof *blocked; ++i) (void)CALL(DISABLE_ACTION, 0, blocked[i], 1);
+        if (!x_down && (pressed & (INPUT_GAMEPAD_B | INPUT_GAMEPAD_Y))) {
+            carry_toss(time, player, (pressed & INPUT_GAMEPAD_Y) != 0);
+            lsz_pickup_hold_reset(&hold);
+            next_focus = time;
+            return;
+        }
+    }
     const uint16_t shoulders = INPUT_GAMEPAD_LEFT_SHOULDER | INPUT_GAMEPAD_RIGHT_SHOULDER;
     const bool push_combo = (buttons & shoulders) == shoulders && !(buttons & INPUT_GAMEPAD_Y);
     if (!carried && time != last_key_poll) {
@@ -1190,6 +1420,12 @@ void lsz_refuge_pause(void)
     lsz_trace_event("controles: pausa");
     end_removal();
     parkour_reset();
+    if (carry.toss_object) carry_let_go(carry.toss_object, carry.player, false);
+    carry.toss_object = 0;
+    carry.toss_clip = NULL;
+    carry_stop_clip();
+    carry_release_dicts();
+    carry.object = 0;
     if (entity_live(carried)) {
         (void)CALL(DETACH, carried, 1, 1);
         (void)CALL(COLLISION, carried, 1, 1);
@@ -1202,6 +1438,10 @@ void lsz_refuge_reset(void)
 {
     exit_settling = false;
     removal.part.entity = 0;
+    carry.object = carry.toss_object = 0;
+    carry.playing = carry.toss_clip = NULL;
+    carry.requested = false;
+    for (unsigned i = 0; i < DROPPED_MAX; ++i) dropped[i] = 0;
     for (unsigned i = 0; i < sizeof(stripped) / sizeof(*stripped); ++i) stripped[i].vehicle = 0;
     parkour_reset();
     for (unsigned i = 0; i < PLACEMENTS; ++i) objects[i] = 0;
