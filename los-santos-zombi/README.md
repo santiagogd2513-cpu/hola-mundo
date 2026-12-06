@@ -1,4 +1,10 @@
-# Los Santos Zombi V2.37
+# Los Santos Zombi V2.38
+
+**V2.38:** la canción del viaje se lee del disco por bloques mientras suena, en vez de cargarse entera: puede durar
+lo que sea y ya no ocupa memoria del juego. Admite estéreo a 48000 Hz (formato nuevo con cabecera «LSZA») y sigue
+leyendo el archivo antiguo (mono a 24000 Hz). Suena al volumen completo (antes se reproducía a la mitad), y al
+preparar la canción se normaliza con ffmpeg a -14 LUFS. Para cambiar la canción, deja en `audio/`
+`LSZ-Rumbo-al-desierto.wav` (o .flac, .mp3, .ogg o .m4a): tiene prioridad sobre el .xma.
 
 **V2.37:** registro detallado al desmontar piezas de autos (qué auto y pieza, si la animación cargó, si la pieza se
 quitó, por qué se cancela) y vigilancia del auto durante 3 s, para encontrar por qué a veces desaparece. También se

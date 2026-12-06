@@ -59,33 +59,94 @@ bool lsz_travel_audio_folder(void)
 }
 
 #ifdef LSZ_ENABLE_TRAVEL_PCM
-enum { PCM_SIZE = 2302848, PCM_SAMPLES = PCM_SIZE / 2, FRAME = 256, CHANNELS = 6, FRAME_COUNT = 8 };
+/* V2.38: la canción se lee del disco por bloques mientras suena (no se carga entera), así puede durar lo que sea
+ * sin quitarle memoria al juego. Formatos:
+ *   - nuevo: cabecera de 16 bytes «LSZA», frecuencia (48000 o 24000), canales (1 o 2), 0; luego PCM de 16 bits LE.
+ *   - antiguo (sin cabecera): mono a 24000 Hz, como la canción de la V2.25.
+ * Volumen completo (antes se bajaba a la mitad); la normalización se hace al preparar la canción. */
+enum { FRAME = 256, CHANNELS = 6, FRAME_COUNT = 8, BLOCKS = 8, BLOCK_BYTES = 32768, HEADER_BYTES = 16 };
 
 static HANDLE wake_event;
 static bool requested;
 static unsigned char callback_busy;
-static uint8_t *track;
+static uint8_t *ring;
+static bool block_ready[BLOCKS];
 static uint32_t *frames;
-static uint32_t driver, generation, cursor, frame_index;
+static uint32_t driver, generation, frame_index;
+static HANDLE song;
+static uint64_t song_offset, song_start;
+static unsigned song_channels, song_rate, fill_block, play_block, play_pos;
+static int32_t held_left, held_right;
+static bool held_valid;
 // The kernel retains the descriptor for as long as the client is registered.
 // A descriptor local to audio_worker would become invalid after that iteration.
 static XAUDIO_RENDER_DRIVER_CLIENT render_client;
 
-static int32_t sample_at(uint32_t index)
-{
-    unsigned i = index * 2;
-    uint32_t value = track[i] | ((uint32_t)track[i + 1] << 8);
-    return value < 32768 ? (int32_t)value : (int32_t)value - 65536;
-}
-
-// Convert signed PCM to the float bits expected by the render driver at half gain.
+// Convert signed PCM to the float bits expected by the render driver (full scale = 1.0).
 static uint32_t sample_bits(int32_t sample)
 {
     if (!sample) return 0;
     uint32_t magnitude = (uint32_t)(sample < 0 ? -sample : sample);
     unsigned power = 31u - (unsigned)__builtin_clz(magnitude);
     return (sample < 0 ? UINT32_C(0x80000000) : 0) |
-           ((111u + power) << 23) | ((magnitude << (23u - power)) & 0x7fffffu);
+           ((112u + power) << 23) | ((magnitude << (23u - power)) & 0x7fffffu);
+}
+
+/* Lee la siguiente muestra de 16 bits del bloque en curso. false si el bloque aún no está listo (se calla). */
+static bool next_sample(int32_t *value)
+{
+    if (!__atomic_load_n(&block_ready[play_block], __ATOMIC_ACQUIRE)) return false;
+    const uint8_t *block = ring + play_block * BLOCK_BYTES;
+    uint32_t raw = block[play_pos] | ((uint32_t)block[play_pos + 1] << 8);
+    *value = raw < 32768 ? (int32_t)raw : (int32_t)raw - 65536;
+    play_pos += 2;
+    if (play_pos >= BLOCK_BYTES) {
+        play_pos = 0;
+        __atomic_store_n(&block_ready[play_block], false, __ATOMIC_RELEASE);
+        play_block = (play_block + 1) % BLOCKS;
+    }
+    return true;
+}
+
+/* Un fotograma de salida a 48000 Hz: izquierda y derecha. */
+static void next_output(int32_t *left, int32_t *right)
+{
+    *left = *right = 0;
+    if (song_rate == 48000) {
+        int32_t l = 0, r = 0;
+        if (song_channels == 2) {
+            if (!__atomic_load_n(&block_ready[play_block], __ATOMIC_ACQUIRE)) return;
+            (void)next_sample(&l);
+            (void)next_sample(&r);
+        } else {
+            if (!next_sample(&l)) return;
+            r = l;
+        }
+        *left = l;
+        *right = r;
+        return;
+    }
+    // 24000 Hz: cada muestra da dos fotogramas, el primero a medio camino desde la anterior.
+    if (held_valid) {
+        *left = held_left;
+        *right = held_right;
+        held_valid = false;
+        return;
+    }
+    int32_t l = 0, r = 0;
+    if (song_channels == 2) {
+        if (!__atomic_load_n(&block_ready[play_block], __ATOMIC_ACQUIRE)) return;
+        (void)next_sample(&l);
+        (void)next_sample(&r);
+    } else {
+        if (!next_sample(&l)) return;
+        r = l;
+    }
+    *left = (held_left + l) / 2;
+    *right = (held_right + r) / 2;
+    held_left = l;
+    held_right = r;
+    held_valid = true;
 }
 
 static void audio_frame(const uint32_t *context)
@@ -98,22 +159,46 @@ static void audio_frame(const uint32_t *context)
     }
     uint32_t *frame = frames + (frame_index++ % FRAME_COUNT) * FRAME * CHANNELS;
     bool playing = __atomic_load_n(&requested, __ATOMIC_RELAXED);
-    for (unsigned i = 0; i < FRAME; i += 2) {
-        uint32_t next = cursor + 1 == PCM_SAMPLES ? 0 : cursor + 1;
-        int32_t value = playing ? sample_at(cursor) : 0;
-        uint32_t a = sample_bits(value);
-        uint32_t b = playing ? sample_bits((value + sample_at(next)) / 2) : 0;
-        frame[i] = frame[FRAME + i] = a;
-        frame[i + 1] = frame[FRAME + i + 1] = b;
-        if (playing) cursor = next;
+    for (unsigned i = 0; i < FRAME; ++i) {
+        int32_t left = 0, right = 0;
+        if (playing) next_output(&left, &right);
+        frame[i] = sample_bits(left);
+        frame[FRAME + i] = sample_bits(right);
     }
     (void)XAudioSubmitRenderDriverFrame(handle, (const float *)frame);
     __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
 }
 
-static bool load_track(void)
+/* Rellena los bloques libres leyendo del disco; al llegar al final vuelve al principio (bucle). */
+static void fill_blocks(void)
 {
-    if (track) return true;
+    for (unsigned n = 0; n < BLOCKS; ++n) {
+        if (__atomic_load_n(&block_ready[fill_block], __ATOMIC_ACQUIRE)) return;
+        uint8_t *block = ring + fill_block * BLOCK_BYTES;
+        uint32_t got = 0;
+        for (unsigned tries = 0; got < BLOCK_BYTES && tries < 3; ++tries) {
+            IO_STATUS_BLOCK io;
+            io.information = 0;
+            NTSTATUS status = NtReadFile(song, 0, NULL, NULL, &io, block + got, BLOCK_BYTES - got, &song_offset);
+            uint32_t read = NT_SUCCESS(status) ? io.information : 0;
+            got += read;
+            song_offset += read;
+            if (got < BLOCK_BYTES) song_offset = song_start;  // final del archivo: vuelve a empezar
+        }
+        while (got < BLOCK_BYTES) block[got++] = 0;
+        __atomic_store_n(&block_ready[fill_block], true, __ATOMIC_RELEASE);
+        fill_block = (fill_block + 1) % BLOCKS;
+    }
+}
+
+static void close_song(void)
+{
+    if (song) (void)NtClose(song);
+    song = 0;
+}
+
+static bool open_song(void)
+{
     // Primero en Music (V2.35); si no, en el sitio antiguo (suelta en la carpeta), avisando en el registro.
 #define TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Rumbo-al-desierto.pcm",
 #define OLD_TRACK(root) root SOUND_FOLDER "\\LSZ-Rumbo-al-desierto.pcm",
@@ -122,60 +207,93 @@ static bool load_track(void)
 #undef OLD_TRACK
     enum { NEW_PATHS = sizeof paths / sizeof paths[0] / 2 };
     for (unsigned i = 0; i < sizeof paths / sizeof paths[0]; ++i) {
-        IO_STATUS_BLOCK io;
         HANDLE file = 0;
         if (!open_sound_path(paths[i], &file, FILE_OPEN, FILE_NON_DIRECTORY_FILE)) continue;
-        uint8_t *data = MmAllocatePhysicalMemoryEx(0, PCM_SIZE, PAGE_READWRITE, 0, UINT32_MAX, 0);
-        bool valid = false;
-        if (data) {
-            const uint64_t at = 0;
-            NTSTATUS status = NtReadFile(file, 0, NULL, NULL, &io, data, PCM_SIZE, &at);
-            valid = NT_SUCCESS(status) && io.information == PCM_SIZE;
+        uint8_t header[HEADER_BYTES];
+        IO_STATUS_BLOCK io;
+        io.information = 0;
+        const uint64_t at = 0;
+        NTSTATUS status = NtReadFile(file, 0, NULL, NULL, &io, header, HEADER_BYTES, &at);
+        if (!NT_SUCCESS(status) || io.information < HEADER_BYTES) {
+            xsdk_plugin_log("Audio del viaje: %s esta vacio o es demasiado corto.", paths[i]);
+            (void)NtClose(file);
+            continue;
         }
-        (void)NtClose(file);
-        if (valid) {
-            track = data;
-            xsdk_plugin_log("Audio del viaje: cancion encontrada en %s", paths[i]);
-            if (i >= NEW_PATHS)
-                xsdk_plugin_log("Audio del viaje: aviso, muevela a la subcarpeta Music.");
-            return true;
+        song = file;
+        if (header[0] == 'L' && header[1] == 'S' && header[2] == 'Z' && header[3] == 'A') {
+            song_rate = header[4] | (header[5] << 8) | ((uint32_t)header[6] << 16);
+            song_channels = header[8];
+            song_start = HEADER_BYTES;
+            if ((song_rate != 48000 && song_rate != 24000) || (song_channels != 1 && song_channels != 2)) {
+                xsdk_plugin_log("Audio del viaje: formato no admitido (%u Hz, %u canales).", song_rate, song_channels);
+                close_song();
+                continue;
+            }
+        } else {
+            song_rate = 24000;
+            song_channels = 1;
+            song_start = 0;
         }
-        xsdk_plugin_log("Audio del viaje: %s existe pero no mide %u bytes.", paths[i], (unsigned)PCM_SIZE);
-        if (data) MmFreePhysicalMemory(0, data);
+        xsdk_plugin_log("Audio del viaje: cancion en %s (%u Hz, %s).", paths[i], song_rate,
+                        song_channels == 2 ? "estereo" : "mono");
+        if (i >= NEW_PATHS) xsdk_plugin_log("Audio del viaje: aviso, muevela a la subcarpeta Music.");
+        return true;
     }
     return false;
 }
 
+static void stop_song(void)
+{
+    uint32_t handle = __atomic_exchange_n(&driver, 0, __ATOMIC_ACQ_REL);
+    if (handle) {
+        const int64_t delay = -10000;
+        while (__atomic_test_and_set(&callback_busy, __ATOMIC_ACQUIRE))
+            (void)KeDelayExecutionThread(KERNEL_MODE, 0, &delay);
+        __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
+        (void)XAudioUnregisterRenderDriverClient(handle);
+        xsdk_plugin_log("Audio del viaje: pista detenida.");
+    }
+    close_song();
+}
+
 static void audio_worker(void)
 {
+    const int64_t refill = -200000;  // cada 20 ms se rellenan los bloques ya escuchados
     for (;;) {
-        (void)NtWaitForSingleObjectEx(wake_event, USER_MODE, 0, NULL);
+        (void)NtWaitForSingleObjectEx(wake_event, USER_MODE, 0, __atomic_load_n(&driver, __ATOMIC_ACQUIRE) ? &refill : NULL);
         if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) {
-            uint32_t handle = __atomic_exchange_n(&driver, 0, __ATOMIC_ACQ_REL);
-            if (handle) {
-                const int64_t delay = -10000;
-                while (__atomic_test_and_set(&callback_busy, __ATOMIC_ACQUIRE))
-                    (void)KeDelayExecutionThread(KERNEL_MODE, 0, &delay);
-                __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
-                (void)XAudioUnregisterRenderDriverClient(handle);
+            stop_song();
+            continue;
+        }
+        if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) {
+            fill_blocks();
+            continue;
+        }
+        xsdk_plugin_log("Audio del viaje: pedido; abriendo la cancion.");
+        if (!ring) {
+            ring = MmAllocatePhysicalMemoryEx(0, BLOCKS * BLOCK_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
+            if (!ring) {
+                xsdk_plugin_log("Audio del viaje: sin memoria para el bufer.");
+                continue;
             }
-            continue;
         }
-        if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) continue;
-        xsdk_plugin_log("Audio del viaje: pedido; cargando el archivo PCM.");
-        if (!load_track()) {
-            xsdk_plugin_log("Audio del viaje: archivo PCM ausente o incompleto en LSZ Music and Sounds.");
-            continue;
-        }
-        xsdk_plugin_log("Audio del viaje: archivo cargado; preparando el bufer.");
         const unsigned words = FRAME_COUNT * FRAME * CHANNELS;
         if (!frames) {
             frames = MmAllocatePhysicalMemoryEx(0, words * sizeof(*frames), PAGE_READWRITE, 0, UINT32_MAX, 0);
             if (!frames) continue;
             for (unsigned i = 0; i < words; ++i) frames[i] = 0;
         }
-        if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) continue;
-        cursor = frame_index = 0;
+        if (!open_song()) {
+            xsdk_plugin_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
+            continue;
+        }
+        for (unsigned i = 0; i < BLOCKS; ++i) block_ready[i] = false;
+        fill_block = play_block = play_pos = frame_index = 0;
+        held_left = held_right = 0;
+        held_valid = false;
+        song_offset = song_start;
+        fill_blocks();
+        if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) { close_song(); continue; }
         render_client.callback = audio_frame;
         render_client.context = __atomic_add_fetch(&generation, 1, __ATOMIC_RELAXED);
         uint32_t handle = 0;
@@ -183,6 +301,7 @@ static void audio_worker(void)
         uint32_t result = XAudioRegisterRenderDriverClient(&render_client, &handle);
         if (result || !handle) {
             xsdk_plugin_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
+            close_song();
             continue;
         }
         __atomic_store_n(&driver, handle, __ATOMIC_RELEASE);
