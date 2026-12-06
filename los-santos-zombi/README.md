@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.26
+# Los Santos Zombi V2.27
+
+**V2.27:** el registro ampliado ya no crece sin parar (la V2.26 llegó a 68 MB y daba lag): los pasos solo se anotan
+cada 100 ms, con un máximo de 400 por ventana y 20 000 por sesión, y la palanca y las ventanas del mando solo cuentan
+con el brote empezado. Además, el viaje automático ya no arranca mientras el jugador se está subiendo a un vehículo
+(sacar al taxista, entrar por la puerta…): espera a que esté sentado del todo al volante durante 1,5 s.
 
 **V2.26 (registro ampliado):** el registro anota siempre los cambios del mando (cada botón y la palanca), las subidas y
 bajadas del vehículo, la pausa del modo libre y las acciones del mod (voltear, recoger, bajar al infectado…). Durante los

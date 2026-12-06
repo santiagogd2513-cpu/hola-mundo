@@ -243,7 +243,7 @@ static void game_frame(uint32_t time)
 {
     const bool full_tick = time - last_tick >= 100;
 #ifdef LSZ_PHASE_ONE
-    lsz_trace_time(time);
+    lsz_trace_time(time, full_tick, arrived);
     // Registro ampliado: cambios del mando y del jugador (cada 100 ms) y pasos del fotograma.
     if (full_tick && active_story) {
         INPUT_STATE trace_input;
@@ -255,7 +255,7 @@ static void game_frame(uint32_t time)
                          trace_player && CALL(LSZ_PED_IN_VEHICLE, trace_player, 1),
                          trace_player && CALL(UINT32_C(0x82DD1B08), trace_player));
     }
-    LSZ_STEP(full_tick ? "fotograma completo" : "fotograma corto");
+    LSZ_STEP("fotograma");
 #endif
 #ifdef LSZ_PHASE_ONE
     if (arrival_scene.camera && active_story) scene_controls();
@@ -661,13 +661,13 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.26 (registro ampliado): Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.26 (registro ampliado): aviso de arranque en cola.");
+            xsdk_plugin_log("V2.27: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.27: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.26 (registro ampliado): aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.27: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -703,7 +703,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.26 (registro ampliado): GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.27: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

@@ -1,3 +1,4 @@
+#define LSZ_SEAT_SETTLE_MS 0
 #include "../phase_one.h"
 
 #include <assert.h>
@@ -232,7 +233,9 @@ int main(void)
     assert(strstr(game.text, "Sube al vehiculo") && !game.player_route);
     game.at_home = false;
     game.driving = true;
+    seated = true;  // V2.26: el viaje solo empieza con el jugador ya sentado al volante.
     sandy_route_update(4500, PLAYER);
+    seated = false;
     assert(arrival_scene.camera && !reunions && !game.storm && !arrived);
     assert(game.removed == 1 && game.route_off == 2);
     ahead = 1;
@@ -282,7 +285,9 @@ int main(void)
     sandy_route_update(5,PLAYER);
     assert(!game.group_member && strstr(game.text,"Sube al vehiculo"));
     game.driving=true;
+    seated=true;
     sandy_route_update(100,PLAYER);
+    seated=false;
     assert(arrival_scene.camera && !game.markers);
     assert(scene_tick(101,PLAYER+1)==-1);
     ahead=1;

@@ -29,6 +29,18 @@ static bool storm_active, arrival_storm_started;
 #define CLEAR_PERSISTENT_WEATHER UINT32_C(0x82D50BE8)
 #define SET_WEATHER_NOW UINT32_C(0x82D66270)
 
+/* En las pruebas de Linux la ruta se compila sin el registro: sus eventos no hacen nada. */
+#ifndef LSZ_TRACE_H
+#define lsz_trace_event(...) ((void)0)
+#endif
+
+/* Tiempo sentado al volante antes de empezar el viaje (las pruebas de Linux lo ponen a 0). */
+#ifndef LSZ_SEAT_SETTLE_MS
+#define LSZ_SEAT_SETTLE_MS 1500
+#endif
+
+static uint32_t seated_since;
+
 static void sandy_storm_start(uint32_t time)
 {
     if (storm_active) return;
@@ -54,6 +66,7 @@ static void sandy_objective(const char *text)
 
 static void sandy_reset(void)
 {
+    seated_since = 0;
     sandy_leg = false;
     approach_retry = mission_blip = blip_retry_at = storm_started = 0;
     storm_active = arrival_storm_started = false;
@@ -138,6 +151,7 @@ static void reunite_chop(uint32_t player)
     chop_reunion = false;
 }
 
+
 static void sandy_route_update(uint32_t time, uint32_t player)
 {
     if (arrived || !player || CALL(ENTITY_DEAD, player, 0)) return;
@@ -165,10 +179,25 @@ static void sandy_route_update(uint32_t time, uint32_t player)
     }
     if (ready_to_board) {
         uint32_t car = CALL(SCENE_CAR, player, 0);
-        if (!car || CALL(SCENE_DRIVER, car, UINT32_MAX) != player ||
-            !CALL(ROAD_CAR_MODEL, CALL(PED_MODEL, car))) return;
+        // V2.26: el viaje no empieza mientras el jugador se está subiendo (animación de entrar, sacar al taxista…).
+        // Solo cuando ya está sentado del todo al volante y sigue así durante 1,5 s.
+        const bool seated = car && CALL(LSZ_PED_IN_VEHICLE, player, 0) && CALL(SCENE_DRIVER, car, UINT32_MAX) == player;
+        if (!seated) {
+            if (seated_since) lsz_trace_event("ruta: el jugador ya no esta sentado al volante");
+            seated_since = 0;
+            return;
+        }
+        if (!seated_since) {
+            seated_since = time ? time : 1;
+            lsz_trace_event("ruta: jugador sentado al volante de %08X (modelo %08X); espera %u ms", (unsigned)car,
+                            (unsigned)CALL(PED_MODEL, car), (unsigned)LSZ_SEAT_SETTLE_MS);
+            if (LSZ_SEAT_SETTLE_MS) return;
+        }
+        if ((int32_t)(time - seated_since) < LSZ_SEAT_SETTLE_MS) return;
+        if (!CALL(ROAD_CAR_MODEL, CALL(PED_MODEL, car))) return;
         if (approach_retry && (int32_t)(time - approach_retry) < 0) return;
         approach_retry = time + 2000;
+        lsz_trace_event("ruta: empieza el viaje automatico");
         if (scene_start(time, player, car)) {
             arrival_storm_started = false;
             forget_route();

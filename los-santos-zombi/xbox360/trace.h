@@ -12,8 +12,9 @@
  * Cada línea lleva el tiempo del juego en ms y un número de orden.
  */
 
-/* Pone el tiempo actual del juego (se llama al principio de cada fotograma del mod). */
-void lsz_trace_time(uint32_t time);
+/* Pone el tiempo actual del juego (al principio de cada fotograma del mod). [full] = fotograma completo (cada 100 ms):
+ * los pasos solo se anotan en esos, no en todos. [outbreak] = el brote ya empezó: solo entonces el mando abre ventanas. */
+void lsz_trace_time(uint32_t time, bool full, bool outbreak);
 /* Abre una ventana de pasos detallados durante [ms]. */
 void lsz_trace_window(uint32_t ms);
 /* true si ahora se anotan los pasos. */
