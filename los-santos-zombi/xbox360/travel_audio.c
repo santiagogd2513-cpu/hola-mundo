@@ -205,16 +205,20 @@ static bool open_song(void)
      * (LSZ-Rumbo-al-desierto.pcm en Music o suelta en la carpeta, como en la V2.25). */
 #define TREVOR_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Trevor.pcm",
 #define FRANKLIN_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Franklin.pcm",
+#define MICHAEL_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Michael.pcm",
 #define TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Rumbo-al-desierto.pcm",
 #define OLD_TRACK(root) root SOUND_FOLDER "\\LSZ-Rumbo-al-desierto.pcm",
-    static const char *const trevor_first[] = { SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
-    static const char *const franklin_first[] = { SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
+    static const char *const trevor_first[] = { SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
+    static const char *const franklin_first[] = { SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
+    static const char *const michael_first[] = { SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
 #undef TREVOR_TRACK
 #undef FRANKLIN_TRACK
+#undef MICHAEL_TRACK
 #undef TRACK
 #undef OLD_TRACK
-    enum { COUNT = sizeof trevor_first / sizeof trevor_first[0], ROOTS = COUNT / 4 };
-    const char *const *paths = __atomic_load_n(&song_choice, __ATOMIC_ACQUIRE) == LSZ_SONG_FRANKLIN ? franklin_first : trevor_first;
+    enum { COUNT = sizeof trevor_first / sizeof trevor_first[0], ROOTS = COUNT / 5 };
+    const unsigned choice = __atomic_load_n(&song_choice, __ATOMIC_ACQUIRE);
+    const char *const *paths = choice == LSZ_SONG_FRANKLIN ? franklin_first : choice == LSZ_SONG_MICHAEL ? michael_first : trevor_first;
     for (unsigned i = 0; i < COUNT; ++i) {
         HANDLE file = 0;
         if (!open_sound_path(paths[i], &file, FILE_OPEN, FILE_NON_DIRECTORY_FILE)) continue;

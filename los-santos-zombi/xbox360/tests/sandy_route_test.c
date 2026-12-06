@@ -22,7 +22,9 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
 #include "../sandy_camera.h"
 #include "../sandy_route.h"
 
-enum { PLAYER = 51, INFECTED = 52, CAMERA = 203, BLIP = 305, DOG = 53, CIVILIAN = 54 };
+enum { PLAYER = 51, INFECTED = 52, CAMERA = 203, BLIP = 305, DOG = 53, CIVILIAN = 54, AMANDA = 61, JIMMY = 62, TRACEY = 63 };
+static int family_in[3], family_created, family_removed, at_leg;
+static int family_index(uintptr_t ped) { return ped >= AMANDA && ped <= TRACEY ? (int)(ped - AMANDA) : -1; }
 static struct {
     bool driving, dead, waypoint, blip_available, blip_exists, player_route;
     bool infected_exists, camera_available, rendering;
@@ -57,9 +59,9 @@ void lsz_travel_audio_set(bool playing) { music = playing; }
 static unsigned song = 99;
 void lsz_travel_audio_song(unsigned which) { song = which; }
 void lsz_fuel_set(uint32_t car, unsigned percent) { (void)car; (void)percent; }
-bool lsz_scene_cast(uint32_t *a, uint32_t *b) { ++casts; *a=INFECTED; *b=CIVILIAN; return true; }
+bool lsz_scene_cast(uint32_t *a, uint32_t *b) { ++casts; *a=INFECTED; if (!*b) *b=CIVILIAN; return true; }
 void lsz_scene_release(uint32_t a, uint32_t b) { (void)a; (void)b; }
-void lsz_scene_run(uint32_t a, uint32_t b) { assert(a==INFECTED && b==CIVILIAN); ++runs; }
+void lsz_scene_run(uint32_t a, uint32_t b) { assert(a==INFECTED && (b==CIVILIAN || b==TRACEY)); ++runs; }
 void lsz_scene_bite(uint32_t a, uint32_t b) { assert(a==INFECTED && b==CIVILIAN); ++bites; }
 bool lsz_scene_contact(uint32_t a, uint32_t b) { (void)a; (void)b; return contact; }
 void lsz_scene_transform(uint32_t time, uint32_t civilian, uint32_t ready, uint8_t *stage) {
@@ -82,14 +84,26 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case SCENE_CAR: return game.driving ? 99 : 0;
     case SCENE_DRIVER: return args[1] == UINT32_MAX ? PLAYER : 0;
     case CHOP_SEATS: assert(args[0] == 99); return 3;
-    case CHOP_IN_VEHICLE: assert(args[0] == DOG && args[1] == 99); return (uint32_t)chop_in;
+    case CHOP_IN_VEHICLE:
+        if (family_index(args[0]) >= 0) return (uint32_t)family_in[family_index(args[0])];
+        assert(args[0] == DOG && args[1] == 99); return (uint32_t)chop_in;
     case CHOP_ENTER_VEHICLE:
+        if (family_index(args[0]) >= 0) {  // Amanda delante, Jimmy y Tracey detrás
+            assert(count == 7 && args[1] == 99 && args[3] == (uintptr_t)family_index(args[0]));
+            return (uint32_t)++enter_orders;
+        }
         assert(count == 7 && args[0] == DOG && args[1] == 99 && args[3] == 0);
         return (uint32_t)++enter_orders;
     case CHOP_PUT_IN_VEHICLE:
+        if (family_index(args[0]) >= 0) {
+            assert(count == 3 && args[1] == 99 && args[2] == (uintptr_t)family_index(args[0]));
+            family_in[family_index(args[0])] = 1;
+            return (uint32_t)++warps;
+        }
         assert(count == 3 && args[0] == DOG && args[1] == 99 && args[2] == 0);
         chop_in = 1;
         return (uint32_t)++warps;
+    case REMOVE_PED_FROM_GROUP: assert(args[0] == TRACEY); return (uint32_t)++family_removed;
     case ROAD_CAR_MODEL: return 1;
     case MOVE_CHOP:
         assert(count == 8 && args[0] == DOG && args[1] == lsz_float(1709));
@@ -99,8 +113,11 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         ++drive_orders;
         return 0;
     case SCENE_DRIVE_TO:
-        assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==(args[2]==lsz_float(1745) && !scene_dodge ? CRAZY_STYLE : 262207));
-        assert(args[5]==(args[2]==lsz_float(1745) ? lsz_float(28) : lsz_float(9)));
+        assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==(!scene_dodge ? CRAZY_STYLE : 262207));
+        assert(args[5]==lsz_float(28));
+        assert(args[2]==lsz_float(1745) || args[2]==lsz_float(-2096) || args[2]==lsz_float(-2555));
+        if (args[2]==lsz_float(-2096)) assert(scene_leg==0);
+        if (args[2]==lsz_float(-2555)) assert(scene_leg==1);
         ++drive_orders;
         return 0;
     case LSZ_PED_IN_VEHICLE: return seated;
@@ -121,18 +138,21 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case SCENE_SPEED: assert(args[1]==0); return 0;
     case SCENE_CONTROL: return 0;
     case ENTITY_DEAD: return game.dead;
-    case PED_MODEL: return args[0] == DOG ? CHOP_MODEL : game.model;
+    case PED_MODEL:
+        if (family_index(args[0]) >= 0) return family_models[family_index(args[0])];
+        return args[0] == DOG ? CHOP_MODEL : game.model;
     case LSZ_EXISTS: return game.infected_exists;
     case ENTITY_AT_COORD:
         if (args[0]==99 && args[1]==lsz_float(1400)) {
             assert(args[4]==lsz_float(900) && args[5]==lsz_float(600));
             return desert;
         }
+        if (args[0]==99 && (args[1]==lsz_float(-2096) || args[1]==lsz_float(-2555))) return at_leg;
         if (args[0]==99) return !ahead;
         assert(count == 10 && args[0] == PLAYER);
         // V2.30: también se pregunta por la mansión de Vinewood (x = 7); en estas pruebas Franklin no está allí.
         if (args[1] == lsz_float(7.0f)) return 0;
-        assert(args[1] == lsz_float(-14.38f));
+        assert(args[1] == lsz_float(-14.38f) || (game.model == MICHAEL && args[1] == lsz_float(-817.0f)));
         return game.at_home;
     case LSZ_PED_NEARBY: {
         uint32_t *peds = (uint32_t *)args[1];
@@ -146,20 +166,27 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case LSZ_MODEL_LOADED: return game.chop_loaded;
     case LSZ_RELEASE_MODEL: return 0;
     case CREATE_STORY_PED:
+        for (unsigned i = 0; i < 3; ++i) if (args[1] == family_models[i]) {
+            assert(count == 8 && args[0] == (i == 1 ? 4u : 5u));
+            ++family_created;
+            return AMANDA + i;
+        }
         assert(count == 8 && args[0] == 28 && args[1] == CHOP_MODEL);
         ++game.dogs_created;
         return DOG;
     case PLAYER_ID: return 0;
     case GET_PLAYER_GROUP: return 14;
     case IS_PED_GROUP_MEMBER:
+        if (family_index(args[0]) >= 0) return 0;
         assert(args[0] == DOG && args[1] == 14);
         return game.group_member;
     case SET_PED_AS_GROUP_MEMBER:
+        if (family_index(args[0]) >= 0) return 0;
         assert(args[0] == DOG && args[1] == 14);
         game.group_member = true;
         return 0;
     case ADD_BLIP_FOR_COORD:
-        assert(count == 3 && args[0] == lsz_float(-14.38f));
+        assert(count == 3 && (args[0] == lsz_float(-14.38f) || args[0] == lsz_float(-817.0f)));
         ++game.markers;
         game.blip_exists = game.blip_available;
         return game.blip_exists ? BLIP : 0;
@@ -344,5 +371,45 @@ int main(void)
     assert(storm_active && clears == 1);
     sandy_storm_update(start + 300000u);
     assert(!storm_active && clears == 2);
+
+    /* V2.42: Michael recoge a la familia en la mansión, suben los tres, van por la costa y Tracey es la primera. */
+    reset();
+    memset(family_in, 0, sizeof family_in);
+    enter_orders = warps = 0;
+    game.model = MICHAEL;
+    game.chop_loaded = true;
+    sandy_route_update(10, PLAYER);
+    assert(strstr(game.text, "familia") && game.markers == 1);
+    game.at_home = true;
+    sandy_route_update(20, PLAYER);
+    assert(family_created == 3 && family_picked_up);
+    game.at_home = false;
+    sandy_route_update(30, PLAYER);
+    assert(strstr(game.text, "Sube al vehiculo"));
+    game.driving = true;
+    seated = true;
+    sandy_route_update(100, PLAYER);
+    assert(enter_orders == 3 && !warps && !arrival_scene.camera && strstr(game.text, "familia"));
+    family_in[0] = 1;  // Amanda sube sola
+    sandy_route_update(2100, PLAYER);
+    assert(warps == 2 && family_in[1] && family_in[2] && !arrival_scene.camera);
+    sandy_route_update(2200, PLAYER);
+    seated = false;
+    assert(arrival_scene.camera && song == LSZ_SONG_MICHAEL && scene_leg_count == 2 && scene_leg == 0);
+    assert(strstr(game.text, "costa"));
+    ahead = 1;
+    assert(scene_tick(2300, PLAYER) == 0 && scene_leg == 0);
+    at_leg = 1;
+    assert(scene_tick(2400, PLAYER) == 0 && scene_leg == 1);   // Pacific Bluffs
+    assert(scene_tick(2500, PLAYER) == 0 && scene_leg == 2);   // cruce con la Ruta 68
+    at_leg = 0;
+    assert(scene_tick(2600, PLAYER) == 0 && !arrival_scene.final_leg);
+    assert(scene_tick(600000, PLAYER) == 0);                   // la costa tiene 15 minutos, no 7
+    scene_clear(false);
+    family_in[2] = 0;  // Tracey ya se bajó
+    explore_begin(700000);
+    assert(infection_scene_begin(725000, PLAYER) && arrival_scene.civilian == TRACEY && family_removed == 1);
+    scene_clear(true);
+    puts("Michael: familia, asientos, costa en dos tramos y Tracey como primera contagiada: OK");
     puts("Sandy Shores: rutas, conduccion, cortes con una sola camara, salida del auto, paseo de 10 s, exploracion de 25 s y primer contagio: OK");
 }

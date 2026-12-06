@@ -37,6 +37,16 @@ enum {
     CRAZY_STYLE = BRAKE_FOR_PEDS | AVOID_PARKED_CARS | AVOID_OBJECTS | WRONG_WAY | OVERTAKE
 };
 static bool scene_dodge;  // flecha izquierda durante el viaje: vuelve al estilo antiguo (esquivar)
+#ifndef MICHAEL
+#define MICHAEL UINT32_C(0x0D7114C9)
+#endif
+/* V2.42: Michael va por la costa. El juego elige el camino hacia cada punto: primero la gasolinera de Pacific
+ * Bluffs (Great Ocean Highway), luego el cruce con la Ruta 68 en Lago Zancudo y de ahí a Sandy Shores. */
+typedef struct { float x, y, z; } SceneLeg;
+static const SceneLeg coast_legs[] = {{-2096.0f, -320.0f, 13.0f}, {-2555.0f, 2334.0f, 33.0f}};
+static const SceneLeg *scene_legs;
+static unsigned scene_leg_count, scene_leg;
+static uint32_t family_victim(uint32_t player);  // sandy_route.h: Tracey, si viaja con Michael
 #define SCENE_LEAVE UINT32_C(0x82DE5F10)
 #define SCENE_WALK UINT32_C(0x82DB8070)
 #define SCENE_CONTROL UINT32_C(0x82DAD120)
@@ -154,6 +164,12 @@ static uint32_t scene_slow_since, scene_retries;
 
 static void scene_order_drive(uint32_t player, uint32_t car)
 {
+    if (scene_leg < scene_leg_count) {
+        const SceneLeg *leg = &scene_legs[scene_leg];
+        (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(leg->x), lsz_float(leg->y), lsz_float(leg->z),
+                   lsz_float(SCENE_SPEED_MS), scene_dodge ? ROAD_STYLE : CRAZY_STYLE, lsz_float(5));
+        return;
+    }
     (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
                lsz_float(SCENE_SPEED_MS), scene_dodge ? ROAD_STYLE : CRAZY_STYLE, lsz_float(5));
 }
@@ -167,10 +183,15 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     arrival_scene.start = time;
     arrival_scene.scripted_task = true;
     scene_slow_since = scene_retries = 0;
+    const uint32_t driver_model = CALL(PED_MODEL, player);
+    scene_legs = driver_model == MICHAEL ? coast_legs : NULL;
+    scene_leg_count = driver_model == MICHAEL ? sizeof coast_legs / sizeof *coast_legs : 0;
+    scene_leg = 0;
     scene_radio_off(time, car);
     lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
     lsz_fuel_set(car, 70);  // V2.40: el auto del viaje llega con gasolina de sobra
-    lsz_travel_audio_song(CALL(PED_MODEL, player) == FRANKLIN ? LSZ_SONG_FRANKLIN : LSZ_SONG_TREVOR);
+    lsz_travel_audio_song(driver_model == FRANKLIN ? LSZ_SONG_FRANKLIN :
+                          driver_model == MICHAEL ? LSZ_SONG_MICHAEL : LSZ_SONG_TREVOR);
     lsz_travel_audio_set(true);
     lsz_trace_event("viaje: orden de conducir hasta Sandy (conductor %08X, vehiculo %08X)", (unsigned)player, (unsigned)car);
     scene_order_drive(player, car);
@@ -205,6 +226,16 @@ static void scene_controls(void)
 static bool scene_drive(uint32_t car)
 {
     uint32_t player = arrival_scene.player;
+    if (scene_leg < scene_leg_count) {
+        const SceneLeg *leg = &scene_legs[scene_leg];
+        if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(leg->x), lsz_float(leg->y), lsz_float(leg->z),
+                 lsz_float(45), lsz_float(45), lsz_float(25), 0, 1, 0)) {
+            ++scene_leg;
+            lsz_trace_event("viaje: punto de paso %u de %u alcanzado", scene_leg, scene_leg_count);
+            scene_order_drive(player, car);
+        }
+        return false;
+    }
     if (!arrival_scene.final_leg) {
         if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
                  lsz_float(32), lsz_float(32), lsz_float(8), 0, 1, 0)) {
@@ -242,7 +273,9 @@ static int scene_tick(uint32_t time, uint32_t player)
         return -1;
     }
     if (!arrival_scene.parked) {
-        if (elapsed >= DRIVE_TIMEOUT || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
+        // Por la costa el viaje es casi el doble de largo: 15 minutos en vez de 7.
+        const uint32_t timeout = scene_leg_count ? 900000u : (uint32_t)DRIVE_TIMEOUT;
+        if (elapsed >= timeout || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
             return -1;
         // Al agua: se cancela el viaje y el jugador recupera el control.
         if (CALL(SCENE_IN_WATER, car)) {
@@ -317,6 +350,8 @@ static bool infection_scene_begin(uint32_t time, uint32_t player)
 {
     if (!scene_alive(player) || (int32_t)(time - cast_retry) < 0) return false;
     cast_retry = time + 500;
+    // V2.42: con Michael, la primera contagiada es Tracey (si llegó con él).
+    if (!arrival_scene.civilian) arrival_scene.civilian = family_victim(player);
     if (!lsz_scene_cast(&arrival_scene.attacker, &arrival_scene.civilian)) return false;
     uint32_t attacker = arrival_scene.attacker;
     if (!scene_shot(6, attacker, attacker, 1, -4, 2, 60)) {

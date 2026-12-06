@@ -1,4 +1,12 @@
-# Los Santos Zombi V2.41
+# Los Santos Zombi V2.42
+
+**V2.42:** el viaje de Michael. Con Michael aparece «Recoge a tu familia en casa» y la ruta a la mansión de Rockford
+Hills; allí se reúnen Amanda, Jimmy y Tracey (los que ya estén cerca, y si no se crean junto a él; tras 15 s se va con
+los que haya). Al subir al vehículo, cada uno va a su asiento (Amanda delante, Jimmy y Tracey detrás); a los 2 s se
+mete en el asiento a quien no haya subido y a los 6 s se arranca igual. El viaje va por la costa: Great Ocean Highway
+hasta la gasolinera de Pacific Bluffs, sigue hasta el cruce con la Ruta 68 en Lago Zancudo y de ahí al desierto y a
+Sandy Shores (hasta 15 minutos). Suena «Last Train from 4th Street» (`Music/LSZ-Michael.pcm`, en estéreo). En Sandy
+Shores la primera contagiada es Tracey: sale del grupo de Michael y el primer infectado va a por ella.
 
 **V2.41:** cargar, soltar y lanzar piezas, usando el esqueleto de Franklin (`player_one.xft`). Las piezas pequeñas
 (neumático, rin, placa, ladrillo) van en el punto de agarre de la mano derecha (`PH_R_Hand`, 28422), donde el juego
