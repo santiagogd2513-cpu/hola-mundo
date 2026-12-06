@@ -1,9 +1,15 @@
-XenonCast - v0.13.0 (antes NocheTV 360)
+XenonCast - v0.13.1 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- ARREGLADO (0.13.1): videos de 60 fps (por ejemplo 720p60) se quedaban
+  congelados en "Cargando..." para siempre. Ademas, si un video tiene
+  version de 30 fps se usa esa (puede verse en 480p): la consola no
+  alcanza a decodificar 720p a 60 fps.
+  Los controles ya no salen solos: aparecen al pulsar un boton o en
+  pausa. Mientras carga solo se ve la burbuja "Cargando...".
 - NUEVO (0.13): MENU QUE SE ESCONDE Y 4 VIDEOS POR FILA.
   Al entrar a los videos el menu de la izquierda se encoge a una franja
   de iconos (la seccion actual en violeta) y caben 4 videos por fila.
@@ -116,7 +122,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda (con el menu abierto) diga v0.13.0.
+- Fijate que abajo a la izquierda (con el menu abierto) diga v0.13.1.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

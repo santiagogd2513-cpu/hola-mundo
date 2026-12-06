@@ -581,21 +581,27 @@ static const char *str_of(const cJSON *f, const char *key)
 	return cJSON_IsString(v) ? v->valuestring : NULL;
 }
 
-/* El mejor formato H.264 de la lista con altura <= max_h (30 fps antes que 60). */
+/* El mejor formato H.264 de la lista con altura <= max_h. Primero solo los
+ * de 30 fps o menos: la consola no alcanza a decodificar 720p a 60 fps, asi
+ * que un video de 720p60 se ve en 480p30. Si no hay ninguno, cualquiera. */
 static const cJSON *pick_video(const cJSON *list, int max_h)
 {
-	const cJSON *f, *best = NULL;
-	int best_h = 0, best_fps = 0;
-	cJSON_ArrayForEach(f, list) {
-		const char *mime = mime_of(f);
-		if (!str_of(f, "url") || !strstr(mime, "video/mp4") || !strstr(mime, "avc1")) continue;
-		int h = int_of(f, "height"), fps = int_of(f, "fps");
-		if (h > max_h || h <= 0) continue;
-		if (h > best_h || (h == best_h && fps < best_fps)) {
-			best = f; best_h = h; best_fps = fps;
+	for (int pass = 0; pass < 2; pass++) {
+		const cJSON *f, *best = NULL;
+		int best_h = 0, best_fps = 0;
+		cJSON_ArrayForEach(f, list) {
+			const char *mime = mime_of(f);
+			if (!str_of(f, "url") || !strstr(mime, "video/mp4") || !strstr(mime, "avc1")) continue;
+			int h = int_of(f, "height"), fps = int_of(f, "fps");
+			if (h > max_h || h <= 0) continue;
+			if (pass == 0 && fps > 30) continue;
+			if (h > best_h || (h == best_h && fps < best_fps)) {
+				best = f; best_h = h; best_fps = fps;
+			}
 		}
+		if (best) return best;
 	}
-	return best;
+	return NULL;
 }
 
 /* Audio AAC en MP4 (el itag 140, 128 kb/s, si esta). */

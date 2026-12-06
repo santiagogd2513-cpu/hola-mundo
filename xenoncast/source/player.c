@@ -463,7 +463,10 @@ int player_tick(player_t *p, int x, int y, int w, int h)
 		if (!p->has_audio)
 			ready = p->vq_len > 0 || p->eof;
 		else   /* con audio: algo de colchon, y video o bastante audio (por si el video viene atrasado) */
-			ready = p->eof || (queued >= AUDIO_START && (p->vq_len > 0 || queued >= PLAT_AUDIO_RATE));
+			ready = p->eof || (queued >= AUDIO_START && (p->vq_len > 0 || queued >= PLAT_AUDIO_RATE)) ||
+				/* cola de video llena: el decodificador ya no puede seguir
+				 * leyendo audio (con 60 fps, 12 cuadros son solo 0,2 s) */
+				p->vq_len >= VQ_MAX;
 		if (ready) {
 			p->state = p->paused ? PL_PAUSED : PL_PLAYING;
 			double start = p->base_time;

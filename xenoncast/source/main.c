@@ -596,7 +596,9 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	uint64_t notice_until = plat_ms() + 6000;
 
 	gfx_clear(0x000000);
-	uint64_t overlay_until = plat_ms() + 4000, last_overlay = 0, ended_at = 0;
+	/* Los controles salen al pulsar un boton (o en pausa), no solos. Al
+	 * empezar solo si hay aviso ("Seguimos desde 3:21"). */
+	uint64_t overlay_until = notice[0] ? plat_ms() + 4000 : 0, last_overlay = 0, ended_at = 0;
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
 	int autoplay = cfg.autoplay;
 	uint64_t last_publish = 0;
@@ -635,7 +637,8 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		if (!auto_next && rel->state == 1 && rel->count > 0) auto_next = &rel->items[0];
 		pthread_mutex_unlock(&rel->lock);
 		int counting = autoplay && auto_next && stt == PL_ENDED;
-		int visible = plat_ms() < overlay_until || stt != PL_PLAYING || u.panel_open || u.scrubbing;
+		int visible = plat_ms() < overlay_until || stt == PL_PAUSED || stt == PL_ENDED || stt == PL_ERROR ||
+			      u.panel_open || u.scrubbing;
 
 		if (pressed) {
 			overlay_until = plat_ms() + 4000;
@@ -755,8 +758,11 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 			ended_at = 0;
 		}
 
-		int show = plat_ms() < overlay_until || stt != PL_PLAYING || u.buffering ||
+		int full = plat_ms() < overlay_until || stt == PL_PAUSED || stt == PL_ENDED || stt == PL_ERROR ||
 			   u.panel_open || u.scrubbing;
+		int show = full || u.buffering;
+		u.minimal = !full;          /* cargando sin tocar nada: solo la burbuja */
+		show = show ? (full ? 1 : 2) : 0;   /* 2: cambia el dibujo aunque siga visible */
 		uint64_t t = plat_ms();
 		if (drew || show != overlay_was || (show && t - last_overlay > 200)) {
 			if (!drew) player_redraw(pl, 0, 0, W, H);

@@ -810,6 +810,7 @@ static void draw_related_panel(const player_ui *u, int W, int H)
 void ui_draw_player_overlay(const player_ui *u)
 {
 	int W = gfx_width(), H = gfx_height();
+	if (u->minimal) goto center;   /* cargando: solo la burbuja, sin tapar el video */
 
 	/* Arriba: titulo y canal sobre una franja oscurecida */
 	vid_darken(0, 0, W, 76);
@@ -890,6 +891,7 @@ void ui_draw_player_overlay(const player_ui *u)
 		gfx_text(bx, cy - 8, hints, 1, COL_TEXT_DIM);
 
 	/* Centro: cargando, fin, siguiente o error */
+center:;
 	int mx = W / 2, my = H / 2 - 40;
 	if (u->error && u->error[0]) {
 		int w = gfx_text_width(u->error, 1) + 60;

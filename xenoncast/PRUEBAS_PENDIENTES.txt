@@ -24,6 +24,12 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.13.1 - Videos congelados
+[ ] El video de Geometry Dash que se congelaba ahora se reproduce.
+[ ] Abajo a la derecha dice la calidad que se uso (puede ser 480p).
+[ ] Los controles solo salen al pulsar un boton o al pausar.
+[ ] Si la red esta lenta, sale solo la burbuja "Cargando..." y luego sigue.
+
 v0.13.0 - Menu que se esconde
 [ ] Al entrar a los videos el menu queda solo con iconos y hay 4 por fila.
 [ ] Izquierda desde el primero de una fila va al ultimo de la de arriba.
