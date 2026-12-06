@@ -1330,7 +1330,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     // Otro audio (WAV, MP3, OGG…): se convierte a XMA con la frecuencia que tenía la pista.
                     val pcm = AudioFileDecoder.decode(ctx, part.uri) { scope.ensureActive() }
                     if (pcm.samples.isEmpty()) throw UserMessage("${part.name} no tiene audio")
-                    val rate = listOf(24000, 32000, 44100, 48000).firstOrNull { it >= t.sampleRate } ?: 48000
+                    // Misma frecuencia exacta que la pista original (el juego usa valores raros como 24015 Hz).
+                    val rate = t.sampleRate.coerceIn(8000, 48000)
                     XmaEncoder.encodeForBitrate(PcmTools.resample(pcm.samples, pcm.sampleRate, rate), rate, 64) { scope.ensureActive() }
                 }
                 rw.replaceTrack(t.id, xma)
