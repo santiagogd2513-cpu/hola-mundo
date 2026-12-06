@@ -4,6 +4,7 @@
 #ifdef LSZ_PHASE_ONE
 #include "phase_one.h"
 #include "storage.h"
+#include "trace.h"
 #endif
 
 #include <stddef.h>
@@ -242,11 +243,28 @@ static void game_frame(uint32_t time)
 {
     const bool full_tick = time - last_tick >= 100;
 #ifdef LSZ_PHASE_ONE
+    lsz_trace_time(time);
+    // Registro ampliado: cambios del mando y del jugador (cada 100 ms) y pasos del fotograma.
+    if (full_tick && active_story) {
+        INPUT_STATE trace_input;
+        const bool pad = XamInputGetState(0, 0, &trace_input) == 0;
+        lsz_trace_input(pad ? trace_input.gamepad.buttons : 0, pad ? trace_input.gamepad.thumb_lx : 0,
+                        pad ? trace_input.gamepad.thumb_ly : 0, pad);
+        const uint32_t trace_player = CALL0(PLAYER_PED_ID);
+        lsz_trace_player(trace_player, trace_player ? (uint32_t)CALL(PED_MODEL, trace_player) : 0,
+                         trace_player && CALL(LSZ_PED_IN_VEHICLE, trace_player, 1),
+                         trace_player && CALL(UINT32_C(0x82DD1B08), trace_player));
+    }
+    LSZ_STEP(full_tick ? "fotograma completo" : "fotograma corto");
+#endif
+#ifdef LSZ_PHASE_ONE
     if (arrival_scene.camera && active_story) scene_controls();
     if (!full_tick) {
         if (arrived && active_story) {
             const uint32_t player = CALL0(PLAYER_PED_ID);
+            LSZ_STEP("corto: fase uno");
             lsz_phase_update(time, player, false);
+            LSZ_STEP("corto: refugios y controles");
             lsz_refuge_update(time, player, false);
         }
         return;
@@ -262,6 +280,7 @@ static void game_frame(uint32_t time)
     if (!playable_freeroam()) {
 #ifdef LSZ_PHASE_ONE
         if (active_story && arrived && !CALL0(NETWORK_SESSION) && !CALL0(NETWORK_GAME)) {
+            lsz_trace_event("pausa: el juego salio del modo libre (cinematica, menu, mision o carga)");
             lsz_phase_pause();
             lsz_refuge_pause();
         }
@@ -299,6 +318,8 @@ static void game_frame(uint32_t time)
                 lsz_scene_commit(time, attacker, civilian);
                 exploring = false;
                 arrived = true;
+                lsz_trace_event("BROTE: empieza tras la escena del primer infectado");
+                lsz_trace_window(90000);
                 sandy_objective("Sobrevive al brote de Sandy Shores.");
             } else if (result < 0) {
                 scene_clear(false);
@@ -308,6 +329,8 @@ static void game_frame(uint32_t time)
             scene_clear(false);
             exploring = false;
             arrived = true;
+            lsz_trace_event("BROTE: empieza sin escena (60 s explorando)");
+            lsz_trace_window(90000);
             lsz_phase_begin(time);
             sandy_objective("Sobrevive al brote de Sandy Shores.");
         }
@@ -338,9 +361,13 @@ static void game_frame(uint32_t time)
 #ifdef LSZ_PHASE_ONE
         const uint32_t player = CALL0(PLAYER_PED_ID);
 
+        LSZ_STEP("brote: reunir a Chop");
         reunite_chop(player);
+        LSZ_STEP("brote: fase uno");
         lsz_phase_update(time, player, true);
+        LSZ_STEP("brote: refugios y controles");
         lsz_refuge_update(time, player, true);
+        LSZ_STEP("brote: fin del fotograma");
 #else
         find_first_infected(time);
 #endif
@@ -634,13 +661,13 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.25: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.25: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.26 (registro ampliado): Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.26 (registro ampliado): aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.25: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.26 (registro ampliado): aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -676,7 +703,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.25: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.26 (registro ampliado): GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

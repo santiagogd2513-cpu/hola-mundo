@@ -1,6 +1,7 @@
 #include "phase_one.h"
 #include "storage.h"
 #include "pickup_hold.h"
+#include "trace.h"
 
 #include <stddef.h>
 #include "xsdk/plugin.h"
@@ -980,7 +981,9 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         else initialized = true;
     }
     if (!initialized || !player) return;
+    LSZ_STEP("controles: inicio");
     if (interaction_player != player) {
+        lsz_trace_event("controles: cambio de jugador %08X -> %08X", (unsigned)interaction_player, (unsigned)player);
         end_removal();
         if (carried) lsz_refuge_pause();
         parkour_reset();
@@ -1002,6 +1005,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     }
     if (carried && (!entity_live(carried) || carrier != player)) lsz_refuge_pause();
 
+    LSZ_STEP("controles: leer mando");
     INPUT_STATE input;
     const bool controller = XamInputGetState(0, 0, &input) == 0;
     const uint16_t buttons = controller ? input.gamepad.buttons : 0;
@@ -1013,8 +1017,10 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         exit_settling = true;
         exit_settle_at = time + 600;
     } else if (exit_settling && due(time, exit_settle_at)) exit_settling = false;
+    LSZ_STEP("controles: estado del jugador comprobado");
     if (in_vehicle || exit_settling || (!in_air && !CALL(PED_ON_FOOT, player)) ||
         CALL(LSZ_DEAD, player, 0)) {
+        LSZ_STEP("controles: en vehiculo, bajando o no a pie (se limpia)");
         end_removal();
         parkour_reset();
         clear_interaction();
@@ -1041,6 +1047,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     } else if (push_requested && !pushing && push_vehicle) {
         next_push_check = time;
     }
+    LSZ_STEP("controles: empujar auto");
     const bool push_action = !carried && !in_air && update_vehicle_push(time, player, push_requested);
     if (push_action) {
         if (push_combo) {
@@ -1052,6 +1059,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         return;
     }
     if (!next_focus || due(time, next_focus) || x_pressed) {
+        LSZ_STEP("controles: buscar pieza cercana");
         set_focus(carried ? (Pickup){0, NO_PANEL} : find_piece(player));
         nearby_truck = carried ? find_truck(player) : 0;
         next_focus = time + 180;
@@ -1068,8 +1076,10 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
             level = (level + ((pressed & INPUT_GAMEPAD_DPAD_UP) ? 1u : 2u)) % LEVEL_COUNT;
         }
     }
+    LSZ_STEP("controles: mostrar aviso");
     show_interaction(time, player, home, cargo_action, false);
 
+    LSZ_STEP("controles: parkour");
     if (!focused.entity && !carried && !hold.consumed &&
         parkour_update(time, player, controller && input.gamepad.thumb_ly > 8500,
                        x_down, x_pressed, in_air)) {
@@ -1081,9 +1091,11 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         return;
     }
     if (!carried && (pressed & INPUT_GAMEPAD_Y) && (buttons & INPUT_GAMEPAD_LEFT_SHOULDER)) {
+        lsz_trace_event("controles: LB + Y, voltear vehiculo");
         roll_vehicle(player, home);
         return;
     }
+    LSZ_STEP("controles: recoger o colocar pieza");
     const Pickup target = carried ? (Pickup){carried, NO_PANEL} : focused;
     if (lsz_pickup_hold(&hold, time, x_down, x_pressed, target.entity, target.panel)) {
         if (carried) {
@@ -1104,6 +1116,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
                 return;
             }
             if (target.panel && !CALL(LSZ_MODEL_LOADED, panel_model)) return;
+            lsz_trace_event("controles: %s %08X", target.panel ? "desmontar pieza de" : "recoger", (unsigned)target.entity);
             if (target.panel) start_removal(time, player, target);
             else (void)pick_up(player, target.entity);
         }
@@ -1115,6 +1128,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
 
 void lsz_refuge_pause(void)
 {
+    lsz_trace_event("controles: pausa");
     end_removal();
     parkour_reset();
     if (entity_live(carried)) {

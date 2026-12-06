@@ -1,4 +1,11 @@
-# Los Santos Zombi V2.25
+# Los Santos Zombi V2.26
+
+**V2.26 (registro ampliado):** el registro anota siempre los cambios del mando (cada botón y la palanca), las subidas y
+bajadas del vehículo, la pausa del modo libre y las acciones del mod (voltear, recoger, bajar al infectado…). Durante los
+primeros 90 segundos del brote, y 5 segundos después de tocar el mando, anota además cada paso del bucle del mod con su
+tiempo en ms y un número de orden: si el juego se cae, la última línea dice en qué paso estaba. Fuera de esas ventanas
+no se anotan pasos, para no ralentizar el juego. El resto del comportamiento es el de la V2.25.
+
 
 Plugin de Dash Launch para GTA V Xbox 360 TU0, disco de juego con Media ID 79E465C5. Reemplaza el plugin anterior en su espacio de Dash Launch, guarda y reinicia.
 

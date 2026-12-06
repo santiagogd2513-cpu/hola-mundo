@@ -1,4 +1,5 @@
 #include "phase_one.h"
+#include "trace.h"
 #include "zombie_clips.h"
 
 #include <stddef.h>
@@ -374,6 +375,7 @@ static void restrict_infected_player(uint32_t time, uint32_t player, bool full_t
         const uint32_t previous = infected_player;
         infected_player = converted_player(time, player) ? player : 0;
         if (infected_player != previous) {
+            lsz_trace_event("jugador infectado: %s", infected_player ? "si (se bloquean disparo y vehiculos)" : "no");
             next_player_exit = next_player_style = time;
             next_spread = time;
         }
@@ -391,6 +393,7 @@ static void restrict_infected_player(uint32_t time, uint32_t player, bool full_t
     if (!full_tick) return;
     const uint32_t vehicle = CALL(PED_VEHICLE, player, 0);
     if (vehicle && due(time, next_player_exit)) {
+        lsz_trace_event("jugador infectado: se le ordena bajar del vehiculo %08X", (unsigned)vehicle);
         (void)CALL(LEAVE_VEHICLE, player, vehicle, 0);
         next_player_exit = time + 1500;
     }
@@ -428,12 +431,14 @@ static void update_story_actor(uint32_t time, uint32_t ped, uint32_t player)
     }
     if (!CALL(LSZ_PED_IN_VEHICLE, ped, 0) && !CALL(PED_RAGDOLL_STATE, ped)) {
         if (active_player && original_clips_ready && !record->original_motion) {
+            lsz_trace_event("protagonista convertido: animaciones propias (personaje %u)", identity);
             apply_original_motion(ped, identity == 2);
             record->original_motion = true;
             record->styled = true;
         } else if (!record->original_motion && (!record->styled ||
                    (active_player && due(time, next_player_style))) &&
                    CALL(ANIM_SET_LOADED, string_argument(unsteady_walk))) {
+            if (active_player) lsz_trace_event("protagonista convertido: marcha tambaleante");
             (void)CALL(PED_WALK_STYLE, ped, string_argument(unsteady_walk), lsz_float(0.4f));
             record->styled = true;
             if (active_player) next_player_style = time + 2900;
@@ -1560,32 +1565,42 @@ void lsz_phase_begin(uint32_t time)
 
 void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
 {
+    LSZ_STEP("fase: densidades");
     (void)CALL(SET_PED_DENSITY, 0);
     (void)CALL(SET_SCENARIO_DENSITY, 0, 0);
     (void)CALL(SET_VEHICLE_DENSITY, lsz_float(0.26f));
     (void)CALL(SET_RANDOM_VEHICLE_DENSITY, lsz_float(0.24f));
     (void)CALL(SET_PARKED_DENSITY, lsz_float(0.08f));
+    LSZ_STEP("fase: restringir jugador infectado");
     restrict_infected_player(time, player, full_tick);
     if (!full_tick || !player) return;
+    LSZ_STEP("fase: policia");
     suppress_police(player);
+    LSZ_STEP("fase: radio");
     update_radio(time, player);
     if (time - next_police_scan >= 1500u) {
         next_police_scan = time;
         disperse_cops(player);
     }
     if (!due(time, seed_at)) return;
+    LSZ_STEP("fase: autos abandonados");
     abandoned_cars(time, player);
     if (!seeded && !near_sandy(player) && time - seed_at < 45000u) return;
 
     const bool work_due = due(time, next_spread);
     if (work_due || urban_wave.remaining) local_limit = in_los_santos(player) ? URBAN_LIMIT : RURAL_LIMIT;
+    LSZ_STEP("fase: clips de infeccion");
     request_infection_clips();
     original_clips_ready = CALL(ANIM_DICT_LOADED, string_argument(LSZ_ZOMBIE_ANIM_DICTIONARY)) != 0;
+    LSZ_STEP("fase: mordidas");
     update_bites(time, player);
+    LSZ_STEP("fase: transformaciones");
     update_transformations(time, player);
-    if (work_due) spread(time, player);
+    if (work_due) { LSZ_STEP("fase: contagio"); spread(time, player); }
     if (!seeded) return;
+    LSZ_STEP("fase: oleada urbana");
     spawn_urban_wave(time, player);
+    LSZ_STEP("fase: refuerzos");
     if (work_due && !withdrew) {
         if (!response_started && time - first_case_at >= 45000u && active_target()) {
             response_started = true;
@@ -1596,8 +1611,9 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
             else fight(time, player, active_target());
         }
     }
-    if (!world_applied) apply_world();
+    if (!world_applied) { LSZ_STEP("fase: aplicar mundo"); apply_world(); }
     if (work_due) {
+        LSZ_STEP("fase: obreros, trafico, corredores");
         dismiss_construction_workers(player);
         manage_traffic(player);
         if (hunting_player) civilian_runner(time, player);
@@ -1607,6 +1623,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
 
 void lsz_phase_pause(void)
 {
+    lsz_trace_event("fase: pausa (se limpian tareas y animaciones de los infectados)");
     infected_player = 0;
     for (unsigned i = 0; i < infection_count; ++i) {
         Infection *entry = &infected[i];

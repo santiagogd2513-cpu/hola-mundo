@@ -35,9 +35,9 @@ $(BUILD_DIR)/sandy_route_test: xbox360/tests/sandy_route_test.c xbox360/travel_a
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/phase_one_test: xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/phase_one.h xbox360/zombie_clips.h xbox360/tests/include/xsdk/plugin.h
+$(BUILD_DIR)/phase_one_test: xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/trace.c xbox360/trace.h xbox360/phase_one.h xbox360/zombie_clips.h xbox360/tests/include/xsdk/plugin.h
 	mkdir -p $(BUILD_DIR)
-	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -Ixbox360/tests/include -pthread xbox360/tests/phase_one_test.c xbox360/phase_one.c $(LDFLAGS) -o $@
+	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -Ixbox360/tests/include -pthread xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/trace.c $(LDFLAGS) -o $@
 
 $(BUILD_DIR)/sandy_intro_test: xbox360/tests/sandy_intro_test.c xbox360/sandy_intro.h
 	mkdir -p $(BUILD_DIR)
