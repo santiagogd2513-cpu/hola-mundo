@@ -1,4 +1,10 @@
-# Los Santos Zombi V2.30
+# Los Santos Zombi V2.31
+
+**V2.31:** corregidos los dos cuelgues. Eran cuatro direcciones de funciones del juego mal escritas desde la V2.25:
+`IS_THIS_MODEL_A_BOAT/PLANE/HELI` (colgaban el juego al empezar el brote en cuanto había un auto cerca) y
+`SET_CAM_ACTIVE` (colgaba la cámara del viaje). El viaje no crea cámara propia: al entrar en el desierto de Trevor
+se activa la cámara cinematográfica del juego (la de mantener B), y se desactiva al estacionar. La escena del
+primer infectado vuelve a usar su cámara de guion.
 
 **V2.30:** el viaje a Sandy Shores ya no usa cámara cinematográfica (era lo que colgaba el juego con Trevor):
 el jugador mira el paisaje libremente mientras el personaje conduce. La conducción va más despacio (28 m/s),

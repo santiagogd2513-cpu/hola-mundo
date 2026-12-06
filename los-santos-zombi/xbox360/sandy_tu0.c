@@ -661,13 +661,13 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.30: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.30: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.31: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.31: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.30: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.31: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -703,7 +703,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.30: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.31: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

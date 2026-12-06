@@ -5,7 +5,11 @@
 
 #define CREATE_CAM UINT32_C(0x82D58348)
 #define ATTACH_CAM_TO_ENTITY UINT32_C(0x82D6DFF0)
-#define SCENE_CAM_ACTIVE UINT32_C(0x82D685D0)
+/* V2.31: SET_CAM_ACTIVE es 0x82D585D0. Desde la V2.25 estaba mal escrita (0x82D685D0, en mitad de otra función):
+ * esa era la causa real del cuelgue de la cámara del viaje. */
+#define SCENE_CAM_ACTIVE UINT32_C(0x82D585D0)
+#define SCENE_CINEMATIC_MODE UINT32_C(0x82D5A4A8)
+#define SCENE_CINEMATIC_RENDERING UINT32_C(0x82D5A258)
 #define POINT_CAM_AT_ENTITY UINT32_C(0x82D6E050)
 #define SET_CAM_NEAR_CLIP UINT32_C(0x82D58900)
 #define SET_CAM_FOV UINT32_C(0x82D588F0)
@@ -56,26 +60,33 @@ static bool scene_alive(uint32_t entity)
 #define LSZ_STEP(name) ((void)0)
 #endif
 
-/* V2.30: el viaje se hace SIN la cámara de la cinemática (la cámara colgaba el juego con Trevor y el jugador
- * prefiere ver el paisaje). Para volver a probarla, compilar con -DLSZ_SCENE_CAMERA. */
-#ifndef LSZ_SCENE_CAMERA
-#define LSZ_NO_SCENE_CAMERA
-#endif
-#ifdef LSZ_NO_SCENE_CAMERA
+/* V2.31: el viaje y la llegada no crean cámara propia: el jugador mira libremente y, al entrar en el desierto,
+ * se activa la cámara cinematográfica del propio juego (la de mantener B en un vehículo), que cambia sola de toma.
+ * Solo la escena del primer infectado usa una cámara de guion (una sola, que se recoloca en cada toma).
+ * Con -DLSZ_NO_SCENE_CAMERA tampoco se crea esa. */
 #define LSZ_DUMMY_CAMERA UINT32_C(1)
-#endif
+static bool scene_cinematic_on, scene_cinematic_logged;
+static uint32_t scene_cinematic_at;
+
+static void scene_cinematic(bool on, uint32_t time)
+{
+    if (scene_cinematic_on == on) return;
+    scene_cinematic_on = on;
+    scene_cinematic_logged = false;
+    scene_cinematic_at = time;
+    lsz_trace_event(on ? "viaje: llegando al desierto; camara cinematografica del juego activada"
+                       : "viaje: camara cinematografica del juego desactivada");
+    (void)CALL(SCENE_CINEMATIC_MODE, on ? 1 : 0);
+}
 
 static void scene_clear(bool transfer)
 {
     if (arrival_scene.car) lsz_travel_audio_set(false);
+    scene_cinematic(false, 0);
     if (arrival_scene.scripted_task && scene_alive(arrival_scene.player))
         (void)CALL(SCENE_CLEAR_TASK, arrival_scene.player);
     if (arrival_scene.camera) {
-#ifdef LSZ_NO_SCENE_CAMERA
         if (arrival_scene.camera != LSZ_DUMMY_CAMERA) {
-#else
-        {
-#endif
             lsz_trace_event("escena: se quita la camara %08X", (unsigned)arrival_scene.camera);
             (void)CALL(RENDER_SCRIPT_CAMS, 0, 0, 0, 1, 0);
             (void)CALL(DESTROY_CAM, arrival_scene.camera, 0);
@@ -90,12 +101,16 @@ static bool scene_shot(unsigned shot, uint32_t anchor, uint32_t target,
 {
     if (arrival_scene.shot == shot) return true;
 #ifdef LSZ_NO_SCENE_CAMERA
-    (void)anchor; (void)target; (void)x; (void)y; (void)z; (void)fov;
-    lsz_trace_event("escena: toma %u (version sin camara, no se crea)", shot);
-    arrival_scene.camera = LSZ_DUMMY_CAMERA;
-    arrival_scene.shot = shot;
-    return true;
+    const bool scripted = false;
+#else
+    const bool scripted = arrival_scene.attacker != 0;  // solo la escena del primer infectado
 #endif
+    if (!scripted) {
+        (void)anchor; (void)target; (void)x; (void)y; (void)z; (void)fov;
+        if (!arrival_scene.camera) arrival_scene.camera = LSZ_DUMMY_CAMERA;
+        arrival_scene.shot = shot;
+        return true;
+    }
     uint32_t camera = arrival_scene.camera;
     bool first = !camera;
     lsz_trace_event("escena: toma %u%s", shot, first ? " (se crea la camara)" : "");
@@ -154,16 +169,20 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     return true;
 }
 
-static void drive_shot(uint32_t car, uint32_t elapsed)
+/* Desierto de Trevor: Grand Senora y Sandy Shores, de x 500 a 2300 y de y 2450 a 3650. */
+static bool scene_in_desert(uint32_t car)
 {
-    switch ((elapsed / 2600) % 7) {
-    case 0: scene_shot(1, car, car, -8, -12, 7, 58); break;
-    case 1: scene_shot(10, car, car, -2, 8, 1.6f, 56); break;
-    case 2: scene_shot(11, car, car, 6, -.5f, 1.4f, 61); break;
-    case 3: scene_shot(18, car, car, -5, 6, 3, 57); break;
-    case 4: scene_shot(2, car, car, 6, 4, 2, 54); break;
-    case 5: scene_shot(13, car, car, 3, -6, 11, 56); break;
-    case 6: scene_shot(14, car, car, -4, -7, 1.3f, 58); break;
+    return CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1400), lsz_float(3050), lsz_float(40),
+                lsz_float(900), lsz_float(600), lsz_float(300), 0, 1, 0) != 0;
+}
+
+static void drive_shot(uint32_t time, uint32_t car)
+{
+    if (!scene_cinematic_on && scene_in_desert(car)) scene_cinematic(true, time);
+    if (scene_cinematic_on && !scene_cinematic_logged && (int32_t)(time - scene_cinematic_at) >= 1500) {
+        scene_cinematic_logged = true;
+        lsz_trace_event("viaje: camara cinematografica en pantalla = %u",
+                        (unsigned)CALL0(SCENE_CINEMATIC_RENDERING));
     }
 }
 
@@ -243,12 +262,13 @@ static int scene_tick(uint32_t time, uint32_t player)
         LSZ_STEP("escena: conduccion");
         if (!scene_drive(car)) {
             LSZ_STEP("escena: toma del viaje");
-            drive_shot(car, elapsed);
+            drive_shot(time, car);
             LSZ_STEP("escena: fin del fotograma del viaje");
             return 0;
         }
         lsz_trace_event("escena: estacionado; el jugador se baja");
         arrival_scene.parked = true;
+        scene_cinematic(false, time);
         lsz_travel_audio_set(false);
         arrival_scene.parked_at = time;
         arrival_scene.scripted_task = true;

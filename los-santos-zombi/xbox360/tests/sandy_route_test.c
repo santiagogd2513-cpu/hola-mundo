@@ -1,4 +1,3 @@
-#define LSZ_SCENE_CAMERA 1
 #define LSZ_SEAT_SETTLE_MS 0
 #include "../phase_one.h"
 
@@ -65,6 +64,7 @@ void lsz_scene_transform(uint32_t time, uint32_t civilian, uint32_t ready, uint8
 }
 static int ahead, drive_orders, stopped;
 static unsigned radio_off, camera_id, active_camera, live_cameras;
+static int desert, cinematic, cinematic_calls;
 LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count)
 {
     assert(entry == LSZ_WAYPOINT_OFFSET && count == 4 && (args[0] == PLAYER || args[0] == 99));
@@ -100,6 +100,11 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         return ++walks;
     case SCENE_CLEAR_TASK: ++stopped; return 0;
     case SCENE_IN_WATER: return 0;
+    case SCENE_CINEMATIC_MODE:
+        assert(count == 1 && args[0] != (uintptr_t)cinematic);
+        cinematic = (int)args[0];
+        return (uint32_t)++cinematic_calls;
+    case SCENE_CINEMATIC_RENDERING: return (uint32_t)cinematic;
     case SCENE_ENTITY_SPEED: return ahead ? lsz_float(16) : 0;
     case SCENE_SPEED: assert(args[1]==0); return 0;
     case SCENE_CONTROL: return 0;
@@ -107,6 +112,10 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case PED_MODEL: return args[0] == DOG ? CHOP_MODEL : game.model;
     case LSZ_EXISTS: return game.infected_exists;
     case ENTITY_AT_COORD:
+        if (args[0]==99 && args[1]==lsz_float(1400)) {
+            assert(args[4]==lsz_float(900) && args[5]==lsz_float(600));
+            return desert;
+        }
         if (args[0]==99) return !ahead;
         assert(count == 10 && args[0] == PLAYER);
         // V2.30: también se pregunta por la mansión de Vinewood (x = 7); en estas pruebas Franklin no está allí.
@@ -246,18 +255,17 @@ int main(void)
     assert(radio_off == 1 && music);
     assert(scene_tick(4501,PLAYER)==0 && !arrival_scene.parked && radio_off == 1);
     scene_controls();
-    assert(scene_tick(7100,PLAYER)==0 && arrival_scene.shot==10 && radio_off==2);
-    game.camera_available = false;
-    assert(scene_tick(9700,PLAYER)==0 && arrival_scene.shot==11 && live_cameras==1);
-    game.camera_available = true;
-    assert(scene_tick(9800,PLAYER)==0 && arrival_scene.shot==11);
-    assert(scene_tick(12400,PLAYER)==0 && arrival_scene.shot==18 && live_cameras==1);
-    assert(scene_tick(12500,PLAYER)==0 && live_cameras==1);
-    assert(scene_tick(15000,PLAYER)==0 && arrival_scene.shot==2 && live_cameras==1);
+    // V2.31: el viaje no crea cámara; al entrar en el desierto se activa la cinematográfica del juego.
+    assert(scene_tick(7100,PLAYER)==0 && radio_off==2 && !live_cameras && !cinematic);
+    desert = 1;
+    assert(scene_tick(9700,PLAYER)==0 && cinematic && cinematic_calls==1 && !live_cameras);
+    assert(scene_tick(9800,PLAYER)==0 && cinematic_calls==1);
+    assert(scene_tick(12400,PLAYER)==0 && cinematic_calls==1 && !live_cameras && !game.rendering);
     ahead = 0;
     assert(scene_tick(22900,PLAYER)==0 && arrival_scene.final_leg);
     seated = true;
     assert(scene_tick(23000,PLAYER)==0 && arrival_scene.parked && arrival_scene.shot==3);
+    assert(!cinematic && cinematic_calls==2 && !live_cameras);
     assert(leaves==1 && !walks && !casts && !music);
     seated = false;
     assert(scene_tick(24000,PLAYER)==0 && walks==1 && arrival_scene.shot==4);
@@ -277,6 +285,7 @@ int main(void)
     explore_begin(34000);
     assert(exploring && !infection_scene_begin(58999,PLAYER) && casts==0);
     assert(infection_scene_begin(59000,PLAYER) && casts==1 && runs==1);
+    assert(live_cameras==1 && game.rendering && active_camera);  // la escena del infectado sí usa cámara
     assert(infection_scene_tick(62499,PLAYER)==0 && bites==0 && arrival_scene.shot==17);
     contact = true;
     assert(infection_scene_tick(62500,PLAYER)==0 && bites==1 && arrival_scene.shot==7);

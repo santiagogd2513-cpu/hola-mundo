@@ -43,9 +43,11 @@
 #define DOOR_DAMAGED UINT32_C(0x82DF5CB8)
 #define BREAK_DOOR UINT32_C(0x82DF59B8)
 #define IS_ATTACHED UINT32_C(0x82D77B30)
-#define MODEL_IS_BOAT UINT32_C(0x82DC9A78)
-#define MODEL_IS_PLANE UINT32_C(0x82DC9B00)
-#define MODEL_IS_HELI UINT32_C(0x82DC9B88)
+/* V2.31: estas tres estaban mal escritas (0x82DC…, en mitad de otra función) desde la V2.25 y colgaban el juego
+ * al empezar el brote en cuanto había un auto cerca: era el cuelgue de «pulsar Y o moverse». */
+#define MODEL_IS_BOAT UINT32_C(0x82DB9A78)
+#define MODEL_IS_PLANE UINT32_C(0x82DB9B00)
+#define MODEL_IS_HELI UINT32_C(0x82DB9B88)
 #define TYRE_BURST UINT32_C(0x82DF4890)
 #define BURST_TYRE UINT32_C(0x82DF4AB0)
 #define PLATE_TEXT UINT32_C(0x82DF4EE8)
