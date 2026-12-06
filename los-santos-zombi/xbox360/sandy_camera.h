@@ -88,6 +88,10 @@ static void scene_radio_off(uint32_t time, uint32_t car)
     arrival_scene.radio_at = time + 2000u;
 }
 
+#ifndef LSZ_TRACE_H
+#define lsz_trace_event(...) ((void)0)
+#endif
+
 static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
 {
     if (!scene_shot(1, car, car, -8, -12, 7, 58)) return false;
@@ -96,6 +100,7 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     arrival_scene.start = time;
     arrival_scene.scripted_task = true;
     scene_radio_off(time, car);
+    lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
     lsz_travel_audio_set(true);
     (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
                lsz_float(CALL(PED_MODEL, player) == FRANKLIN ? 44.0f : 38.0f), ROAD_STYLE, lsz_float(5));

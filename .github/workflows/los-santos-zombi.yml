@@ -44,6 +44,9 @@ jobs:
         run: |
           make -C xbox360 XSDK_DIR="$RUNNER_TEMP/xsdk" XSDK_TOOLCHAIN="$RUNNER_TEMP/xsdk-gcc" \
             NAME=LosSantosZombi-TU0 SOURCE=sandy_tu0.c HEADERS=tu0_title.h PHASE_ONE=1 TRAVEL_PCM=1
+          # La misma versión sin la canción del viaje, para comprobar si el audio es lo que cuelga el juego.
+          make -C xbox360 XSDK_DIR="$RUNNER_TEMP/xsdk" XSDK_TOOLCHAIN="$RUNNER_TEMP/xsdk-gcc" BUILD_DIR=build-sin-audio \
+            NAME=LosSantosZombi-TU0-SinAudio SOURCE=sandy_tu0.c HEADERS=tu0_title.h PHASE_ONE=1 TRAVEL_PCM=0
       - name: Preparar pista del viaje
         run: |
           command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
@@ -54,5 +57,6 @@ jobs:
           name: LosSantosZombi-TU0
           path: |
             los-santos-zombi/xbox360/build/LosSantosZombi-TU0.xex
+            los-santos-zombi/xbox360/build-sin-audio/LosSantosZombi-TU0-SinAudio.xex
             los-santos-zombi/release/LSZ Music and Sounds/LSZ-Rumbo-al-desierto.pcm
           if-no-files-found: error

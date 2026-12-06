@@ -131,10 +131,12 @@ static void audio_worker(void)
             continue;
         }
         if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) continue;
+        xsdk_plugin_log("Audio del viaje: pedido; cargando el archivo PCM.");
         if (!load_track()) {
             xsdk_plugin_log("Audio del viaje: archivo PCM ausente o incompleto en LSZ Music and Sounds.");
             continue;
         }
+        xsdk_plugin_log("Audio del viaje: archivo cargado; preparando el bufer.");
         const unsigned words = FRAME_COUNT * FRAME * CHANNELS;
         if (!frames) {
             frames = MmAllocatePhysicalMemoryEx(0, words * sizeof(*frames), PAGE_READWRITE, 0, UINT32_MAX, 0);
@@ -146,6 +148,7 @@ static void audio_worker(void)
         render_client.callback = audio_frame;
         render_client.context = __atomic_add_fetch(&generation, 1, __ATOMIC_RELAXED);
         uint32_t handle = 0;
+        xsdk_plugin_log("Audio del viaje: registrando la pista en el mezclador del sistema...");
         uint32_t result = XAudioRegisterRenderDriverClient(&render_client, &handle);
         if (result || !handle) {
             xsdk_plugin_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
