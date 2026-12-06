@@ -118,6 +118,12 @@ Que reportar
 
 Imagenes para Aurora
 --------------------
-En la carpeta "aurora" vienen la portada (GC584E4331.asset), el banner
-(GL584E4331.asset) y el fondo (BK584E4331.asset), mas los PNG por si
+Lo mas facil (portada por importacion):
+1. Copia la carpeta "Aurora\Import\584E4331" del zip dentro de la
+   carpeta de Aurora en la consola, para que quede
+   Aurora\Import\584E4331\cover.png (584E4331 es el Title ID de XenonCast).
+2. En Aurora: Multimedia > Importar.
+
+Tambien, en la carpeta "aurora" vienen la portada (GC584E4331.asset), el
+banner (GL584E4331.asset) y el fondo (BK584E4331.asset), mas los PNG por si
 prefieres asignarlos a mano desde Aurora.

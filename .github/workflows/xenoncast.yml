@@ -77,6 +77,9 @@ jobs:
           python3 -m pip install --quiet pillow
           python3 tools/make_aurora_assets.py assets/aurora ../dist/aurora 584E4331
           cp assets/aurora/*.png ../dist/aurora/
+          # Lista para Aurora: copiar la carpeta Import a la de Aurora e importar
+          mkdir -p ../dist/Aurora/Import/584E4331
+          cp assets/aurora/xenoncast_portada.png ../dist/Aurora/Import/584E4331/cover.png
 
       - uses: actions/upload-artifact@v4
         with:
