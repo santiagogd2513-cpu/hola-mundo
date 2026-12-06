@@ -10,7 +10,7 @@
 
 Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.4-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
 
-Mantén **LB + derecha en la cruceta** medio segundo para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
+Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
 
 - **Jugador** incluye Sin caídas físicas, Invulnerabilidad y Habilidad especial infinita. La recarga usa la habilidad propia de cada protagonista.
 - **Mundo → Climas** fija el clima elegido. «Clima automático» devuelve la selección al motor del juego.

@@ -170,7 +170,8 @@ static void pin_clock(enum ClockMode mode)
 
 static void menu_input(uint32_t time, uint16_t buttons)
 {
-    const uint16_t chord = INPUT_GAMEPAD_LEFT_SHOULDER | INPUT_GAMEPAD_DPAD_RIGHT;
+    // V1.4: X + derecha en la cruceta, mantenidos 4 segundos.
+    const uint16_t chord = INPUT_GAMEPAD_X | INPUT_GAMEPAD_DPAD_RIGHT;
     const bool held = (buttons & chord) == chord;
     uint16_t pressed = buttons & ~menu.buttons;
     menu.buttons = buttons;
@@ -178,7 +179,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
     else if (!menu.holding) {
         menu.holding = true;
         menu.held_at = time;
-    } else if (!menu.consumed && time - menu.held_at >= 500) {
+    } else if (!menu.consumed && time - menu.held_at >= 4000) {
         menu.consumed = true;
         menu.open = !menu.open;
         if (menu.open) {
