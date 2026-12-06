@@ -18,6 +18,15 @@
 #define ROAD_CAR_MODEL UINT32_C(0x82DB9C10)
 #define MOVE_CHOP UINT32_C(0x82D78390)
 #define CHOP_MODEL UINT32_C(0x14EC17EA)
+#define CHOP_ENTER_VEHICLE UINT32_C(0x82DE5EE8)  // TASK_ENTER_VEHICLE
+#define CHOP_PUT_IN_VEHICLE UINT32_C(0x82DD1760) // SET_PED_INTO_VEHICLE
+#define CHOP_IN_VEHICLE UINT32_C(0x82DD1258)     // IS_PED_IN_VEHICLE
+#define CHOP_SEATS UINT32_C(0x82DF40F0)          // GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS
+/* V2.33: Chop sube antes de arrancar. Orden de subir al instante; a los 2 s, se le mete en el asiento. */
+#ifndef LSZ_CHOP_WARP_MS
+#define LSZ_CHOP_WARP_MS 2000
+#endif
+#define LSZ_CHOP_GIVE_UP_MS 6000
 
 static uint32_t mission_blip, blip_retry_at;
 static bool route_enabled, objective_seen, arrived, chop_picked_up, chop_requested;
@@ -39,7 +48,9 @@ static bool storm_active, arrival_storm_started;
 #define LSZ_SEAT_SETTLE_MS 1500
 #endif
 
-static uint32_t seated_since;
+static uint32_t seated_since, chop_board_since;
+static int chop_seat;
+static bool chop_warped;
 
 static void sandy_storm_start(uint32_t time)
 {
@@ -66,7 +77,8 @@ static void sandy_objective(const char *text)
 
 static void sandy_reset(void)
 {
-    seated_since = 0;
+    seated_since = chop_board_since = 0;
+    chop_warped = false;
     sandy_leg = false;
     approach_retry = mission_blip = blip_retry_at = storm_started = 0;
     storm_active = arrival_storm_started = false;
@@ -134,6 +146,58 @@ static bool recruit_chop(uint32_t time, uint32_t player, bool beside_player)
     return CALL(IS_PED_GROUP_MEMBER, chop, group) != 0;
 }
 
+/* Devuelve true cuando se puede arrancar: Chop dentro, no hace falta (Trevor) o se le dio por perdido. */
+static bool chop_boarded(uint32_t time, uint32_t model, uint32_t car)
+{
+    if (model != FRANKLIN || !chop_picked_up || !scene_alive(chop)) return true;
+    if (CALL(CHOP_IN_VEHICLE, chop, car, 0)) {
+        if (chop_board_since) lsz_trace_event("ruta: Chop subio %s", chop_warped ? "(metido en el asiento)" : "por su cuenta");
+        chop_board_since = 0;
+        return true;
+    }
+    if (!chop_board_since) {
+        chop_board_since = time ? time : 1;
+        chop_warped = false;
+        chop_seat = -2;
+        const int32_t seats = (int32_t)CALL(CHOP_SEATS, car);
+        for (int32_t seat = 0; seat < seats && seat < 8; ++seat) {
+            if (!CALL(SCENE_DRIVER, car, (uint32_t)seat)) { chop_seat = seat; break; }
+        }
+        if (chop_seat < 0) {
+            lsz_trace_event("ruta: no hay asiento libre para Chop; se viaja sin el");
+            return true;
+        }
+        lsz_trace_event("ruta: orden a Chop de subir al asiento %d", chop_seat);
+        (void)CALL(CHOP_ENTER_VEHICLE, chop, car, 3000, (uint32_t)chop_seat, lsz_float(2.0f), 1, 0);
+        sandy_objective("Espera a que suba Chop.");
+        return false;
+    }
+    if (chop_seat < 0) return true;
+    const uint32_t waited = time - chop_board_since;
+    if (!chop_warped && waited >= LSZ_CHOP_WARP_MS) {
+        chop_warped = true;
+        lsz_trace_event("ruta: Chop no subio en %u ms; se le mete en el asiento", (unsigned)waited);
+        (void)CALL(CHOP_PUT_IN_VEHICLE, chop, car, (uint32_t)chop_seat);
+        return false;
+    }
+    if (waited >= LSZ_CHOP_GIVE_UP_MS) {
+        lsz_trace_event("ruta: Chop sigue fuera; se viaja sin el");
+        chop_seat = -1;
+        return true;
+    }
+    return false;
+}
+
+/* Flecha izquierda durante el viaje: cambia entre «modo loco» (por defecto) y el estilo antiguo de esquivar.
+ * Se recuerda hasta que se reinicie el juego. */
+static void scene_dodge_toggle(void)
+{
+    scene_dodge = !scene_dodge;
+    lsz_trace_event("viaje: estilo de conduccion = %s", scene_dodge ? "esquivar" : "modo loco");
+    sandy_objective(scene_dodge ? "Conduccion: esquivar." : "Conduccion: modo loco.");
+    if (!arrival_scene.final_leg) scene_order_drive(arrival_scene.player, arrival_scene.car);
+}
+
 static void reunite_chop(uint32_t player)
 {
     if (!chop_reunion || !scene_alive(player) || CALL(PED_MODEL, player) != FRANKLIN ||
@@ -194,7 +258,8 @@ static void sandy_route_update(uint32_t time, uint32_t player)
         const bool seated = car && CALL(LSZ_PED_IN_VEHICLE, player, 0) && CALL(SCENE_DRIVER, car, UINT32_MAX) == player;
         if (!seated) {
             if (seated_since) lsz_trace_event("ruta: el jugador ya no esta sentado al volante");
-            seated_since = 0;
+            seated_since = chop_board_since = 0;
+            chop_warped = false;
             return;
         }
         if (!seated_since) {
@@ -205,6 +270,7 @@ static void sandy_route_update(uint32_t time, uint32_t player)
         }
         if ((int32_t)(time - seated_since) < LSZ_SEAT_SETTLE_MS) return;
         if (!CALL(ROAD_CAR_MODEL, CALL(PED_MODEL, car))) return;
+        if (!chop_boarded(time, model, car)) return;
         if (approach_retry && (int32_t)(time - approach_retry) < 0) return;
         approach_retry = time + 2000;
         lsz_trace_event("ruta: empieza el viaje automatico");

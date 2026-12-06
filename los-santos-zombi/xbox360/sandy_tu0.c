@@ -338,6 +338,13 @@ static void game_frame(uint32_t time)
     }
     if (arrival_scene.camera) {
         uint32_t player = CALL0(PLAYER_PED_ID);
+        if (arrival_scene.car && !arrival_scene.parked) {
+            static bool left_was_down;
+            INPUT_STATE pad;
+            const bool left = XamInputGetState(0, 0, &pad) == 0 && (pad.gamepad.buttons & INPUT_GAMEPAD_DPAD_LEFT);
+            if (left && !left_was_down) scene_dodge_toggle();
+            left_was_down = left;
+        }
         int result = scene_tick(time, player);
         if (arrival_scene.final_leg && !arrival_storm_started) {
             sandy_storm_start(time);
@@ -456,6 +463,9 @@ static bool code_matches(void)
            exact_code(SCENE_RADIO_STATION, 0xa5b766a1) &&
            exact_code(ROAD_CAR_MODEL, 0xf6526bf3) && exact_code(MOVE_CHOP, 0x1834487f) &&
            exact_code(SCENE_LEAVE, 0x657dde26) && exact_code(SCENE_WALK, 0x373ce846) &&
+           exact_code(CHOP_ENTER_VEHICLE, 0x89019400) && exact_code(CHOP_PUT_IN_VEHICLE, 0x028afab0) &&
+           exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) && exact_code(SCENE_CINEMATIC_MODE, 0xc44e23fe) &&
+           exact_code(SCENE_CINEMATIC_RENDERING, 0x599cbfdf) &&
            exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
            lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
            exact_code(GET_PLAYER_GROUP, 0x23a4076e) && exact_code(SET_PED_AS_GROUP_MEMBER, 0x8abe1935) &&
@@ -661,13 +671,13 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.32: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.32: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.33: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.33: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.32: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.33: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -703,7 +713,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.32: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.33: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

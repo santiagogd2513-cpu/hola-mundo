@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.32
+# Los Santos Zombi V2.33
+
+**V2.33:** con Franklin, el viaje no arranca hasta que Chop está dentro: se le ordena subir al instante y, si a los
+2 s no ha subido, se le mete en el asiento (si no hay asiento libre o a los 6 s sigue fuera, se viaja sin él).
+Nuevo estilo de conducción por defecto, «modo loco»: adelanta, va en contravía y se salta semáforos, pero sin los
+volantazos de esquivar que lo tiraban por los barrancos. La flecha izquierda durante el viaje cambia al estilo antiguo.
 
 **V2.32:** la V2.31 corrigió las direcciones pero no sus firmas, y el plugin se apagaba entero al arrancar
 (sin ruta ni misiones). Firmas actualizadas; desde ahora `tools/check_signatures.py` comprueba todas las firmas

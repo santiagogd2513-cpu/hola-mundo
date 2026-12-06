@@ -28,8 +28,15 @@ enum {
     BRAKE_FOR_TRAFFIC = 1, BRAKE_FOR_PEDS = 2, AVOID_MOVING_CARS = 4,
     AVOID_PARKED_CARS = 8, AVOID_PEDS = 16, AVOID_OBJECTS = 32, CHANGE_LANES = 262144,
     ROAD_STYLE = BRAKE_FOR_TRAFFIC | BRAKE_FOR_PEDS | AVOID_MOVING_CARS |
-                 AVOID_PARKED_CARS | AVOID_PEDS | AVOID_OBJECTS | CHANGE_LANES
+                 AVOID_PARKED_CARS | AVOID_PEDS | AVOID_OBJECTS | CHANGE_LANES,
+    /* V2.33: «Franklin loco», el estilo por defecto del viaje. Sin el volantazo de esquivar autos en marcha (4)
+     * ni el de esquivar peatones (16), que lo mandaban por los barrancos; sin frenar por el tráfico (1) ni parar en
+     * los semáforos. Rodea autos parados (8) y obstáculos (32), puede ir en contravía (512) y cambia de carril
+     * para adelantar (524288). Frena por peatones (2). Tampoco usa los atajos de tierra (262144). */
+    WRONG_WAY = 512, OVERTAKE = 524288,
+    CRAZY_STYLE = BRAKE_FOR_PEDS | AVOID_PARKED_CARS | AVOID_OBJECTS | WRONG_WAY | OVERTAKE
 };
+static bool scene_dodge;  // flecha izquierda durante el viaje: vuelve al estilo antiguo (esquivar)
 #define SCENE_LEAVE UINT32_C(0x82DE5F10)
 #define SCENE_WALK UINT32_C(0x82DB8070)
 #define SCENE_CONTROL UINT32_C(0x82DAD120)
@@ -148,7 +155,7 @@ static uint32_t scene_slow_since, scene_retries;
 static void scene_order_drive(uint32_t player, uint32_t car)
 {
     (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
-               lsz_float(SCENE_SPEED_MS), ROAD_STYLE, lsz_float(5));
+               lsz_float(SCENE_SPEED_MS), scene_dodge ? ROAD_STYLE : CRAZY_STYLE, lsz_float(5));
 }
 
 static bool scene_start(uint32_t time, uint32_t player, uint32_t car)

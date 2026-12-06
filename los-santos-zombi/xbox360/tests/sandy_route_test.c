@@ -64,7 +64,7 @@ void lsz_scene_transform(uint32_t time, uint32_t civilian, uint32_t ready, uint8
 }
 static int ahead, drive_orders, stopped;
 static unsigned radio_off, camera_id, active_camera, live_cameras;
-static int desert, cinematic, cinematic_calls;
+static int desert, cinematic, cinematic_calls, chop_in, enter_orders, warps;
 LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count)
 {
     assert(entry == LSZ_WAYPOINT_OFFSET && count == 4 && (args[0] == PLAYER || args[0] == 99));
@@ -77,7 +77,16 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         assert(count == 2 && args[0] == 99 && strcmp((const char *)args[1], "OFF") == 0);
         return ++radio_off;
     case SCENE_CAR: return game.driving ? 99 : 0;
-    case SCENE_DRIVER: return PLAYER;
+    case SCENE_DRIVER: return args[1] == UINT32_MAX ? PLAYER : 0;
+    case CHOP_SEATS: assert(args[0] == 99); return 3;
+    case CHOP_IN_VEHICLE: assert(args[0] == DOG && args[1] == 99); return (uint32_t)chop_in;
+    case CHOP_ENTER_VEHICLE:
+        assert(count == 7 && args[0] == DOG && args[1] == 99 && args[3] == 0);
+        return (uint32_t)++enter_orders;
+    case CHOP_PUT_IN_VEHICLE:
+        assert(count == 3 && args[0] == DOG && args[1] == 99 && args[2] == 0);
+        chop_in = 1;
+        return (uint32_t)++warps;
     case ROAD_CAR_MODEL: return 1;
     case MOVE_CHOP:
         assert(count == 8 && args[0] == DOG && args[1] == lsz_float(1709));
@@ -87,7 +96,7 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         ++drive_orders;
         return 0;
     case SCENE_DRIVE_TO:
-        assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==262207);
+        assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==(args[2]==lsz_float(1745) && !scene_dodge ? CRAZY_STYLE : 262207));
         assert(args[5]==(args[2]==lsz_float(1745) ? lsz_float(28) : lsz_float(9)));
         ++drive_orders;
         return 0;
@@ -247,6 +256,13 @@ int main(void)
     game.at_home = false;
     game.driving = true;
     seated = true;  // V2.26: el viaje solo empieza con el jugador ya sentado al volante.
+    // V2.33: no arranca hasta que Chop esté dentro; orden al instante y, a los 2 s, se le mete en el asiento.
+    sandy_route_update(2100, PLAYER);
+    assert(enter_orders == 1 && !warps && !arrival_scene.camera);
+    sandy_route_update(4099, PLAYER);
+    assert(!warps && !arrival_scene.camera);
+    sandy_route_update(4100, PLAYER);
+    assert(warps == 1 && chop_in && !arrival_scene.camera);
     sandy_route_update(4500, PLAYER);
     seated = false;
     assert(arrival_scene.camera && !reunions && !game.storm && !arrived);
@@ -260,6 +276,11 @@ int main(void)
     desert = 1;
     assert(scene_tick(9700,PLAYER)==0 && cinematic && cinematic_calls==1 && !live_cameras);
     assert(scene_tick(9800,PLAYER)==0 && cinematic_calls==1);
+    const int orders_before = drive_orders;
+    scene_dodge_toggle();  // flecha izquierda: esquivar
+    assert(scene_dodge && drive_orders==orders_before+1);
+    scene_dodge_toggle();  // y de vuelta al modo loco
+    assert(!scene_dodge && drive_orders==orders_before+2);
     assert(scene_tick(12400,PLAYER)==0 && cinematic_calls==1 && !live_cameras && !game.rendering);
     ahead = 0;
     assert(scene_tick(22900,PLAYER)==0 && arrival_scene.final_leg);
@@ -271,7 +292,7 @@ int main(void)
     assert(scene_tick(24000,PLAYER)==0 && walks==1 && arrival_scene.shot==4);
     assert(scene_tick(29000,PLAYER)==0 && walks==2 && arrival_scene.shot==5);
     assert(scene_tick(33999,PLAYER)==0 && casts==0);
-    assert(scene_tick(34000,PLAYER)==1 && drive_orders==2);
+    assert(scene_tick(34000,PLAYER)==1 && drive_orders==orders_before+3);
     scene_clear(false);
     assert(!game.rendering && !live_cameras && stopped==2);
     chop_reunion = true;
