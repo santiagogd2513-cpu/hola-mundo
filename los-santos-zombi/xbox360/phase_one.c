@@ -1435,8 +1435,11 @@ static void abandoned_cars(uint32_t time, uint32_t player)
     unsigned slot = ABANDONED_MAX, present = 0;
     for (unsigned i = 0; i < ABANDONED_MAX; ++i) {
         uint32_t car = abandoned[i];
-        if (car && !CALL(LSZ_EXISTS, car)) abandoned[i] = 0;
-        else if (car && !close_to(player, car, 190.0f)) {
+        if (car && !CALL(LSZ_EXISTS, car)) {
+            lsz_trace_event("abandonado: el juego borro el auto %08X", (unsigned)car);
+            abandoned[i] = 0;
+        } else if (car && !close_to(player, car, 190.0f)) {
+            lsz_trace_event("abandonado: se suelta el auto %08X (a mas de 190 m)", (unsigned)car);
             (void)CALL(RELEASE_VEHICLE, (uintptr_t)&car);
             abandoned[i] = 0;
         }

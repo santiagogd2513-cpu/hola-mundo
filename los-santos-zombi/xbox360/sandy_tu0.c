@@ -346,7 +346,7 @@ static void game_frame(uint32_t time)
             left_was_down = left;
         }
         int result = scene_tick(time, player);
-        // V2.36: la tormenta empieza unos 100 m después de entrar en el desierto (4 s tras activarse la cámara
+        // V2.37: la tormenta empieza unos 100 m después de entrar en el desierto (4 s tras activarse la cámara
         // cinematográfica, a unos 28 m/s); si eso no pasa, como antes, al llegar al tramo final.
         const bool desert_storm = scene_cinematic_on && (int32_t)(time - scene_cinematic_at) >= 4000;
         if ((desert_storm || arrival_scene.final_leg) && !arrival_storm_started) {
@@ -675,13 +675,13 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.36: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.36: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.37: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.37: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.36: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.37: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -717,7 +717,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.36: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.37: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

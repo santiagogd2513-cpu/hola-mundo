@@ -1,4 +1,8 @@
-# Los Santos Zombi V2.36
+# Los Santos Zombi V2.37
+
+**V2.37:** registro detallado al desmontar piezas de autos (qué auto y pieza, si la animación cargó, si la pieza se
+quitó, por qué se cancela) y vigilancia del auto durante 3 s, para encontrar por qué a veces desaparece. También se
+anota cuándo el juego borra o el mod suelta un auto abandonado.
 
 **V2.36:** la tormenta del viaje empieza unos 100 m después de entrar en el desierto (4 s después de que se active la
 cámara cinematográfica), en vez de al llegar a la pista.

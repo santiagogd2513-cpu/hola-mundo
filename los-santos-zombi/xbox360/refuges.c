@@ -785,9 +785,41 @@ static struct {
     bool started, playing, detached, lifted;
 } removal;
 
+/* V2.37: registro para el auto que «desaparece» al desmontarle piezas. Tras cada intento se vigila el auto 3 s. */
+static const char *const part_kind_names[PART_KINDS] = {"puerta", "capo", "maletero", "llanta", "rin", "placa"};
+static uint32_t watched_car, watched_model, watch_until, watch_next;
+
+static void watch_car(uint32_t time, uint32_t car)
+{
+    watched_car = car;
+    watched_model = entity_live(car) ? CALL(ENTITY_MODEL, car) : 0;
+    watch_until = time + 3000;
+    watch_next = time + 1000;
+}
+
+static void watch_tick(uint32_t time)
+{
+    if (!watched_car || (int32_t)(time - watch_next) < 0) return;
+    watch_next = time + 1000;
+    const bool alive = entity_live(watched_car);
+    if (!alive || CALL(ENTITY_MODEL, watched_car) != watched_model) {
+        lsz_trace_event("piezas: el auto %08X (modelo %08X) YA NO EXISTE", (unsigned)watched_car,
+                        (unsigned)watched_model);
+        watched_car = 0;
+        return;
+    }
+    if ((int32_t)(time - watch_until) >= 0) {
+        lsz_trace_event("piezas: el auto %08X sigue ahi tras 3 s (de mision: %u)", (unsigned)watched_car,
+                        (unsigned)CALL(LSZ_MISSION_ENTITY, watched_car));
+        watched_car = 0;
+    }
+}
+
 static void end_removal(void)
 {
     if (!removal.part.entity) return;
+    lsz_trace_event("piezas: fin del desmontaje (%s; auto %08X existe=%u)", removal.detached ? "pieza en la mano" : "sin pieza",
+                    (unsigned)removal.part.entity, (unsigned)entity_live(removal.part.entity));
     const RemovalMotion *motion = &motions[vehicle_parts[removal.part.panel - 1].kind];
     if (removal.playing && entity_live(removal.player)) {
         (void)CALL(STOP_SALVAGE_CLIP, removal.player, (uintptr_t)motion->dict,
@@ -820,6 +852,8 @@ static bool take_panel(uint32_t player, Pickup target, LszVector at, const Remov
         if (!state) return false;
     }
     uint32_t object = CALL(CREATE_OBJECT, salvage_panel_model(target.panel), at.x, at.y, at.z, 0, 0, 1);
+    lsz_trace_event("piezas: objeto de la %s creado = %08X (modelo %08X)", part_kind_names[part->kind],
+                    (unsigned)object, (unsigned)salvage_panel_model(target.panel));
     if (!object) return false;
     (void)CALL(COLLISION, object, 0, 0);
     pose_part(object, player, &motion->pulled);
@@ -845,6 +879,8 @@ static bool take_panel(uint32_t player, Pickup target, LszVector at, const Remov
             break;
         }
     }
+    lsz_trace_event("piezas: pegado a Franklin=%u, quitada del auto=%u, auto existe=%u",
+                    (unsigned)CALL(ATTACHED_TO, object, player), (unsigned)removed, (unsigned)entity_live(target.entity));
     if (!removed) {
         (void)CALL(DELETE_OBJECT, (uintptr_t)&object);
         return false;
@@ -857,6 +893,12 @@ static bool take_panel(uint32_t player, Pickup target, LszVector at, const Remov
 
 static void start_removal(uint32_t time, uint32_t player, Pickup part)
 {
+    const VehiclePart *info = &vehicle_parts[part.panel - 1];
+    lsz_trace_event("piezas: empieza a desmontar %s (%s) del auto %08X modelo %08X, de mision=%u, velocidad=%08X",
+                    part_kind_names[info->kind], info->bone, (unsigned)part.entity,
+                    (unsigned)CALL(ENTITY_MODEL, part.entity), (unsigned)CALL(LSZ_MISSION_ENTITY, part.entity),
+                    (unsigned)CALL(ENTITY_SPEED, part.entity));
+    watch_car(time, part.entity);
     removal.part = part;
     removal.player = player;
     removal.began = time;
@@ -880,14 +922,26 @@ static void update_removal(uint32_t time, uint32_t player)
         return;
     }
     LszVector at;
-    if (!empty_car(target.entity, lsz_float(0.4f), false) || !panel_position(target, &at) ||
-        !near_point(player, at, lsz_float(1.8f))) {
+    if (!empty_car(target.entity, lsz_float(0.4f), false)) {
+        lsz_trace_event("piezas: se cancela, el auto ya no esta vacio/quieto o no existe (existe=%u)",
+                        (unsigned)entity_live(target.entity));
+        end_removal();
+        return;
+    }
+    if (!panel_position(target, &at)) {
+        lsz_trace_event("piezas: se cancela, la pieza ya no esta en el auto");
+        end_removal();
+        return;
+    }
+    if (!near_point(player, at, lsz_float(1.8f))) {
+        lsz_trace_event("piezas: se cancela, Franklin se alejo de la pieza");
         end_removal();
         return;
     }
     if (!removal.started) {
         const bool loaded = CALL(CLIP_DICT_READY, (uintptr_t)motion->dict) != 0;
         if (!loaded && elapsed < 1400u) return;
+        lsz_trace_event("piezas: animacion %s/%s %s", motion->dict, motion->clip, loaded ? "cargada" : "NO cargo; se sigue sin ella");
         if (loaded) {
             (void)CALL(PLAY_SALVAGE_CLIP, player, (uintptr_t)motion->dict, (uintptr_t)motion->clip,
                        lsz_float(6.0f), lsz_float(-4.0f), motion->finish_at, 48, 0, 0, 0, 0);
@@ -1007,6 +1061,7 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     }
     if (carried && (!entity_live(carried) || carrier != player)) lsz_refuge_pause();
 
+    watch_tick(time);
     LSZ_STEP("controles: leer mando");
     INPUT_STATE input;
     const bool controller = XamInputGetState(0, 0, &input) == 0;
