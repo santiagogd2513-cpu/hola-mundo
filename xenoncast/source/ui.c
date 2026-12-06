@@ -912,8 +912,21 @@ center:;
 		const char *m = "Terminó";
 		gfx_round_rect(mx - 90, my - 30, 180, 60, 18, COL_SURFACE);
 		gfx_text(mx - gfx_text_width(m, 2) / 2, my - 16, m, 2, COL_TEXT);
+	} else if (u->stalled) {
+		/* no llega nada: decirlo en vez de cargar para siempre */
+		char line[96];
+		snprintf(line, sizeof(line), "El video no llega (%s)", u->info ? u->info : "");
+		const char *tip = "Pulsa B y prueba otra calidad en Ajustes, u otro video.";
+		int w = gfx_text_width(tip, 1) + 60;
+		if (w > W - 80) w = W - 80;
+		gfx_round_rect(mx - w / 2, my - 40, w, 80, 18, COL_SURFACE);
+		gfx_round_rect_outline(mx - w / 2, my - 40, w, 80, 18, 2, COL_BAD);
+		gfx_text_fit(mx - w / 2 + 30, my - 24, line, 1, COL_TEXT, w - 60);
+		gfx_text_fit(mx - w / 2 + 30, my + 4, tip, 1, COL_TEXT_DIM, w - 60);
 	} else if (u->buffering) {
-		const char *m = "Cargando...";
+		/* con la velocidad, para saber si estan llegando datos */
+		char m[96];
+		snprintf(m, sizeof(m), "Cargando...  %s", u->info ? u->info : "");
 		int w = gfx_text_width(m, 1) + 70;
 		gfx_round_rect(mx - w / 2, my - 26, w, 52, 26, COL_SURFACE);
 		gfx_circle(mx - w / 2 + 28, my, 6, COL_ACCENT);

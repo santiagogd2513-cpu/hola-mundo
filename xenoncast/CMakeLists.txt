@@ -61,4 +61,4 @@ target_link_libraries(xenoncast PRIVATE
 # Si cambia la pagina del control, volver a armar el .xex
 set_source_files_properties(source/remote_html.S PROPERTIES OBJECT_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/web/remote.html)
 
-xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.13.1.0)
+xsdk_add_xex(xenoncast TITLE_ID 584E4331 NAME "XenonCast" VERSION 0.13.2.0)

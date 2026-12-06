@@ -24,6 +24,11 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.13.2 - Videos congelados (segundo intento)
+[ ] El video de Geometry Dash de Im Fernando UwU arranca y avanza.
+[ ] La burbuja "Cargando..." muestra la velocidad (KB/s).
+[ ] Si no llega nada en 25 s, sale el aviso "El video no llega".
+
 v0.13.1 - Videos congelados
 [ ] El video de Geometry Dash que se congelaba ahora se reproduce.
 [ ] Abajo a la derecha dice la calidad que se uso (puede ser 480p).

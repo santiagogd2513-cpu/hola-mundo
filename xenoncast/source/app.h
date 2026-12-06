@@ -6,7 +6,7 @@
 #include "keyboard.h"
 #include "subs.h"
 
-#define APP_VERSION "0.13.1"
+#define APP_VERSION "0.13.2"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -85,6 +85,7 @@ typedef struct {
 	const char *notice;     /* aviso corto bajo el titulo ("Seguimos desde 3:21") */
 	int countdown;          /* segundos para pasar al siguiente */
 	int minimal;            /* solo el aviso del centro (cargando), sin controles */
+	int stalled;            /* lleva mucho sin llegar ningun cuadro */
 
 	int focus;              /* PF_* */
 	int scrubbing;          /* eligiendo un momento en la barra */

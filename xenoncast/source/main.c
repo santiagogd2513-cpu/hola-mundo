@@ -601,7 +601,8 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	uint64_t overlay_until = notice[0] ? plat_ms() + 4000 : 0, last_overlay = 0, ended_at = 0;
 	int prev = plat_buttons(), hold = 0, overlay_was = 0, result = PLAY_BACK;
 	int autoplay = cfg.autoplay;
-	uint64_t last_publish = 0;
+	uint64_t last_publish = 0, opened_at = plat_ms();
+	int got_frame = 0;
 	for (;;) {
 		/* Guia abierta: pausar el video y seguir presentando cuadros para
 		 * que el sistema la pueda dibujar (si no, todo parece congelado). */
@@ -735,6 +736,7 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		}
 
 		int drew = player_tick(pl, 0, 0, W, H);
+		if (drew) got_frame = 1;
 		stt = player_state(pl);
 		u.time = player_time(pl);
 		u.duration = dur;
@@ -743,6 +745,8 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		u.paused = stt == PL_PAUSED;
 		u.ended = stt == PL_ENDED;
 		u.buffering = player_buffering(pl) && !u.ended;
+		/* 25 s sin ningun cuadro: avisar en vez de cargar para siempre */
+		u.stalled = !got_frame && stt != PL_ERROR && plat_ms() - opened_at > 25000;
 		u.error = stt == PL_ERROR ? player_error(pl) : NULL;
 		snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(sv));
 
