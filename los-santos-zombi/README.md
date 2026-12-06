@@ -1,6 +1,10 @@
-# Los Santos Zombi V2.31
+# Los Santos Zombi V2.32
 
-**V2.31:** corregidos los dos cuelgues. Eran cuatro direcciones de funciones del juego mal escritas desde la V2.25:
+**V2.32:** la V2.31 corrigió las direcciones pero no sus firmas, y el plugin se apagaba entero al arrancar
+(sin ruta ni misiones). Firmas actualizadas; desde ahora `tools/check_signatures.py` comprueba todas las firmas
+contra la imagen del ejecutable antes de cada versión.
+
+**V2.31** (no usar: no arrancaba): corregidos los dos cuelgues. Eran cuatro direcciones de funciones del juego mal escritas desde la V2.25:
 `IS_THIS_MODEL_A_BOAT/PLANE/HELI` (colgaban el juego al empezar el brote en cuanto había un auto cerca) y
 `SET_CAM_ACTIVE` (colgaba la cámara del viaje). El viaje no crea cámara propia: al entrar en el desierto de Trevor
 se activa la cámara cinematográfica del juego (la de mantener B), y se desactiva al estacionar. La escena del

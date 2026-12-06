@@ -194,9 +194,9 @@ bool lsz_refuge_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(CLIMB_OBSTACLE, 0xa147402c) && exact_code(PED_CLIMBING, 0x81fe386d) &&
            exact_code(PED_RAGDOLL, 0x61692fa9) && exact_code(PED_FALLING, 0xae00bc48) &&
            exact_code(PED_JUMPING, 0xb600c8e0) &&
-           exact_code(MODEL_IS_BOAT, 0x81083f8e) &&
-           exact_code(MODEL_IS_PLANE, 0xf0e80eca) &&
-           exact_code(MODEL_IS_HELI, 0x73e08c10) &&
+           exact_code(MODEL_IS_BOAT, 0xf6526bf3) &&
+           exact_code(MODEL_IS_PLANE, 0xf6526bf3) &&
+           exact_code(MODEL_IS_HELI, 0xf6526bf3) &&
            exact_code(TYRE_BURST, 0xf663ad25) &&
            exact_code(BURST_TYRE, 0xc12de5c8) &&
            exact_code(PLATE_TEXT, 0x8484c0d4) &&
