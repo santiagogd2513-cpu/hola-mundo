@@ -18,6 +18,7 @@ HEADERS ?=
 ifeq ($(SOURCE),sandy_tu0.c)
 override HEADERS += sandy_intro.h tu0_programs.h
 endif
+EXTRA_CFLAGS ?=
 PHASE_ONE ?= 0
 TRAVEL_PCM ?= 0
 ifeq ($(TRAVEL_PCM),1)
@@ -44,7 +45,7 @@ $(BUILD_DIR)/$(NAME).o: $(SOURCE) $(HEADERS) | check-tools
 	mkdir -p "$(BUILD_DIR)"
 	"$(C_COMPILER)" -mcpu=cell -fno-pic -msoft-float -mno-altivec \
 		-fno-tree-loop-distribute-patterns -std=gnu17 -O2 -Wall -Wextra -Werror \
-		$(PHASE_DEFINE) -I"$(XSDK_DIR_ABS)/include" -c "$<" -o "$@"
+		$(PHASE_DEFINE) $(EXTRA_CFLAGS) -I"$(XSDK_DIR_ABS)/include" -c "$<" -o "$@"
 
 $(BUILD_DIR)/phase_one.o $(BUILD_DIR)/refuges.o $(BUILD_DIR)/storage.o $(BUILD_DIR)/travel_audio.o $(BUILD_DIR)/trace.o: $(BUILD_DIR)/%.o: %.c phase_one.h storage.h travel_audio.h pickup_hold.h parkour.h zombie_clips.h trace.h | check-tools
 	mkdir -p "$(BUILD_DIR)"

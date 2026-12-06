@@ -46,14 +46,35 @@ static bool scene_alive(uint32_t entity)
     return entity && CALL(LSZ_EXISTS, entity) && !CALL(LSZ_DEAD, entity, 0);
 }
 
+#ifndef LSZ_TRACE_H
+#define lsz_trace_event(...) ((void)0)
+#endif
+
+#ifndef LSZ_TRACE_H
+#define lsz_trace_window(ms) ((void)0)
+#define LSZ_STEP(name) ((void)0)
+#endif
+
+/* Versión de prueba «SinCamara»: el viaje se hace sin la cámara de la cinemática (para aislar fallos). */
+#ifdef LSZ_NO_SCENE_CAMERA
+#define LSZ_DUMMY_CAMERA UINT32_C(1)
+#endif
+
 static void scene_clear(bool transfer)
 {
     if (arrival_scene.car) lsz_travel_audio_set(false);
     if (arrival_scene.scripted_task && scene_alive(arrival_scene.player))
         (void)CALL(SCENE_CLEAR_TASK, arrival_scene.player);
     if (arrival_scene.camera) {
-        (void)CALL(RENDER_SCRIPT_CAMS, 0, 0, 0, 1, 0);
-        (void)CALL(DESTROY_CAM, arrival_scene.camera, 0);
+#ifdef LSZ_NO_SCENE_CAMERA
+        if (arrival_scene.camera != LSZ_DUMMY_CAMERA) {
+#else
+        {
+#endif
+            lsz_trace_event("escena: se quita la camara %08X", (unsigned)arrival_scene.camera);
+            (void)CALL(RENDER_SCRIPT_CAMS, 0, 0, 0, 1, 0);
+            (void)CALL(DESTROY_CAM, arrival_scene.camera, 0);
+        }
     }
     if (!transfer) lsz_scene_release(arrival_scene.attacker, arrival_scene.civilian);
     arrival_scene = (ArrivalScene){0};
@@ -63,10 +84,19 @@ static bool scene_shot(unsigned shot, uint32_t anchor, uint32_t target,
                        float x, float y, float z, float fov)
 {
     if (arrival_scene.shot == shot) return true;
+#ifdef LSZ_NO_SCENE_CAMERA
+    (void)anchor; (void)target; (void)x; (void)y; (void)z; (void)fov;
+    lsz_trace_event("escena: toma %u (version sin camara, no se crea)", shot);
+    arrival_scene.camera = LSZ_DUMMY_CAMERA;
+    arrival_scene.shot = shot;
+    return true;
+#endif
     uint32_t camera = arrival_scene.camera;
     bool first = !camera;
+    lsz_trace_event("escena: toma %u%s", shot, first ? " (se crea la camara)" : "");
     if (first) {
         camera = CALL(CREATE_CAM, (uintptr_t)"DEFAULT_SCRIPTED_CAMERA", 0);
+        lsz_trace_event("escena: camara creada %08X", (unsigned)camera);
         if (!camera || camera == UINT32_MAX) return false;
     }
     (void)CALL(ATTACH_CAM_TO_ENTITY, camera, anchor, lsz_float(x), lsz_float(y), lsz_float(z), 1);
@@ -75,7 +105,9 @@ static bool scene_shot(unsigned shot, uint32_t anchor, uint32_t target,
     if (first) {
         (void)CALL(SET_CAM_NEAR_CLIP, camera, lsz_float(.2f));
         (void)CALL(SCENE_CAM_ACTIVE, camera, 1);
+        lsz_trace_event("escena: activando la camara en pantalla");
         (void)CALL(RENDER_SCRIPT_CAMS, 1, 0, 0, 1, 0);
+        lsz_trace_event("escena: camara en pantalla");
     }
     arrival_scene.camera = camera;
     arrival_scene.shot = shot;
@@ -88,12 +120,9 @@ static void scene_radio_off(uint32_t time, uint32_t car)
     arrival_scene.radio_at = time + 2000u;
 }
 
-#ifndef LSZ_TRACE_H
-#define lsz_trace_event(...) ((void)0)
-#endif
-
 static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
 {
+    lsz_trace_window(30000);  // 30 s de pasos detallados desde que empieza el viaje.
     if (!scene_shot(1, car, car, -8, -12, 7, 58)) return false;
     arrival_scene.player = player;
     arrival_scene.car = car;
@@ -102,8 +131,10 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     scene_radio_off(time, car);
     lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
     lsz_travel_audio_set(true);
+    lsz_trace_event("viaje: orden de conducir hasta Sandy (conductor %08X, vehiculo %08X)", (unsigned)player, (unsigned)car);
     (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
                lsz_float(CALL(PED_MODEL, player) == FRANKLIN ? 44.0f : 38.0f), ROAD_STYLE, lsz_float(5));
+    lsz_trace_event("viaje: orden de conducir aceptada");
     return true;
 }
 
@@ -134,6 +165,7 @@ static bool scene_drive(uint32_t car)
         if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
                  lsz_float(32), lsz_float(32), lsz_float(8), 0, 1, 0)) {
             arrival_scene.final_leg = true;
+            lsz_trace_event("viaje: tramo final, maniobra para estacionar");
             (void)CALL(SCENE_APPROACH, player, car, lsz_float(1710.2f), lsz_float(3256), lsz_float(41.1f),
                        lsz_float(9), 0, CALL(PED_MODEL, car), ROAD_STYLE, lsz_float(4), lsz_float(40));
         }
@@ -160,15 +192,24 @@ static int scene_tick(uint32_t time, uint32_t player)
 {
     uint32_t car = arrival_scene.car;
     uint32_t elapsed = time - arrival_scene.start;
-    if (player != arrival_scene.player || !scene_alive(player)) return -1;
+    LSZ_STEP("escena: comprobar jugador");
+    if (player != arrival_scene.player || !scene_alive(player)) {
+        lsz_trace_event("escena: termina, el jugador cambio o murio");
+        return -1;
+    }
     if (!arrival_scene.parked) {
         if (elapsed >= DRIVE_TIMEOUT || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
             return -1;
+        LSZ_STEP("escena: radio");
         if ((int32_t)(time - arrival_scene.radio_at) >= 0) scene_radio_off(time, car);
+        LSZ_STEP("escena: conduccion");
         if (!scene_drive(car)) {
+            LSZ_STEP("escena: toma del viaje");
             drive_shot(car, elapsed);
+            LSZ_STEP("escena: fin del fotograma del viaje");
             return 0;
         }
+        lsz_trace_event("escena: estacionado; el jugador se baja");
         arrival_scene.parked = true;
         lsz_travel_audio_set(false);
         arrival_scene.parked_at = time;
