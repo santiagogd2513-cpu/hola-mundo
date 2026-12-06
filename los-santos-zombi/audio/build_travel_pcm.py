@@ -1,9 +1,9 @@
 """Prepara la canción del viaje para el plugin (V2.38).
 
-Toma la primera que exista de audio/LSZ-Rumbo-al-desierto.{wav,flac,mp3,ogg,m4a,xma}
-(el remaster va antes que el XMA original), la normaliza en volumen con ffmpeg
-(loudnorm en dos pasadas: -14 LUFS, pico máximo -1 dBTP) y la escribe en estéreo a
-48000 Hz con la cabecera que espera el plugin:
+Toma cualquier archivo de audio que lea ffmpeg (wav, flac, mp3, ogg, m4a, xma...),
+lo normaliza en volumen (loudnorm en dos pasadas: -14 LUFS, pico máximo -1 dBTP) y lo
+escribe a 48000 Hz, en estéreo si el original lo es (si es mono, en mono: ocupa la mitad),
+con la cabecera que espera el plugin:
     «LSZA», frecuencia (u32 LE), canales (u8), 7 bytes a cero, PCM s16le intercalado.
 Cualquier duración vale: el plugin la lee del disco por bloques.
 """
@@ -14,20 +14,17 @@ import re
 import struct
 import subprocess
 
-RATE, CHANNELS = 48000, 2
+RATE = 48000
 TARGET = "I=-14:TP=-1:LRA=11"
 
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("output", type=Path)
-parser.add_argument("--source", type=Path, help="archivo de audio concreto (si no, se busca en audio/)")
+parser.add_argument("source", type=Path, help="canción original")
+parser.add_argument("output", type=Path, help="archivo .pcm para LSZ Music and Sounds/Music")
 args = parser.parse_args()
-
-here = Path(__file__).parent
-source = args.source or next(
-    (here / f"LSZ-Rumbo-al-desierto.{ext}" for ext in ("wav", "flac", "mp3", "ogg", "m4a", "xma")
-     if (here / f"LSZ-Rumbo-al-desierto.{ext}").exists()), None)
-if source is None:
-    raise SystemExit("No hay canción en audio/ (LSZ-Rumbo-al-desierto.wav/.flac/.mp3/.ogg/.m4a/.xma).")
+source = args.source
+CHANNELS = min(2, int(subprocess.check_output([
+    "ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=channels",
+    "-of", "csv=p=0", str(source)], text=True).strip()))
 
 # Primera pasada: medir el volumen.
 measure = subprocess.run([
@@ -54,4 +51,4 @@ args.output.parent.mkdir(parents=True, exist_ok=True)
 args.output.write_bytes(header + pcm)
 peak = max(abs(v) for v in struct.unpack(f"<{len(pcm) // 2}h", pcm))
 print(f"{source.name}: {stats['input_i']} LUFS -> -14 LUFS; pico {peak}/32767; "
-      f"{len(pcm) / (RATE * CHANNELS * 2):.1f} s; {len(header) + len(pcm)} bytes")
+      f"{len(pcm) / (RATE * CHANNELS * 2):.1f} s; {CHANNELS} canal(es); {len(header) + len(pcm)} bytes")

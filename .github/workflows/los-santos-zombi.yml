@@ -52,9 +52,10 @@ jobs:
           command -v ffmpeg >/dev/null || { sudo apt-get update && sudo apt-get install -y ffmpeg; }
           # V2.35: el zip queda listo para copiar tal cual a la raíz del disco (o de la USB):
           #   LosSantosZombi-TU0.xex, LosSantosZombi-TU0-SinAudio.xex
-          #   LSZ Music and Sounds/Music/LSZ-Rumbo-al-desierto.pcm, Sounds/, Effects/
+          #   LSZ Music and Sounds/Music/LSZ-Franklin.pcm y LSZ-Trevor.pcm (V2.39), Sounds/, Effects/
           mkdir -p 'release/LSZ Music and Sounds/Music' 'release/LSZ Music and Sounds/Sounds' 'release/LSZ Music and Sounds/Effects'
-          python3 audio/build_travel_pcm.py 'release/LSZ Music and Sounds/Music/LSZ-Rumbo-al-desierto.pcm'
+          python3 audio/build_travel_pcm.py audio/LSZ-Franklin-Iron-and-Pine.xma 'release/LSZ Music and Sounds/Music/LSZ-Franklin.pcm'
+          python3 audio/build_travel_pcm.py audio/LSZ-Trevor-White-Knuckle-Grip.xma 'release/LSZ Music and Sounds/Music/LSZ-Trevor.pcm'
           echo 'Aqui iran los sonidos del juego que use el mod (zombis, etc.).' > 'release/LSZ Music and Sounds/Sounds/LEEME.txt'
           echo 'Aqui iran los efectos de sonido.' > 'release/LSZ Music and Sounds/Effects/LEEME.txt'
           cp xbox360/build/LosSantosZombi-TU0.xex xbox360/build-sin-audio/LosSantosZombi-TU0-SinAudio.xex release/

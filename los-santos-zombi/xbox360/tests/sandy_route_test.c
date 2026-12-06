@@ -54,6 +54,8 @@ static bool contact;
 static unsigned runs, bites, releases, clears, casts, leaves, walks, reunions;
 static bool seated, music;
 void lsz_travel_audio_set(bool playing) { music = playing; }
+static unsigned song = 99;
+void lsz_travel_audio_song(unsigned which) { song = which; }
 bool lsz_scene_cast(uint32_t *a, uint32_t *b) { ++casts; *a=INFECTED; *b=CIVILIAN; return true; }
 void lsz_scene_release(uint32_t a, uint32_t b) { (void)a; (void)b; }
 void lsz_scene_run(uint32_t a, uint32_t b) { assert(a==INFECTED && b==CIVILIAN); ++runs; }
@@ -268,7 +270,7 @@ int main(void)
     assert(arrival_scene.camera && !reunions && !game.storm && !arrived);
     assert(game.removed == 1 && game.route_off == 2);
     ahead = 1;
-    assert(radio_off == 1 && music);
+    assert(radio_off == 1 && music && song == LSZ_SONG_FRANKLIN);
     assert(scene_tick(4501,PLAYER)==0 && !arrival_scene.parked && radio_off == 1);
     scene_controls();
     // V2.31: el viaje no crea cámara; al entrar en el desierto se activa la cinematográfica del juego.

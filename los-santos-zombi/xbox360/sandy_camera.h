@@ -169,6 +169,7 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     scene_slow_since = scene_retries = 0;
     scene_radio_off(time, car);
     lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
+    lsz_travel_audio_song(CALL(PED_MODEL, player) == FRANKLIN ? LSZ_SONG_FRANKLIN : LSZ_SONG_TREVOR);
     lsz_travel_audio_set(true);
     lsz_trace_event("viaje: orden de conducir hasta Sandy (conductor %08X, vehiculo %08X)", (unsigned)player, (unsigned)car);
     scene_order_drive(player, car);
