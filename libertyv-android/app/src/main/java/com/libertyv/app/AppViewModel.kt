@@ -533,24 +533,118 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Abre los RPF necesarios y deja seleccionado el archivo encontrado. */
     fun openDeepHit(hit: com.libertyv.core.rpf.DeepHit) {
         val base = current ?: return
-        val baseIndex = stack.size
-        runTask("Abriendo ${hit.name}") {
-            var cur = base
-            for (path in hit.chain) {
-                val e = cur.archive.root.resolve(path) as? RpfFileEntry ?: throw UserMessage("Ya no existe “$path”")
-                openNestedNow(cur, e)
-                cur = withContext(Dispatchers.Main) { current!! }
+        runTask("Abriendo ${hit.name}") { followHit(base, hit) }
+    }
+
+    /** Desde [base], abre los RPF anidados de [hit] y deja el archivo seleccionado. */
+    private suspend fun followHit(base: OpenArchive, hit: com.libertyv.core.rpf.DeepHit) {
+        var cur = base
+        for (path in hit.chain) {
+            val e = cur.archive.root.resolve(path) as? RpfFileEntry ?: throw UserMessage("Ya no existe “$path”")
+            openNestedNow(cur, e)
+            cur = withContext(Dispatchers.Main) { current!! }
+        }
+        withContext(Dispatchers.Main) {
+            val target = cur.archive.root.resolve(hit.entryPath)
+            if (target == null) { message = "No se encontró “${hit.entryPath}”"; return@withContext }
+            deepHits = null
+            groupHits = null
+            search = ""
+            if (target is RpfDirectory) enter(target) else {
+                target.parent?.let { enter(it) }
+                selected = target as? RpfFileEntry
+            }
+            if (hit.chain.isNotEmpty()) message = "Abierto dentro de ${hit.chain.size} RPF. Usa atrás para volver."
+        }
+    }
+
+    // ---------- varios RPF juntos (por ejemplo, las 4 partes de los discos) ----------
+
+    class GroupMember(val uri: Uri, val name: String, val archive: Rpf7Archive, val size: Long)
+
+    /** RPF abiertos juntos para buscar en todos a la vez (null = no hay grupo). */
+    var rpfGroup by mutableStateOf<List<GroupMember>?>(null)
+    var groupHits by mutableStateOf<List<Pair<Int, com.libertyv.core.rpf.DeepHit>>?>(null)
+    var groupInfo by mutableStateOf("")
+
+    fun openGroup(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        runTask("Abriendo ${uris.size} RPF") {
+            val members = ArrayList<GroupMember>()
+            try {
+                for ((i, uri) in uris.withIndex()) {
+                    val name = ctx.contentResolver.displayName(uri)
+                    progress("Abriendo ${uris.size} RPF", "${i + 1} de ${uris.size}: $name", i.toFloat() / uris.size)
+                    val src = ctx.contentResolver.openDataSource(uri)
+                    try {
+                        members.add(GroupMember(uri, name, openArchive(src, name), src.size))
+                    } catch (e: Throwable) {
+                        src.close()
+                        throw UserMessage("“$name”: ${e.message}")
+                    }
+                }
+            } catch (e: Throwable) {
+                members.forEach { runCatching { it.archive.close() } }
+                throw e
             }
             withContext(Dispatchers.Main) {
-                val target = cur.archive.root.resolve(hit.entryPath)
-                if (target == null) { message = "No se encontró “${hit.entryPath}”"; return@withContext }
-                deepHits = null
-                search = ""
-                if (target is RpfDirectory) enter(target) else {
-                    target.parent?.let { enter(it) }
-                    selected = target as? RpfFileEntry
+                closeGroupNow()
+                rpfGroup = members.sortedBy { naturalKey(it.name) }
+                groupHits = null
+                groupInfo = ""
+            }
+        }
+    }
+
+    private fun closeGroupNow() {
+        rpfGroup?.forEach { runCatching { it.archive.close() } }
+        rpfGroup = null
+        groupHits = null
+    }
+
+    fun closeGroup() = guardUnsaved(onlyCurrent = false) { closeAllNow(); closeGroupNow() }
+
+    fun searchGroup(query: String) {
+        val g = rpfGroup ?: return
+        val q = query.trim()
+        if (q.length < 2) { message = "Escribe al menos 2 letras para buscar."; return }
+        runTask("Buscando “$q”") {
+            val scope = coroutineContext
+            val found = ArrayList<Pair<Int, com.libertyv.core.rpf.DeepHit>>()
+            var archives = 0; var skipped = 0; var truncated = false
+            for ((i, m) in g.withIndex()) {
+                val st = com.libertyv.core.rpf.NestedSearch.search(
+                    m.archive, q, { src, name -> openArchive(src, name) },
+                    limit = 2000 - found.size,
+                    onArchive = { name -> progress("Buscando “$q”", "${found.size} encontrados · ${m.name} › $name", i.toFloat() / g.size) },
+                    onHit = { found.add(i to it) },
+                    cancelled = { !scope.isActive },
+                )
+                archives += st.archives; skipped += st.skipped
+                if (st.truncated || found.size >= 2000) { truncated = true; break }
+            }
+            val info = "${found.size} resultados en $archives RPF" + (if (truncated) " (se paró en 2000: afina la búsqueda)" else "") +
+                (if (skipped > 0) " · $skipped RPF comprimidos o muy profundos no se miraron" else "")
+            withContext(Dispatchers.Main) {
+                groupHits = found.sortedBy { (g[it.first].name + " › " + it.second.displayPath).lowercase() }
+                groupInfo = info
+            }
+        }
+    }
+
+    /** Abre un RPF del grupo para navegarlo (con atrás se vuelve al grupo). */
+    fun openGroupMember(i: Int, hit: com.libertyv.core.rpf.DeepHit? = null) {
+        val m = rpfGroup?.getOrNull(i) ?: return
+        guardUnsaved(onlyCurrent = false) {
+            runTask("Abriendo ${m.name}") {
+                val src = ctx.contentResolver.openDataSource(m.uri)
+                val archive = try { openArchive(src, m.name) } catch (e: Throwable) { src.close(); throw e }
+                val base = withContext(Dispatchers.Main) {
+                    closeAllNow()
+                    push(OpenArchive(archive, m.name, null, m.uri, null))
+                    current!!
                 }
-                if (stack.size > baseIndex) message = "Abierto dentro de ${hit.chain.size} RPF. Usa atrás para volver."
+                if (hit != null) followHit(base, hit)
             }
         }
     }

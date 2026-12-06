@@ -136,6 +136,7 @@ fun AppRoot(vm: AppViewModel) {
     val pickAudioConvert = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.audioPickedForConvert(uri) }
     val pickAwcFile = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri) }
     val pickAwcParts = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.startAwcCreate(uris) }
+    val pickGroup = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.openGroup(uris) }
     val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
     val createListing = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> vm.writeListing(uri) }
     val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -185,6 +186,7 @@ fun AppRoot(vm: AppViewModel) {
             onOpenForza = { vm.awcPendingTrack = null; pickFsb.safe(arrayOf("*/*")) },
             onConvertAudio = { pickAudioConvert.safe(arrayOf("audio/*", "application/ogg")) },
             onOpenAwcFile = { pickAwcFile.safe(arrayOf("*/*")) },
+            onOpenGroup = { pickGroup.safe(arrayOf("*/*")) },
         )
     } else {
         BrowserScreen(vm, actions)
@@ -314,6 +316,7 @@ private fun HomeScreen(
     onOpenForza: () -> Unit,
     onConvertAudio: () -> Unit,
     onOpenAwcFile: () -> Unit,
+    onOpenGroup: () -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("LibertyV") }) }) { pad ->
         Column(
@@ -378,6 +381,17 @@ private fun HomeScreen(
             if (vm.keys.isEmpty() && vm.gta4Key == null) {
                 Text("Primero carga al menos una clave.", style = MaterialTheme.typography.bodySmall)
             }
+
+            Button(
+                onClick = onOpenGroup,
+                enabled = vm.keys.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = androidx.compose.ui.graphics.Color(0xFF2F6FEB),
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                ),
+            ) { Text("🔵 Abrir varios RPF juntos", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+            vm.rpfGroup?.let { g -> RpfGroupCard(vm, g) }
 
             Button(
                 onClick = onOpenForza,
@@ -987,4 +1001,56 @@ private fun AwcCreateDialog(vm: AppViewModel, plan: AppViewModel.AwcCreatePlan) 
         confirmButton = { TextButton(onClick = { vm.buildAwcCreate(items.take(n)) }) { Text("Crear AWC") } },
         dismissButton = { TextButton(onClick = { vm.cancelAwcCreate() }) { Text("Cancelar") } },
     )
+}
+
+
+/** Varios RPF abiertos a la vez: lista y buscador que mira en todos (y en sus RPF de dentro). */
+@Composable
+private fun RpfGroupCard(vm: AppViewModel, group: List<AppViewModel.GroupMember>) {
+    var query by remember { mutableStateOf("") }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${group.size} RPF juntos", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.closeGroup() }) { Text("Cerrar grupo") }
+            }
+            group.forEachIndexed { i, m ->
+                Row(
+                    Modifier.fillMaxWidth().clickable { vm.openGroupMember(i) }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("📦", fontSize = 20.sp)
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.name, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("${formatSize(m.size)} · ${m.archive.root.allFiles().size} archivos", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Abrir", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Buscar en todos (y en sus RPF de dentro)…") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { vm.searchGroup(query) }),
+            )
+            Button(onClick = { vm.searchGroup(query) }, modifier = Modifier.fillMaxWidth()) { Text("Buscar en los ${group.size}") }
+            val hits = vm.groupHits
+            if (hits != null) {
+                Text(vm.groupInfo, style = MaterialTheme.typography.bodySmall)
+                // Lista corta en la tarjeta: el inicio ya se desplaza entero.
+                hits.take(300).forEach { (i, h) ->
+                    Column(Modifier.fillMaxWidth().clickable { vm.openGroupMember(i, h) }.padding(vertical = 6.dp)) {
+                        Text((if (h.isDirectory) "📁 " else "") + h.name)
+                        Text(
+                            group[i].name + " › " + h.displayPath + if (!h.isDirectory) " · ${formatSize(h.size)}" else "",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    HorizontalDivider()
+                }
+                if (hits.size > 300) Text("Se muestran los primeros 300: afina la búsqueda para ver el resto.", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
 }
