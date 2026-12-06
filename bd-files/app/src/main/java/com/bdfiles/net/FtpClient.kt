@@ -511,10 +511,15 @@ class FtpClient(
     fun upload(path: String, input: InputStream, onProgress: (Long) -> Unit = {}) {
         connect()
         val (socket, server) = openData("STOR ${normalize(path)}")
+        var total = 0L
         try {
+            // Búfer de envío pequeño: así el avance que se ve es lo que de verdad va saliendo hacia el aparato,
+            // y no varios MB guardados en el móvil (que hacían que la barra se quedara en el 99 %).
+            runCatching { socket.sendBufferSize = 64 * 1024 }
+            // Al cerrar, esperar a que salgan los últimos datos en vez de cortar.
+            runCatching { socket.setSoLinger(true, 120) }
             val out = BufferedOutputStream(socket.getOutputStream(), BUFFER)
             val buf = ByteArray(BUFFER)
-            var total = 0L
             while (true) {
                 val n = input.read(buf)
                 if (n < 0) break
@@ -528,8 +533,28 @@ class FtpClient(
             runCatching { socket.close() }
             runCatching { server?.close() }
         }
-        finishTransfer()
+        // La consola puede tardar en terminar de escribir en su disco: se le da tiempo de sobra antes de dar error.
+        val ctl = control
+        val oldTimeout = ctl?.soTimeout ?: timeoutMs
+        try {
+            runCatching { ctl?.soTimeout = maxOf(timeoutMs, 300_000) }
+            finishTransfer()
+        } finally {
+            runCatching { ctl?.soTimeout = oldTimeout }
+        }
+        // Comprobación: si el servidor sabe decir el tamaño, tiene que coincidir con lo enviado.
+        val remote = sizeOf(path)
+        if (remote != null && remote != total) {
+            note("✗ Tamaño en el servidor: $remote bytes; enviados: $total")
+            throw UserError("La subida quedó incompleta: el servidor tiene $remote bytes de $total. Vuelve a intentarlo.")
+        }
     }
+
+    /** Tamaño de un archivo según el servidor (orden SIZE), o null si no la entiende. */
+    fun sizeOf(path: String): Long? = runCatching {
+        val r = command("SIZE ${normalize(path)}")
+        if (r.code == 213) r.text.trim().substringAfter(' ').trim().toLongOrNull() else null
+    }.getOrNull()
 
     /** Flujo de lectura que mantiene abierta la conexión de datos mientras se lee. */
     fun openReadStream(path: String): InputStream {
