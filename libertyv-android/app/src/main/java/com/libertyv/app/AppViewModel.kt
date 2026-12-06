@@ -46,6 +46,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -476,21 +477,80 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openNestedRpf(entry: RpfFileEntry) {
         val parent = current ?: return
-        runTask("Abriendo ${entry.name}") {
-            val slice = parent.archive.plainSlice(entry)
-            if (slice != null) {
-                val a = openArchive(slice, entry.name)
-                withContext(Dispatchers.Main) { push(OpenArchive(a, entry.name, null, null, entry)) }
-            } else {
-                val tmp = File.createTempFile("nested", ".rpf", ctx.cacheDir)
-                try {
-                    extractTo(parent.archive, entry, tmp, "Extrayendo ${entry.name}")
-                    val a = openArchive(fileDataSource(tmp), entry.name)
-                    withContext(Dispatchers.Main) { push(OpenArchive(a, entry.name, tmp, null, entry)) }
-                } catch (e: Throwable) {
-                    tmp.delete()
-                    throw e
+        runTask("Abriendo ${entry.name}") { openNestedNow(parent, entry) }
+    }
+
+    private suspend fun openNestedNow(parent: OpenArchive, entry: RpfFileEntry) {
+        val slice = parent.archive.plainSlice(entry)
+        if (slice != null) {
+            val a = openArchive(slice, entry.name)
+            withContext(Dispatchers.Main) { push(OpenArchive(a, entry.name, null, null, entry)) }
+        } else {
+            val tmp = File.createTempFile("nested", ".rpf", ctx.cacheDir)
+            try {
+                extractTo(parent.archive, entry, tmp, "Extrayendo ${entry.name}")
+                val a = openArchive(fileDataSource(tmp), entry.name)
+                withContext(Dispatchers.Main) { push(OpenArchive(a, entry.name, tmp, null, entry)) }
+            } catch (e: Throwable) {
+                tmp.delete()
+                throw e
+            }
+        }
+    }
+
+    // ---------- buscador universal (también dentro de los RPF anidados) ----------
+
+    /** Resultados de la última búsqueda universal (null = no se ha buscado). */
+    var deepHits by mutableStateOf<List<com.libertyv.core.rpf.DeepHit>?>(null)
+    var deepInfo by mutableStateOf("")
+    /** Si la lupa busca también dentro de los RPF que hay dentro. */
+    var deepSearch by mutableStateOf(true)
+
+    fun runDeepSearch(query: String) {
+        val a = current ?: return
+        val q = query.trim()
+        if (q.length < 2) { message = "Escribe al menos 2 letras para buscar en todos los RPF."; return }
+        runTask("Buscando “$q”") {
+            val found = ArrayList<com.libertyv.core.rpf.DeepHit>()
+            val scope = coroutineContext
+            val st = com.libertyv.core.rpf.NestedSearch.search(
+                a.archive, q, { src, name -> openArchive(src, name) },
+                onArchive = { name -> progress("Buscando “$q”", "${found.size} encontrados · mirando $name", null) },
+                onHit = { found.add(it) },
+                cancelled = { !scope.isActive },
+            )
+            val info = buildString {
+                append("${st.hits} resultados en ${st.archives} RPF")
+                if (st.truncated) append(" (se paró en ${st.hits}: afina la búsqueda)")
+                if (st.skipped > 0) append(" · ${st.skipped} RPF comprimidos o muy profundos no se miraron")
+            }
+            withContext(Dispatchers.Main) { deepHits = found.sortedBy { it.displayPath.lowercase() }; deepInfo = info }
+        }
+    }
+
+    fun clearDeepSearch() { deepHits = null; deepInfo = "" }
+
+    /** Abre los RPF necesarios y deja seleccionado el archivo encontrado. */
+    fun openDeepHit(hit: com.libertyv.core.rpf.DeepHit) {
+        val base = current ?: return
+        val baseIndex = stack.size
+        runTask("Abriendo ${hit.name}") {
+            var cur = base
+            for (path in hit.chain) {
+                val e = cur.archive.root.resolve(path) as? RpfFileEntry ?: throw UserMessage("Ya no existe “$path”")
+                openNestedNow(cur, e)
+                cur = withContext(Dispatchers.Main) { current!! }
+            }
+            withContext(Dispatchers.Main) {
+                val target = cur.archive.root.resolve(hit.entryPath)
+                if (target == null) { message = "No se encontró “${hit.entryPath}”"; return@withContext }
+                deepHits = null
+                search = ""
+                if (target is RpfDirectory) enter(target) else {
+                    target.parent?.let { enter(it) }
+                    selected = target as? RpfFileEntry
                 }
+                if (stack.size > baseIndex) message = "Abierto dentro de ${hit.chain.size} RPF. Usa atrás para volver."
             }
         }
     }

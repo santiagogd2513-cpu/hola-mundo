@@ -53,6 +53,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -531,7 +532,7 @@ private fun BrowserScreen(vm: AppViewModel, actions: BrowserActions) {
                                 Icon(Icons.Filled.Check, if (open.isNested) "Aplicar al RPF padre" else "Guardar")
                             }
                         }
-                        IconButton(onClick = { searching = !searching; if (!searching) vm.search = "" }) {
+                        IconButton(onClick = { searching = !searching; if (!searching) { vm.search = ""; vm.clearDeepSearch() } }) {
                             Icon(Icons.Filled.Search, "Buscar")
                         }
                         Box {
@@ -582,9 +583,35 @@ private fun BrowserScreen(vm: AppViewModel, actions: BrowserActions) {
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 4.dp),
                     singleLine = true,
-                    placeholder = { Text("Buscar en todo el RPF…") },
+                    placeholder = { Text(if (vm.deepSearch) "Buscar en este RPF y en los de dentro…" else "Buscar en todo el RPF…") },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (vm.deepSearch) vm.runDeepSearch(vm.search) }),
                 )
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = vm.deepSearch, onCheckedChange = { vm.deepSearch = it; vm.clearDeepSearch() })
+                    Text("También dentro de los RPF de dentro", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    if (vm.deepSearch) TextButton(onClick = { vm.runDeepSearch(vm.search) }) { Text("Buscar") }
+                }
+            }
+            val deep = vm.deepHits
+            if (searching && !selecting && vm.deepSearch && deep != null) {
+                Text(vm.deepInfo, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                HorizontalDivider()
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(deep) { h ->
+                        Column(
+                            Modifier.fillMaxWidth().clickable { vm.openDeepHit(h) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text((if (h.isDirectory) "📁 " else "") + h.name, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                h.displayPath + if (!h.isDirectory) " · ${formatSize(h.size)}" else "",
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        HorizontalDivider(Modifier.padding(start = 16.dp))
+                    }
+                }
+                return@Column
             }
 
             val query = vm.search.trim()
