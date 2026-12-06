@@ -100,7 +100,7 @@ static uint32_t find_chop(uint32_t player)
     return 0;
 }
 
-static bool recruit_chop(uint32_t time, uint32_t player)
+static bool recruit_chop(uint32_t time, uint32_t player, bool beside_player)
 {
     if (chop_retry_at && (int32_t)(time - chop_retry_at) < 0) return false;
     chop_retry_at = time + 1000;
@@ -112,8 +112,14 @@ static bool recruit_chop(uint32_t time, uint32_t player)
             chop_requested = true;
         }
         if (!CALL(LSZ_MODEL_LOADED, CHOP_MODEL)) return false;
-        chop = CALL(CREATE_STORY_PED, 28, CHOP_MODEL, lsz_float(-13.3f), lsz_float(-1440.6f),
-                    lsz_float(31.1f), lsz_float(90.0f), 0, 0);
+        if (beside_player) {
+            // En Vinewood aparece junto a Franklin (la mansión no tiene la caseta de Strawberry).
+            LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(1.5f), lsz_float(-2.0f), 0);
+            chop = CALL(CREATE_STORY_PED, 28, CHOP_MODEL, at.x, at.y, at.z, lsz_float(90.0f), 0, 0);
+        } else {
+            chop = CALL(CREATE_STORY_PED, 28, CHOP_MODEL, lsz_float(-13.3f), lsz_float(-1440.6f),
+                        lsz_float(31.1f), lsz_float(90.0f), 0, 0);
+        }
         if (!chop) return false;
     }
     if (chop_requested) {
@@ -160,9 +166,13 @@ static void sandy_route_update(uint32_t time, uint32_t player)
     const uint32_t x = lsz_float(-14.38f), y = lsz_float(-1438.51f), z = lsz_float(31.2f);
 
     if (model == FRANKLIN && chop_picked_up && !scene_alive(chop)) chop_picked_up = false;
+    // Chop se recoge en la casa de Strawberry o, desde la V2.30, también en la mansión de Vinewood.
+    const bool at_vinewood = CALL(ENTITY_AT_COORD, player, lsz_float(7.0f), lsz_float(536.0f), lsz_float(176.0f),
+                                  lsz_float(45), lsz_float(45), lsz_float(15), 0, 1, 0) != 0;
     if (model == FRANKLIN && !chop_picked_up && objective_seen &&
-        CALL(ENTITY_AT_COORD, player, x, y, z, lsz_float(18), lsz_float(18),
-             lsz_float(8), 0, 1, 0) && recruit_chop(time, player)) {
+        (at_vinewood || CALL(ENTITY_AT_COORD, player, x, y, z, lsz_float(18), lsz_float(18),
+                             lsz_float(8), 0, 1, 0)) && recruit_chop(time, player, at_vinewood)) {
+        lsz_trace_event("ruta: Chop recogido en %s", at_vinewood ? "Vinewood" : "Strawberry");
         chop_picked_up = true;
     }
 

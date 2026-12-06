@@ -1,4 +1,10 @@
-# Los Santos Zombi V2.27
+# Los Santos Zombi V2.30
+
+**V2.30:** el viaje a Sandy Shores ya no usa cámara cinematográfica (era lo que colgaba el juego con Trevor):
+el jugador mira el paisaje libremente mientras el personaje conduce. La conducción va más despacio (28 m/s),
+si el coche se queda atascado 5 s se repite la orden hasta 3 veces, y si cae al agua el viaje se cancela.
+Franklin ya inicia la autoconducción desde la mansión de Vinewood: Chop aparece a su lado.
+La cámara sigue en el código y solo se compila con `-DLSZ_SCENE_CAMERA`.
 
 **V2.27:** el registro ampliado ya no crece sin parar (la V2.26 llegó a 68 MB y daba lag): los pasos solo se anotan
 cada 100 ms, con un máximo de 400 por ventana y 20 000 por sesión, y la palanca y las ventanas del mando solo cuentan

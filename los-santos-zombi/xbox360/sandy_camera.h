@@ -19,6 +19,7 @@
 #define SCENE_APPROACH UINT32_C(0x82DE5F48)
 #define SCENE_CLEAR_TASK UINT32_C(0x82DE6500)
 #define SCENE_ENTITY_SPEED UINT32_C(0x82D777F8)
+#define SCENE_IN_WATER UINT32_C(0x82D77D60)
 enum {
     BRAKE_FOR_TRAFFIC = 1, BRAKE_FOR_PEDS = 2, AVOID_MOVING_CARS = 4,
     AVOID_PARKED_CARS = 8, AVOID_PEDS = 16, AVOID_OBJECTS = 32, CHANGE_LANES = 262144,
@@ -55,7 +56,11 @@ static bool scene_alive(uint32_t entity)
 #define LSZ_STEP(name) ((void)0)
 #endif
 
-/* Versión de prueba «SinCamara»: el viaje se hace sin la cámara de la cinemática (para aislar fallos). */
+/* V2.30: el viaje se hace SIN la cámara de la cinemática (la cámara colgaba el juego con Trevor y el jugador
+ * prefiere ver el paisaje). Para volver a probarla, compilar con -DLSZ_SCENE_CAMERA. */
+#ifndef LSZ_SCENE_CAMERA
+#define LSZ_NO_SCENE_CAMERA
+#endif
 #ifdef LSZ_NO_SCENE_CAMERA
 #define LSZ_DUMMY_CAMERA UINT32_C(1)
 #endif
@@ -120,6 +125,17 @@ static void scene_radio_off(uint32_t time, uint32_t car)
     arrival_scene.radio_at = time + 2000u;
 }
 
+/* V2.30: 28 m/s (unos 100 km/h) para los dos; antes 44 (Franklin) y 38 (Trevor) y no le daba tiempo a esquivar. */
+#define SCENE_SPEED_MS 28.0f
+
+static uint32_t scene_slow_since, scene_retries;
+
+static void scene_order_drive(uint32_t player, uint32_t car)
+{
+    (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
+               lsz_float(SCENE_SPEED_MS), ROAD_STYLE, lsz_float(5));
+}
+
 static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
 {
     lsz_trace_window(30000);  // 30 s de pasos detallados desde que empieza el viaje.
@@ -128,12 +144,12 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     arrival_scene.car = car;
     arrival_scene.start = time;
     arrival_scene.scripted_task = true;
+    scene_slow_since = scene_retries = 0;
     scene_radio_off(time, car);
     lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
     lsz_travel_audio_set(true);
     lsz_trace_event("viaje: orden de conducir hasta Sandy (conductor %08X, vehiculo %08X)", (unsigned)player, (unsigned)car);
-    (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
-               lsz_float(CALL(PED_MODEL, player) == FRANKLIN ? 44.0f : 38.0f), ROAD_STYLE, lsz_float(5));
+    scene_order_drive(player, car);
     lsz_trace_event("viaje: orden de conducir aceptada");
     return true;
 }
@@ -200,6 +216,28 @@ static int scene_tick(uint32_t time, uint32_t player)
     if (!arrival_scene.parked) {
         if (elapsed >= DRIVE_TIMEOUT || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
             return -1;
+        // Al agua: se cancela el viaje y el jugador recupera el control.
+        if (CALL(SCENE_IN_WATER, car)) {
+            lsz_trace_event("viaje: el vehiculo cayo al agua; se cancela");
+            return -1;
+        }
+        // Atascado: si va casi parado 5 s sin haber llegado, se repite la orden; tras 3 intentos, se cancela.
+        if (!arrival_scene.final_leg) {
+            if (CALL(SCENE_ENTITY_SPEED, car) <= lsz_float(1.5f)) {
+                if (!scene_slow_since) scene_slow_since = time ? time : 1;
+                else if ((int32_t)(time - scene_slow_since) >= 5000) {
+                    scene_slow_since = 0;
+                    if (++scene_retries > 3) {
+                        lsz_trace_event("viaje: atascado tras 3 intentos; se cancela");
+                        return -1;
+                    }
+                    lsz_trace_event("viaje: atascado; se repite la orden de conducir (intento %u)", (unsigned)scene_retries);
+                    scene_order_drive(player, car);
+                }
+            } else {
+                scene_slow_since = 0;
+            }
+        }
         LSZ_STEP("escena: radio");
         if ((int32_t)(time - arrival_scene.radio_at) >= 0) scene_radio_off(time, car);
         LSZ_STEP("escena: conduccion");

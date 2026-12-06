@@ -1,3 +1,4 @@
+#define LSZ_SCENE_CAMERA 1
 #define LSZ_SEAT_SETTLE_MS 0
 #include "../phase_one.h"
 
@@ -87,7 +88,7 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         return 0;
     case SCENE_DRIVE_TO:
         assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==262207);
-        assert(args[5]==(args[2]==lsz_float(1745) ? lsz_float(game.model==FRANKLIN ? 44 : 38) : lsz_float(9)));
+        assert(args[5]==(args[2]==lsz_float(1745) ? lsz_float(28) : lsz_float(9)));
         ++drive_orders;
         return 0;
     case LSZ_PED_IN_VEHICLE: return seated;
@@ -98,6 +99,7 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         assert(count == 8 && args[0] == PLAYER && args[4] == lsz_float(1));
         return ++walks;
     case SCENE_CLEAR_TASK: ++stopped; return 0;
+    case SCENE_IN_WATER: return 0;
     case SCENE_ENTITY_SPEED: return ahead ? lsz_float(16) : 0;
     case SCENE_SPEED: assert(args[1]==0); return 0;
     case SCENE_CONTROL: return 0;
@@ -107,6 +109,8 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case ENTITY_AT_COORD:
         if (args[0]==99) return !ahead;
         assert(count == 10 && args[0] == PLAYER);
+        // V2.30: también se pregunta por la mansión de Vinewood (x = 7); en estas pruebas Franklin no está allí.
+        if (args[1] == lsz_float(7.0f)) return 0;
         assert(args[1] == lsz_float(-14.38f));
         return game.at_home;
     case LSZ_PED_NEARBY: {
