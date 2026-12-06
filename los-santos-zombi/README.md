@@ -1,4 +1,11 @@
-# Los Santos Zombi V2.39
+# Los Santos Zombi V2.40
+
+**V2.40:** gasolina, con el mismo sistema que Aether 360 (`shared/fuel_core.h`). Después de llegar a Sandy Shores
+cada vehículo gasta según su clase y su velocidad; al final el motor tose y, vacío, se apaga. Los autos que encuentras
+traen poca (del 5 al 45 %); el del viaje llega con el 70 %. Indicador abajo a la derecha e iconos de las 27
+gasolineras en el mapa. Bájate junto a un surtidor con tu vehículo cerca y pulsa **cruceta derecha**: el personaje
+sostiene la manguera y el tanque sube un 1 % cada 0,15 s. Gratis: en el apocalipsis no queda nadie que cobre. Para al
+llenarse, al pulsar otra vez la cruceta derecha o al alejarte.
 
 **V2.39:** una canción para cada personaje en el viaje: «Iron and Pine» para Franklin (`Music/LSZ-Franklin.pcm`)
 y «White Knuckle Grip» para Trevor (`Music/LSZ-Trevor.pcm`), normalizadas a -14 LUFS. Si falta la de un personaje

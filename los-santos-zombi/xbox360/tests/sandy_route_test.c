@@ -56,6 +56,7 @@ static bool seated, music;
 void lsz_travel_audio_set(bool playing) { music = playing; }
 static unsigned song = 99;
 void lsz_travel_audio_song(unsigned which) { song = which; }
+void lsz_fuel_set(uint32_t car, unsigned percent) { (void)car; (void)percent; }
 bool lsz_scene_cast(uint32_t *a, uint32_t *b) { ++casts; *a=INFECTED; *b=CIVILIAN; return true; }
 void lsz_scene_release(uint32_t a, uint32_t b) { (void)a; (void)b; }
 void lsz_scene_run(uint32_t a, uint32_t b) { assert(a==INFECTED && b==CIVILIAN); ++runs; }

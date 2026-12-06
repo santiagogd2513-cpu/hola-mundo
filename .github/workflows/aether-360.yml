@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'aether-360/**'
+      - 'shared/**'
       - '.github/workflows/aether-360.yml'
   workflow_dispatch:
 

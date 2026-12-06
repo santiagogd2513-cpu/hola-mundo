@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'los-santos-zombi/**'
+      - 'shared/**'
       - '.github/workflows/los-santos-zombi.yml'
   workflow_dispatch:
 

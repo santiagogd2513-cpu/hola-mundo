@@ -25,7 +25,7 @@ ifeq ($(TRAVEL_PCM),1)
 TRAVEL_AUDIO_DEFINE := -DLSZ_ENABLE_TRAVEL_PCM
 endif
 ifeq ($(PHASE_ONE),1)
-PHASE_PARTS := $(BUILD_DIR)/phase_one.o $(BUILD_DIR)/refuges.o $(BUILD_DIR)/storage.o $(BUILD_DIR)/travel_audio.o $(BUILD_DIR)/trace.o
+PHASE_PARTS := $(BUILD_DIR)/phase_one.o $(BUILD_DIR)/refuges.o $(BUILD_DIR)/storage.o $(BUILD_DIR)/travel_audio.o $(BUILD_DIR)/trace.o $(BUILD_DIR)/fuel.o
 PHASE_DEFINE := -DLSZ_PHASE_ONE
 override HEADERS += phase_one.h storage.h travel_audio.h sandy_route.h sandy_camera.h trace.h
 endif
@@ -47,7 +47,7 @@ $(BUILD_DIR)/$(NAME).o: $(SOURCE) $(HEADERS) | check-tools
 		-fno-tree-loop-distribute-patterns -std=gnu17 -O2 -Wall -Wextra -Werror \
 		$(PHASE_DEFINE) $(EXTRA_CFLAGS) -I"$(XSDK_DIR_ABS)/include" -c "$<" -o "$@"
 
-$(BUILD_DIR)/phase_one.o $(BUILD_DIR)/refuges.o $(BUILD_DIR)/storage.o $(BUILD_DIR)/travel_audio.o $(BUILD_DIR)/trace.o: $(BUILD_DIR)/%.o: %.c phase_one.h storage.h travel_audio.h pickup_hold.h parkour.h zombie_clips.h trace.h | check-tools
+$(BUILD_DIR)/phase_one.o $(BUILD_DIR)/refuges.o $(BUILD_DIR)/storage.o $(BUILD_DIR)/travel_audio.o $(BUILD_DIR)/trace.o $(BUILD_DIR)/fuel.o: $(BUILD_DIR)/%.o: %.c phase_one.h storage.h travel_audio.h pickup_hold.h parkour.h zombie_clips.h trace.h ../../shared/fuel_core.h | check-tools
 	mkdir -p "$(BUILD_DIR)"
 	"$(C_COMPILER)" -mcpu=cell -fno-pic -msoft-float -mno-altivec \
 		-fno-tree-loop-distribute-patterns -std=gnu17 -Os -Wall -Wextra -Werror \

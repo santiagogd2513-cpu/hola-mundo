@@ -52,4 +52,12 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick);
 void lsz_refuge_pause(void);
 void lsz_refuge_reset(void);
 
+/* V2.40: gasolina (fuel.c, con shared/fuel_core.h). */
+bool lsz_fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
+void lsz_fuel_reset(void);
+void lsz_fuel_pause(void);
+void lsz_fuel_set(uint32_t car, unsigned percent);
+bool lsz_fuel_prompting(void);
+void lsz_fuel_update(uint32_t time, uint32_t player);
+
 #endif

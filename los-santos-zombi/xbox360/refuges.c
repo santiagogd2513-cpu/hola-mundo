@@ -966,6 +966,8 @@ static void show_circle(LszVector at)
 static void show_interaction(uint32_t time, uint32_t player, unsigned home, bool cargo_action,
                              bool push_action)
 {
+    // V2.40: junto a un surtidor manda la indicación de la gasolina.
+    if (lsz_fuel_prompting()) return;
     unsigned hint = 0;
     if (push_vehicle && (push_action || !focused.entity)) {
         show_circle(push_marker);

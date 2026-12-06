@@ -1,5 +1,14 @@
 # Aether 360
 
+**Novedades de la V1.7**
+
+- Gasolina (fase 2): gasolineras. Bájate junto a un surtidor con tu vehículo cerca (a menos de 8 m) y pulsa
+  **cruceta derecha**: el personaje se gira al auto, sostiene la manguera y el tanque sube un 1 % cada 0,15 s
+  (de vacío a lleno, unos 15 s). Para al llenarse, al pulsar otra vez la cruceta derecha, al alejarte o si se acaba
+  el dinero. Precio: gasolina $1 y diésel $2 por cada 1 %, del dinero del personaje (Michael, Franklin o Trevor).
+  Iconos de las 27 gasolineras en el mapa (opción «Gasolineras en el mapa»). Barcos, helicópteros y aviones se
+  cargarán en la fase 3. El sistema de gasolina es el mismo que usa Los Santos Zombi (`shared/fuel_core.h`).
+
 **Novedades de la V1.6**
 
 - Gasolina (fase 1), en la nueva página «Gasolina» del menú principal. Cada vehículo guarda su nivel (los que te
@@ -23,7 +32,7 @@
   - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
   - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
 
-Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.6-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.7-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
 
 Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
 
@@ -37,7 +46,7 @@ Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba
 make XSDK_DIR=/ruta/lsz-xsdk XSDK_TOOLCHAIN=/ruta/al/toolchain
 ```
 
-El ejecutable queda en `build/Aether360-V1.6-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
+El ejecutable queda en `build/Aether360-V1.7-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
 
 ## Vehículos y tráfico
 

@@ -43,6 +43,8 @@ PREVIEW_NATIVES(ADDRESS)
 GAMEPLAY_NATIVES(ADDRESS)
 #undef ADDRESS
 
+static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
+
 static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
 {
 #define CHECK(name, address, hash) if (!exact_code(name, hash)) return false;
@@ -51,7 +53,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     PREVIEW_NATIVES(CHECK)
     GAMEPLAY_NATIVES(CHECK)
 #undef CHECK
-    return true;
+    return fuel_signatures(exact_code);
 }
 
 enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL };
@@ -285,7 +287,8 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else if (menu.row == 1) fuel.hud = !fuel.hud;
         else if (menu.row == 2) fuel.mode = (enum FuelMode)((fuel.mode + 1) % 3);
         else if (menu.row == 3) fuel_fill_current();
-        else fuel.infinite = !fuel.infinite;
+        else if (menu.row == 4) fuel.infinite = !fuel.infinite;
+        else fuel.blips = !fuel.blips;
         break;
     case WORLD: page_open(menu.row == 2 ? TRAFFIC : menu.row ? CLOCK : WEATHER); break;
     case PLAYER:
@@ -473,7 +476,7 @@ static void draw_menu(uint32_t elapsed)
         case FUEL:
             label = fuel_rows[i];
             if (i == 2) value = fuel_mode_names[fuel.mode];
-            else if (i != 3) value = (i == 0 ? fuel.enabled : i == 1 ? fuel.hud : fuel.infinite) ? "Sí" : "No";
+            else if (i != 3) value = (i == 0 ? fuel.enabled : i == 1 ? fuel.hud : i == 4 ? fuel.infinite : fuel.blips) ? "Sí" : "No";
             break;
         case WEAPONS: label = i == 0 ? "Dar todas las armas" : i == 1 ? "Balas" : weapon_groups[i - 2]; break;
         case ARM_LIST:
@@ -533,6 +536,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == TELEPORT ? "A: ir   B: volver" :
                        menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
+                                            menu.row == 5 ? "Iconos de las 27 gasolineras" :
                                             "A: elegir   B: volver") :
                        menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) ? "RB: paso grande   A: restablecer" :
                        menu.page == CLOCK ? "Cruceta: ajustar   B: volver" : "A: elegir   B: volver";
@@ -559,8 +563,7 @@ static void menu_frame(uint32_t time)
     mechanics_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
     travel_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
     ammo_tick(time, connected && !menu.open);
-    fuel_tick(time);
-    fuel_hud();
+    fuel_frame(time, CALL0(PLAYER_PED_ID), connected ? state.gamepad.buttons : 0, connected && !menu.open);
     if (!menu.open || menu.page != CATALOG) preview_clear();
     if (!menu.open) return;
     static const uint8_t controls[] = {22, 23, 27, 29, 37, 44, 73, 74, 75, 85, 172, 173, 174, 175, 201, 202};
