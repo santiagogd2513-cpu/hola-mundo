@@ -66,6 +66,8 @@ jobs:
           python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Trevor-Asphalt-Teeth.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Trevor.pcm'
           python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Franklin-Keys-Against-the-Brick.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Franklin.pcm'
           python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Michael-Asphalt-and-Palm-Trees.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Michael.pcm'
+          # V2.51: «Cómo quedó todo» («As the Sky Collapses»)
+          python3 audio/build_travel_pcm.py audio/LSZ-Presentacion-As-the-Sky-Collapses.mp3 'release/LSZ Music and Sounds/Music/LSZ-Presentacion.pcm'
           echo 'Aqui iran los sonidos del juego que use el mod (zombis, etc.).' > 'release/LSZ Music and Sounds/Sounds/LEEME.txt'
           echo 'Aqui iran los efectos de sonido.' > 'release/LSZ Music and Sounds/Effects/LEEME.txt'
           cp xbox360/build/LosSantosZombi-TU0.xex release/

@@ -52,6 +52,9 @@ static struct {
     bool said_door, said_alive;
     /* V2.50: el encuentro */
     unsigned clones, visible, frozen, speeches, clock, deleted, chop_runs;
+    /* V2.51: la presentación */
+    unsigned focus, titles, blacks;
+    bool foggy, player_frozen, player_invincible;
     char text[256], objective[256], help[256], said[2048];
 } game;
 
@@ -72,12 +75,20 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         ++game.chop_spawns; assert(args[1] == CHOP_MODEL); return CHOP;
     case MEET_CLONE: assert(args[0] == PLAYER); return CLONE_BASE + ++game.clones;
     case MEET_VISIBLE: if (args[1]) ++game.visible; return 0;
-    case MEET_FREEZE: if (args[1]) ++game.frozen; else if (game.frozen) --game.frozen; return 0;
+    case SHOW_FOCUS: ++game.focus; return 0;
+    case SHOW_WEATHER: game.foggy = strcmp((const char *)PTR(args[0]), "FOGGY") == 0; return 0;
+    case SHOW_CLEAR_WEATHER: game.foggy = false; return 0;
+    case SHOW_TEXT_BEGIN: ++game.titles; return 0;
+    case DRAW_BOX: if (args[3] == bits(1.0f) && args[7] == 255) ++game.blacks; return 0;
+    case MEET_FREEZE:
+        if (args[0] == PLAYER) { game.player_frozen = args[1] != 0; return 0; }
+        if (args[1]) ++game.frozen; else if (game.frozen) --game.frozen; return 0;
     case MEET_SPEECH: assert(strncmp((const char *)PTR(args[1]), "GENERIC_", 8) == 0); ++game.speeches; return 0;
     case MEET_CLOCK: game.clock = args[0]; return 0;
     case MEET_DELETE_PED: ++game.deleted; *(uint32_t *)PTR(args[0]) = 0; return 0;
     case INVINCIBLE:
         if (args[0] > CLONE_BASE) return 0;
+        if (args[0] == PLAYER) { game.player_invincible = args[1] != 0; return 0; }
         if (args[0] == AMANDA || args[0] == JIMMY) { game.family_guarded = args[1] != 0; return 0; }
         assert(args[0] == CHOP); game.invincible = args[1] != 0; return 0;
     case IN_AIR: return game.in_air;
@@ -694,9 +705,32 @@ int main(void)
     run(&time, meet_song + 33200, 0);  // el chiste, en el bajón de la canción
     assert(strstr(game.said, "~o~Trevor:~s~ Gratis. Por fin algo bueno del apocalipsis."));
     run(&time, meet_song + 61000, 0);
-    assert(escape.stage == ESCAPE_DONE && escape.meet_done && !game.rendering && game.live_cams == 0 && !game.music);
-    assert(strstr(game.objective, "Los tres llegaron a Paleto Bay") && game.speeches == 7 && game.interps == 8);
+    assert(escape.stage == ESCAPE_SHOWCASE && escape.meet_done && game.speeches == 7 && game.interps == 9);  // 8 del encuentro + la primera de la presentación
     assert(!game.family_guarded && !game.invincible);
+
+    /* V2.51: «Cómo quedó todo», de noche con niebla; Tracey sigue en la pista (la dejó). */
+    assert(game.music && game.song == LSZ_SONG_SHOWCASE && game.clock == 21 && game.foggy);
+    assert(game.player_frozen && game.player_invincible);
+    const uint32_t show_song = escape.song_start;
+    const unsigned show_booms = game.explosions, infected_before = game.infected;
+    run(&time, show_song + 20900, 0);
+    assert(escape.shot == 1 && game.focus == 2 && game.rendering);  // Paleto y el Chiliad, con el piano
+    run(&time, show_song + 21200, 0);
+    assert(escape.shot == 2 && game.explosions == show_booms + 3);  // el golpe de entrada: Grapeseed ardiendo
+    run(&time, show_song + 32000, 0);
+    assert(escape.shot == 3 && game.infected == infected_before + 1);  // Tracey en la pista
+    run(&time, show_song + 64100, 0);
+    assert(escape.shot == 6);  // el clímax: Los Santos
+    run(&time, show_song + 85100, 0);
+    assert(escape.shot == 11 && game.focus == 12 && game.exploded_cars >= 1);  // el Maze Bank; el avión ardió
+    run(&time, show_song + 94000, 0);
+    assert(game.titles == 0 && game.blacks > 0);
+    run(&time, show_song + 97000, 0);
+    assert(game.titles > 0 && escape.shot == SHOW_TITLE_SHOT);
+    run(&time, show_song + 107500, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.showcase_done && !game.rendering && game.live_cams == 0 && !game.music);
+    assert(strstr(game.objective, "Los tres llegaron a Paleto Bay") && !game.foggy && !game.player_frozen);
+    assert(!game.player_invincible);
     run(&time, time + 10000, 0);
     assert(escape.stage == ESCAPE_DONE && !game.rendering);  // no se repite
 
@@ -726,7 +760,11 @@ int main(void)
     assert(!game.chop_in && strstr(game.said, "Mira, el perro llego antes que tu."));
     assert(strstr(game.said, "~p~Amanda:~s~ La esperamos... de verdad que la esperamos.") && !strstr(game.said, "princesa"));
     run(&time, time + 100, BUTTON_B);
-    assert(escape.stage == ESCAPE_DONE && escape.meet_done && !game.rendering && game.live_cams == 0 && !game.music);
+    assert(escape.stage == ESCAPE_SHOWCASE && escape.meet_done && game.song == LSZ_SONG_SHOWCASE);  // sigue la presentación
+    run(&time, time + 1500, 0);
+    run(&time, time + 100, BUTTON_B);  // B también salta la presentación
+    assert(escape.stage == ESCAPE_DONE && escape.showcase_done && !game.rendering && game.live_cams == 0 && !game.music);
+    assert(!game.foggy && !game.player_frozen && game.focus == 1);
 
     /* Trevor el último, sin Jimmy; pausa a mitad: se devuelve la cámara y el encuentro se da por terminado. */
     setup();
@@ -774,7 +812,7 @@ int main(void)
            "a la 1:17, Tracey en la pista y la decision, despegue con el climax, Los Santos, aterrizaje en McKenzie, "
            "el carro sin puerta, la familia, pausas y reintento: OK\n");
     printf("Encuentro en Paleto Bay: el que llega espera (clon), mientras tanto y cambio de personaje, las tres "
-           "llegadas con su cancion, subtitulos de colores, Tracey, Jimmy, el chiste en el bajon, saltar y pausa: OK\n");
+           "llegadas con su cancion, subtitulos de colores, Tracey, Jimmy, el chiste en el bajon, saltar y pausa; presentacion de noche con niebla, 12 tomas, negro y titulo: OK\n");
     printf("Huida de Franklin: Buffalo, Chop invencible, entrada con la cancion, zombis al camino, frenar, barricada "
            "en camara lenta, Chop salta en la pausa de la cancion, vuelve, frase, Paleto, pausas y reintento: OK\n");
     return 0;

@@ -16,7 +16,8 @@ enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2,
        LSZ_SONG_MICHAEL_ESCAPE = 5,   // V2.49: la huida de Michael; también una sola vez
        LSZ_SONG_MEET_TREVOR = 6,      // V2.50: el encuentro en Paleto Bay según quién llega último; una sola vez
        LSZ_SONG_MEET_FRANKLIN = 7,
-       LSZ_SONG_MEET_MICHAEL = 8 };
+       LSZ_SONG_MEET_MICHAEL = 8,
+       LSZ_SONG_SHOWCASE = 9 };       // V2.51: «Cómo quedó todo»; una sola vez
 void lsz_travel_audio_song(unsigned song);
 
 #endif

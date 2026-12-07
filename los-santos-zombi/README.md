@@ -1,4 +1,17 @@
-# Los Santos Zombi V2.50
+# Los Santos Zombi V2.51
+
+**V2.51:** «Cómo quedó todo», la presentación del mod, con su canción («As the Sky Collapses»,
+`Music\LSZ-Presentacion.pcm`, 1:47, suena una sola vez). Empieza justo después del encuentro de Paleto Bay (también si
+el encuentro se salta con B; no si se cortó por una pausa o una muerte). De noche (21:30) y con niebla. Doce tomas
+lejanas al ritmo de la canción: Paleto Bay con los tres en la gasolinera, el Chiliad (piano), Grapeseed ardiendo (el
+golpe de entrada, 0:21), el aeródromo de Sandy (Tracey en la pista si la dejaste), el cráter del cañón, el letrero de
+Vinewood ardiendo, y en el clímax (1:04-1:25) Los Santos en llamas: el centro, la autopista, la mansión de Michael,
+Forum Drive y un avión ardiendo en el aeropuerto. Después la cámara se aleja del Maze Bank, la pantalla se va a negro
+(1:33) y con el golpe final (1:36) aparece «LOS SANTOS ZOMBI» en rojo, con la letra de los títulos de GTA. El juego carga
+la zona donde mira cada toma; para tapar la carga, cada toma entra desde negro en medio segundo. Mientras dura, el
+jugador, los clones, Chop y la familia quedan quietos y protegidos. Al terminar se devuelven la cámara, el clima y todo
+lo demás. B la salta. Pendiente de probar en la consola: los puntos exactos de cada toma y cuánto tarda en cargar cada
+zona.
 
 **V2.50:** el encuentro de los tres en la gasolinera de la entrada de Paleto Bay. Las huidas ahora terminan en esa
 gasolinera. El que llega sin ser el último se queda esperando: un clon con su misma ropa (Chop junto a Franklin; Amanda

@@ -221,6 +221,7 @@ static bool open_song(void)
 #define MEET_TREVOR_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Encuentro-Trevor.pcm",
 #define MEET_FRANKLIN_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Encuentro-Franklin.pcm",
 #define MEET_MICHAEL_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Encuentro-Michael.pcm",
+#define SHOWCASE_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Presentacion.pcm",
     static const char *const trevor_first[] = { SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
     static const char *const franklin_first[] = { SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
     static const char *const michael_first[] = { SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
@@ -234,6 +235,9 @@ static bool open_song(void)
     static const char *const meet_trevor_first[] = { SOUND_ROOTS(MEET_TREVOR_TRACK) SOUND_ROOTS(ESCAPE_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TRACK) };
     static const char *const meet_franklin_first[] = { SOUND_ROOTS(MEET_FRANKLIN_TRACK) SOUND_ROOTS(FRANKLIN_ESCAPE_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(TRACK) };
     static const char *const meet_michael_first[] = { SOUND_ROOTS(MEET_MICHAEL_TRACK) SOUND_ROOTS(MICHAEL_ESCAPE_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TRACK) };
+    /* V2.51: la presentación; si falta, la del encuentro de Michael (la más tranquila). */
+    static const char *const showcase_first[] = { SOUND_ROOTS(SHOWCASE_TRACK) SOUND_ROOTS(MEET_MICHAEL_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TRACK) };
+#undef SHOWCASE_TRACK
 #undef MEET_TREVOR_TRACK
 #undef MEET_FRANKLIN_TRACK
 #undef MEET_MICHAEL_TRACK
@@ -254,13 +258,15 @@ static bool open_song(void)
                              : choice == LSZ_SONG_MICHAEL_ESCAPE ? michael_escape_first
                              : choice == LSZ_SONG_MEET_TREVOR ? meet_trevor_first
                              : choice == LSZ_SONG_MEET_FRANKLIN ? meet_franklin_first
-                             : choice == LSZ_SONG_MEET_MICHAEL ? meet_michael_first : trevor_first;
+                             : choice == LSZ_SONG_MEET_MICHAEL ? meet_michael_first
+                             : choice == LSZ_SONG_SHOWCASE ? showcase_first : trevor_first;
     _Static_assert(sizeof escape_first == sizeof trevor_first, "misma cantidad de rutas");
     _Static_assert(sizeof franklin_escape_first == sizeof trevor_first, "misma cantidad de rutas");
     _Static_assert(sizeof michael_escape_first == sizeof trevor_first, "misma cantidad de rutas");
     _Static_assert(sizeof meet_trevor_first == sizeof trevor_first, "misma cantidad de rutas");
     _Static_assert(sizeof meet_franklin_first == sizeof trevor_first, "misma cantidad de rutas");
     _Static_assert(sizeof meet_michael_first == sizeof trevor_first, "misma cantidad de rutas");
+    _Static_assert(sizeof showcase_first == sizeof trevor_first, "misma cantidad de rutas");
     song_once = choice >= LSZ_SONG_TREVOR_ESCAPE;  // huidas y encuentros: una sola vez
     for (unsigned i = 0; i < COUNT; ++i) {
         HANDLE file = 0;

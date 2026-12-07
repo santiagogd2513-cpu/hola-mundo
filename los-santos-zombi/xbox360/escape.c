@@ -164,6 +164,19 @@
 #define MEET_CLOCK UINT32_C(0x82D5A608)               // SET_CLOCK_TIME                    0x6190e95d
 #define MEET_CALM UINT32_C(0x82DFEB50)                // SET_BLOCKING_OF_NON_TEMPORARY_EVENTS 0xc128253b
 #define MEET_SPEECH UINT32_C(0x82D6CB98)              // PLAY_PED_AMBIENT_SPEECH_NATIVE    0xa34ec273
+/* V2.51: «Cómo quedó todo» */
+#define SHOW_CAM_COORD UINT32_C(0x82D588C8)           // SET_CAM_COORD                     0xea4a4dc8
+#define SHOW_FOCUS UINT32_C(0x82DB6278)               // SET_FOCUS_POS_AND_VEL             0xce0072d5
+#define SHOW_CLEAR_FOCUS UINT32_C(0x82D9FF00)         // CLEAR_FOCUS                       0xb630a8e7
+#define SHOW_WEATHER UINT32_C(0x82D66208)             // SET_WEATHER_TYPE_NOW_PERSIST      0x5a4730cc
+#define SHOW_CLEAR_WEATHER UINT32_C(0x82D50BE8)       // CLEAR_WEATHER_TYPE_PERSIST        0xc6ced182
+#define SHOW_TEXT_FONT UINT32_C(0x82D616B8)           // SET_TEXT_FONT                     0xc6d99d9a
+#define SHOW_TEXT_SCALE UINT32_C(0x82D615E8)          // SET_TEXT_SCALE                    0x690be2ac
+#define SHOW_TEXT_COLOUR UINT32_C(0x82D7D078)         // SET_TEXT_COLOUR                   0xac565502
+#define SHOW_TEXT_CENTRE UINT32_C(0x82D61608)         // SET_TEXT_CENTRE                   0xdbb403b9
+#define SHOW_TEXT_BEGIN UINT32_C(0x82D60C00)          // BEGIN_TEXT_COMMAND_DISPLAY_TEXT   0xfc5336a9
+#define SHOW_TEXT_END UINT32_C(0x82D60C10)            // END_TEXT_COMMAND_DISPLAY_TEXT     0xc71d1316
+#define AIRLINER_MODEL UINT32_C(0x3F119114)           // «jet», el avión de pasajeros del aeropuerto
 
 #define TREVOR_MODEL UINT32_C(0x9B810FA2)
 #define PHANTOM_MODEL UINT32_C(0x809AA4CB)
@@ -237,6 +250,11 @@ enum {
     SWITCH_PROMPT_MS = 7000,      // «Mientras tanto, en Sandy Shores...» después de la bienvenida
     LINE_MS = 3200,               // cada subtítulo
     MEET_TIMEOUT_MS = 70000,
+    /* V2.51: «Cómo quedó todo», con «As the Sky Collapses» (1:47) */
+    SHOW_BLACK_MS = 93000,        // negro: la canción casi en silencio
+    SHOW_TITLE_MS = 96000,        // el golpe final y el título
+    SHOW_END_MS = 107000,
+    SHOW_TITLE_SHOT = 100,
 };
 
 enum { WHO_NONE, WHO_TREVOR, WHO_FRANKLIN, WHO_MICHAEL };
@@ -247,7 +265,7 @@ typedef enum {
     ESCAPE_FR_GOTO, ESCAPE_FR_INTRO, ESCAPE_FR_DRIVE, ESCAPE_FR_CHOP_OUT, ESCAPE_FR_FETCH, ESCAPE_FR_CHOP_BACK,
     ESCAPE_MI_GOTO, ESCAPE_MI_INTRO, ESCAPE_MI_FUEL, ESCAPE_MI_READY, ESCAPE_MI_TRACEY, ESCAPE_MI_SWARM,
     ESCAPE_MI_TAKEOFF, ESCAPE_MI_FLY, ESCAPE_MI_REARVIEW, ESCAPE_MI_LAND, ESCAPE_MI_LANDED,
-    ESCAPE_MEET,
+    ESCAPE_MEET, ESCAPE_SHOWCASE,
 } EscapeStage;
 
 /* Puntos aproximados: el más cercano de la red de carreteras se busca en el juego y se anota en el log en metros. */
@@ -463,6 +481,9 @@ static struct {
     uint32_t clone[4], meet_car, arrived_at;
     bool clone_shown[4], meet_done, switch_told;
     MeetLine meet_script[MEET_LINES_MAX];
+    /* V2.51: «Cómo quedó todo» */
+    uint32_t show_jet, show_tracey;
+    bool show_weather, show_jet_model, show_tracey_model, showcase_done;
 } escape;
 
 static bool escape_due(uint32_t time, uint32_t deadline) { return (int32_t)(time - deadline) >= 0; }
@@ -2458,7 +2479,231 @@ static void begin_meet(uint32_t time, uint32_t car)
     set_stage(time, ESCAPE_MEET);
 }
 
-static void finish_meet(uint32_t time, uint32_t player)
+/* ---------------------------------------------------------------- «Cómo quedó todo» (V2.51) */
+
+/* Una toma lejos de los personajes: la cámara va de [from] a [to] mirando a [look], todo en coordenadas del mapa. El
+ * juego carga la zona donde mira la cámara (foco) y no donde está el jugador. */
+typedef struct {
+    float from[3], to[3], look[3], fov;
+    uint16_t ms;
+    uint8_t action;
+} WorldShot;
+enum { SC_NONE, SC_GRAPESEED, SC_TRACEY, SC_CANYON, SC_SIGN, SC_DOWNTOWN, SC_HIGHWAY, SC_MANSION, SC_FORUM, SC_AIRPORT };
+/* Alineado con «As the Sky Collapses»: piano hasta 0:21, el golpe de entrada (Grapeseed), clímax de 1:04 a 1:25 (Los
+ * Santos), se calma (el Maze Bank), negro de 1:33 a 1:36 y el golpe final con el título. */
+static const WorldShot show_shots[] = {
+    {{-60.0f, 6380.0f, 40.0f}, {-40.0f, 6360.0f, 90.0f}, {-94.5f, 6419.6f, 32.0f}, 50.0f, 10000, SC_NONE},      // Paleto
+    {{900.0f, 5250.0f, 600.0f}, {820.0f, 5330.0f, 650.0f}, {501.0f, 5604.0f, 790.0f}, 50.0f, 11000, SC_NONE},   // Chiliad
+    {{1770.0f, 4740.0f, 80.0f}, {1735.0f, 4770.0f, 65.0f}, {1690.0f, 4800.0f, 42.0f}, 50.0f, 10000, SC_GRAPESEED},
+    {{1790.0f, 3320.0f, 60.0f}, {1730.0f, 3280.0f, 48.0f}, {1660.0f, 3232.0f, 41.0f}, 50.0f, 11000, SC_TRACEY},
+    {{380.0f, 2720.0f, 100.0f}, {340.0f, 2690.0f, 85.0f}, {300.0f, 2650.0f, 48.0f}, 50.0f, 10000, SC_CANYON},
+    {{620.0f, 1020.0f, 330.0f}, {650.0f, 1080.0f, 345.0f}, {711.0f, 1198.0f, 345.0f}, 45.0f, 12000, SC_SIGN},
+    {{-300.0f, -1000.0f, 160.0f}, {-230.0f, -950.0f, 150.0f}, {-75.0f, -820.0f, 60.0f}, 55.0f, 4000, SC_DOWNTOWN},
+    {{60.0f, -1300.0f, 90.0f}, {90.0f, -1260.0f, 80.0f}, {150.0f, -1180.0f, 30.0f}, 55.0f, 4000, SC_HIGHWAY},
+    {{-740.0f, 120.0f, 120.0f}, {-770.0f, 150.0f, 105.0f}, {-815.0f, 180.0f, 75.0f}, 50.0f, 4500, SC_MANSION},
+    {{60.0f, -1380.0f, 80.0f}, {30.0f, -1410.0f, 65.0f}, {-14.0f, -1440.0f, 31.0f}, 50.0f, 4000, SC_FORUM},
+    {{-1220.0f, -2940.0f, 70.0f}, {-1270.0f, -2990.0f, 45.0f}, {-1336.0f, -3044.0f, 14.0f}, 50.0f, 4500, SC_AIRPORT},
+    {{-140.0f, -870.0f, 330.0f}, {-420.0f, -1120.0f, 420.0f}, {-75.0f, -818.0f, 300.0f}, 55.0f, 8000, SC_NONE}, // Maze Bank
+};
+
+static void burn(float x, float y, float z)
+{
+    (void)CALL(ADD_EXPLOSION, lsz_float(x), lsz_float(y), lsz_float(z), 9, lsz_float(1.0f), 1, 0, lsz_float(0.0f));
+    (void)CALL(SCRIPT_FIRE, lsz_float(x), lsz_float(y), lsz_float(z), 10, 1);
+}
+
+static void show_action(uint32_t time, uint8_t action, uint32_t player)
+{
+    switch (action) {
+    case SC_GRAPESEED:
+        burn(1690.0f, 4800.0f, 42.0f);
+        burn(1705.0f, 4790.0f, 42.0f);
+        burn(1672.0f, 4815.0f, 42.0f);
+        break;
+    case SC_TRACEY:
+        // Si se quedó en la pista, ahí sigue.
+        if (!escape.left_tracey || !escape.show_tracey_model || !CALL(LSZ_MODEL_LOADED, TRACEY_MODEL)) break;
+        escape.show_tracey = CALL(STORY_PED, 5, TRACEY_MODEL, lsz_float(1640.0f), lsz_float(3225.0f), lsz_float(41.0f),
+                                  lsz_float(AIRFIELD_HEADING), 0, 0);
+        if (escape.show_tracey) (void)lsz_phase_infect(time, escape.show_tracey, player);
+        break;
+    case SC_CANYON:
+        burn(300.0f, 2650.0f, 48.0f);
+        burn(310.0f, 2660.0f, 48.0f);
+        break;
+    case SC_SIGN:
+        burn(700.0f, 1195.0f, 330.0f);
+        burn(725.0f, 1200.0f, 330.0f);
+        burn(750.0f, 1205.0f, 330.0f);
+        break;
+    case SC_DOWNTOWN:
+        for (unsigned i = 0; i < sizeof city_fires / sizeof *city_fires; ++i) burn(city_fires[i].x, city_fires[i].y, city_fires[i].z);
+        break;
+    case SC_HIGHWAY:
+        burn(150.0f, -1180.0f, 30.0f);
+        burn(170.0f, -1200.0f, 30.0f);
+        break;
+    case SC_MANSION:
+        burn(-815.0f, 180.0f, 72.0f);
+        burn(-800.0f, 170.0f, 72.0f);
+        break;
+    case SC_FORUM:
+        burn(-14.0f, -1440.0f, 31.0f);
+        burn(5.0f, -1450.0f, 30.0f);
+        break;
+    case SC_AIRPORT:
+        if (escape.show_jet_model && CALL(LSZ_MODEL_LOADED, AIRLINER_MODEL)) {
+            escape.show_jet = CALL(CREATE_CAR, AIRLINER_MODEL, lsz_float(-1336.0f), lsz_float(-3044.0f), lsz_float(14.0f),
+                                   lsz_float(330.0f), 0, 0);
+            if (escape.show_jet) (void)CALL(EXPLODE_VEHICLE, escape.show_jet, 1, 0);
+        }
+        burn(-1336.0f, -3044.0f, 14.0f);
+        break;
+    default:
+        break;
+    }
+}
+
+static uint32_t world_camera(const float *at, const float *look, float fov)
+{
+    const uint32_t cam = CALL(NEW_CAM, ESCAPE_PTR("DEFAULT_SCRIPTED_CAMERA"), 0);
+    if (!cam || cam == UINT32_MAX) return 0;
+    (void)CALL(SHOW_CAM_COORD, cam, lsz_float(at[0]), lsz_float(at[1]), lsz_float(at[2]));
+    (void)CALL(CAM_LOOK_COORD, cam, lsz_float(look[0]), lsz_float(look[1]), lsz_float(look[2]));
+    (void)CALL(CAM_FOV, cam, lsz_float(fov));
+    return cam;
+}
+
+static void world_shot(uint32_t time, int index, uint32_t player)
+{
+    const WorldShot *shot = &show_shots[index];
+    escape.shot = index;
+    escape.shot_since = time;
+    (void)CALL(SHOW_FOCUS, lsz_float(shot->look[0]), lsz_float(shot->look[1]), lsz_float(shot->look[2]), 0, 0, 0);
+    show_action(time, shot->action, player);
+    const uint32_t from = world_camera(shot->from, shot->look, shot->fov);
+    const uint32_t to = from ? world_camera(shot->to, shot->look, shot->fov) : 0;
+    cine_destroy(&escape.cam);
+    cine_destroy(&escape.cam_to);
+    escape.cam = from;
+    escape.cam_to = to;
+    lsz_trace_event("presentacion: toma %d (camaras %08X -> %08X)", index, (unsigned)from, (unsigned)to);
+    if (!from) return;
+    (void)CALL(CAM_ACTIVE, from, 1);
+    if (!escape.rendering) {
+        (void)CALL(CAM_RENDER, 1, 0, 0, 1, 0);
+        escape.rendering = true;
+    }
+    if (to) (void)CALL(CAM_INTERP, to, from, shot->ms, 1, 1);
+}
+
+/* Todo quieto y protegido mientras la cámara anda lejos: el jugador, los clones, Chop y la familia. */
+static void hold_everyone(uint32_t player, bool on)
+{
+    (void)CALL(MEET_FREEZE, player, on ? 1 : 0);
+    (void)CALL(INVINCIBLE, player, on ? 1 : 0);
+    for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+        if (alive(escape.clone[who])) (void)CALL(MEET_FREEZE, escape.clone[who], on ? 1 : 0);
+    }
+    if (chop_alive()) (void)CALL(MEET_FREEZE, escape.chop, on ? 1 : 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        if (family_alive(i)) (void)CALL(MEET_FREEZE, escape.family[i], on ? 1 : 0);
+    }
+}
+
+static void begin_showcase(uint32_t time, uint32_t player)
+{
+    cine_stop();
+    hold_everyone(player, true);
+    (void)CALL(MEET_CLOCK, 21, 30, 0);  // de noche
+    (void)CALL(SHOW_WEATHER, ESCAPE_PTR("FOGGY"));
+    escape.show_weather = true;
+    if (escape.left_tracey) {
+        (void)CALL(LSZ_REQUEST_MODEL, TRACEY_MODEL);
+        escape.show_tracey_model = true;
+    }
+    (void)CALL(LSZ_REQUEST_MODEL, AIRLINER_MODEL);
+    escape.show_jet_model = true;
+    lsz_travel_audio_song(LSZ_SONG_SHOWCASE);
+    lsz_travel_audio_set(true);
+    escape.song_start = time;
+    escape.shot = -1;
+    lsz_trace_event("presentacion: «Como quedo todo» con su cancion");
+    set_stage(time, ESCAPE_SHOWCASE);
+}
+
+static void finish_showcase(uint32_t time, uint32_t player)
+{
+    cine_stop();
+    lsz_travel_audio_set(false);
+    (void)CALL0(SHOW_CLEAR_FOCUS);
+    if (escape.show_weather) (void)CALL0(SHOW_CLEAR_WEATHER);
+    escape.show_weather = false;
+    hold_everyone(player, false);
+    release_entity(&escape.show_jet);
+    release_entity(&escape.show_tracey);
+    if (escape.show_jet_model) (void)CALL(LSZ_RELEASE_MODEL, AIRLINER_MODEL);
+    if (escape.show_tracey_model) (void)CALL(LSZ_RELEASE_MODEL, TRACEY_MODEL);
+    escape.show_jet_model = escape.show_tracey_model = false;
+    escape.showcase_done = true;
+    escape_objective("Los tres llegaron a Paleto Bay. Por ahora, estan a salvo.");
+    lsz_trace_event("presentacion: terminada");
+    set_stage(time, ESCAPE_DONE);
+}
+
+static void draw_title(uint32_t since)
+{
+    const uint32_t alpha = since >= 1500u ? 255u : since * 255u / 1500u;  // aparece en 1,5 s
+    (void)CALL(SHOW_TEXT_FONT, 7);  // la letra de los títulos de GTA
+    (void)CALL(SHOW_TEXT_SCALE, lsz_float(1.0f), lsz_float(1.6f));
+    (void)CALL(SHOW_TEXT_COLOUR, 190, 20, 20, alpha);
+    (void)CALL(SHOW_TEXT_CENTRE, 1);
+    (void)CALL(SHOW_TEXT_BEGIN, ESCAPE_PTR("STRING"));
+    (void)CALL(TEXT_ADD, ESCAPE_PTR("LOS SANTOS ZOMBI"));
+    (void)CALL(SHOW_TEXT_END, lsz_float(0.5f), lsz_float(0.4f), 0);
+}
+
+static void black(uint32_t alpha)
+{
+    (void)CALL(DRAW_BOX, lsz_float(0.5f), lsz_float(0.5f), lsz_float(1.0f), lsz_float(1.0f), 0, 0, 0, alpha);
+}
+
+static void showcase_frame(uint32_t time, uint32_t player, uint16_t buttons)
+{
+    cine_frame();
+    const uint32_t song = time - escape.song_start;
+    if ((buttons & BUTTON_B) && song >= 1000u) {
+        lsz_trace_event("presentacion: saltada");
+        finish_showcase(time, player);
+        return;
+    }
+    if (song >= SHOW_END_MS) {
+        finish_showcase(time, player);
+        return;
+    }
+    if (song >= SHOW_BLACK_MS) {
+        black(255);
+        if (song >= SHOW_TITLE_MS) {
+            if (escape.shot != SHOW_TITLE_SHOT) {
+                escape.shot = SHOW_TITLE_SHOT;
+                lsz_trace_event("presentacion: titulo");
+            }
+            draw_title(song - SHOW_TITLE_MS);
+        }
+        return;
+    }
+    // La toma que toca según la canción (no se atrasa aunque un fotograma tarde).
+    int index = 0;
+    uint32_t start = 0;
+    const int count = (int)(sizeof show_shots / sizeof *show_shots);
+    while (index + 1 < count && song >= start + show_shots[index].ms) start += show_shots[index++].ms;
+    if (index != escape.shot) world_shot(time, index, player);
+    const uint32_t into = song - start;
+    if (index > 0 && into < 500u) black(255u - into * 255u / 500u);  // mientras carga la zona
+}
+
+/* Al terminar el encuentro sigue la presentación; si se cortó (pausa o muerte), no. */
+static void finish_meet(uint32_t time, uint32_t player, bool show)
 {
     cine_stop();
     lsz_travel_audio_set(false);
@@ -2467,8 +2712,12 @@ static void finish_meet(uint32_t time, uint32_t player)
     chop_guard(false);
     escape.meet_done = true;
     escape.who = WHO_NONE;
-    escape_objective("Los tres llegaron a Paleto Bay. Por ahora, estan a salvo.");
     lsz_trace_event("encuentro: terminado; los tres en Paleto Bay");
+    if (show && !escape.showcase_done) {
+        begin_showcase(time, player);
+        return;
+    }
+    escape_objective("Los tres llegaron a Paleto Bay. Por ahora, estan a salvo.");
     set_stage(time, ESCAPE_DONE);
 }
 
@@ -2574,7 +2823,7 @@ static void meet_frame(uint32_t time, uint32_t player, uint16_t buttons)
     cine_frame();
     if ((buttons & BUTTON_B) && escape.shot >= 1) {
         lsz_trace_event("encuentro: cinematica saltada en la toma %d", escape.shot);
-        finish_meet(time, player);
+        finish_meet(time, player, true);
         return;
     }
     const uint32_t song = time - escape.song_start;
@@ -2585,7 +2834,7 @@ static void meet_frame(uint32_t time, uint32_t player, uint16_t buttons)
     const int count = (int)(escape.meet_last == WHO_TREVOR ? sizeof meet_trevor_shots / sizeof *meet_trevor_shots
                             : escape.meet_last == WHO_FRANKLIN ? sizeof meet_franklin_shots / sizeof *meet_franklin_shots
                             : sizeof meet_michael_shots / sizeof *meet_michael_shots);
-    if (cine_run(time, shots, count, player) || time - escape.stage_since > MEET_TIMEOUT_MS) finish_meet(time, player);
+    if (cine_run(time, shots, count, player) || time - escape.stage_since > MEET_TIMEOUT_MS) finish_meet(time, player, true);
 }
 
 /* Llegada a Paleto Bay: se cierra la huida de cada uno; el último arranca el encuentro. */
@@ -2639,7 +2888,8 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             cine_stop();
         }
         if (escape.fr_slow) end_blockade(time);
-        if (escape.stage == ESCAPE_MEET) finish_meet(time, player);  // al reaparecer no vuelve la cinemática
+        if (escape.stage == ESCAPE_MEET) finish_meet(time, player, false);  // al reaparecer no vuelve la cinemática
+        if (escape.stage == ESCAPE_SHOWCASE) finish_showcase(time, player);
         return;
     }
     if (!escape.outbreak_since) escape.outbreak_since = time ? time : 1;
@@ -2650,7 +2900,11 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
         escape.interrupted = false;
         if (escape.fr_slow) end_blockade(time);
         if (escape.stage == ESCAPE_MEET) {
-            finish_meet(time, player);
+            finish_meet(time, player, false);
+            return;
+        }
+        if (escape.stage == ESCAPE_SHOWCASE) {
+            finish_showcase(time, player);
             return;
         }
         if (escape.stage == ESCAPE_FR_INTRO && alive(escape.truck)) {
@@ -2696,6 +2950,10 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
     }
     if (escape.stage == ESCAPE_MEET) {
         meet_frame(time, player, buttons);
+        return;
+    }
+    if (escape.stage == ESCAPE_SHOWCASE) {
+        showcase_frame(time, player, buttons);
         return;
     }
     if (escape.stage >= ESCAPE_MI_GOTO) {
@@ -2857,7 +3115,12 @@ bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(MEET_VISIBLE, 0xe5232749) && exact_code(MEET_FREEZE, 0x23d74da1) &&
            exact_code(MEET_FORWARD, 0x103e3ca1) && exact_code(MEET_LIGHTS, 0x62c6040c) &&
            exact_code(MEET_CLOCK, 0x6190e95d) && exact_code(MEET_CALM, 0xc128253b) &&
-           exact_code(MEET_SPEECH, 0xa34ec273);
+           exact_code(MEET_SPEECH, 0xa34ec273) && exact_code(SHOW_CAM_COORD, 0xea4a4dc8) &&
+           exact_code(SHOW_FOCUS, 0xce0072d5) && exact_code(SHOW_CLEAR_FOCUS, 0xb630a8e7) &&
+           exact_code(SHOW_WEATHER, 0x5a4730cc) && exact_code(SHOW_CLEAR_WEATHER, 0xc6ced182) &&
+           exact_code(SHOW_TEXT_FONT, 0xc6d99d9a) && exact_code(SHOW_TEXT_SCALE, 0x690be2ac) &&
+           exact_code(SHOW_TEXT_COLOUR, 0xac565502) && exact_code(SHOW_TEXT_CENTRE, 0xdbb403b9) &&
+           exact_code(SHOW_TEXT_BEGIN, 0xfc5336a9) && exact_code(SHOW_TEXT_END, 0xc71d1316);
 }
 
 void lsz_escape_reset(void)
@@ -2883,6 +3146,13 @@ void lsz_escape_reset(void)
     escape.meet_last = 0;
     escape.meet_car = escape.arrived_at = 0;
     escape.meet_done = escape.switch_told = false;
+    if (escape.show_weather) (void)CALL0(SHOW_CLEAR_WEATHER);
+    if (escape.stage == ESCAPE_SHOWCASE) (void)CALL0(SHOW_CLEAR_FOCUS);
+    release_entity(&escape.show_jet);
+    release_entity(&escape.show_tracey);
+    if (escape.show_jet_model) (void)CALL(LSZ_RELEASE_MODEL, AIRLINER_MODEL);
+    if (escape.show_tracey_model) (void)CALL(LSZ_RELEASE_MODEL, TRACEY_MODEL);
+    escape.show_weather = escape.show_jet_model = escape.show_tracey_model = escape.showcase_done = false;
     escape.done_michael = escape.fill_dict = escape.filling = false;
     escape.tracey = escape.blip_on = 0;
     escape.chop = escape.board_car = 0;
