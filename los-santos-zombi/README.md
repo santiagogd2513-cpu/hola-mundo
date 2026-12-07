@@ -1,4 +1,16 @@
-# Los Santos Zombi V2.46
+# Los Santos Zombi V2.47
+
+**V2.47:** la huida de Trevor con cinemáticas y su canción («The Concrete Turn», `Music\LSZ-Trevor-Huida.pcm`,
+suena una sola vez). El camión cisterna ahora espera en un punto fijo de la Route 68, al este de Harmony, y la ruta
+lo marca; la canción no suena de camino. Al llegar: cinemática de entrada de 21 s (plano aéreo, el tanque, Trevor
+se baja y lo mira, la horda en el horizonte, sube y arranca), con la canción desde su primer segundo; B la salta. Por
+la Route 68 hay que ir a fondo: a menos de 40 km/h más de 2 s, la horda alcanza el remolque y lo va rompiendo. En el
+cañón, al soltar el remolque, cinemática del disparo en cámara lenta: Trevor se asoma y el jugador solo mueve la mira
+(stick derecho) hasta el remolque y dispara con RT (a los 6 s dispara él solo). Explosión en cadena con primer plano y
+plano amplio, y cinemática de la partida: el tractor se aleja y la cámara sube. Después, el aviso de emergencia y la
+ruta a Paleto Bay. Si se pausa en una cinemática, se devuelve la cámara y al volver se sigue jugando. El log anota en
+metros el punto del camión, el del cañón y el de Paleto Bay, y cada toma.
+
 
 **V2.46:** «Huida de Sandy Shores», la de Trevor (primera versión, sin cinemática ni canción todavía). Con Trevor, a
 los 5 minutos de brote sale «Sandy Shores esta perdido. Consigue el camion cisterna» y aparece un Phantom con remolque

@@ -28,7 +28,7 @@ $(BUILD_DIR)/fuel_test: xbox360/tests/fuel_test.c ../shared/fuel_core.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/escape_test: xbox360/tests/escape_test.c xbox360/escape.c xbox360/phase_one.h
+$(BUILD_DIR)/escape_test: xbox360/tests/escape_test.c xbox360/escape.c xbox360/phase_one.h xbox360/travel_audio.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
 

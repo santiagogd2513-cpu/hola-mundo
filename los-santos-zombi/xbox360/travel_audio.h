@@ -10,7 +10,8 @@ void lsz_travel_audio_set(bool playing);
 void lsz_travel_audio_report(const char *when);
 
 /* V2.39: qué canción suena en el próximo viaje (una por personaje). Si falta, suena otra de las que haya. */
-enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2 };
+enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2,
+       LSZ_SONG_TREVOR_ESCAPE = 3 };  // V2.47: la huida de Trevor; suena una sola vez (no vuelve a empezar)
 void lsz_travel_audio_song(unsigned song);
 
 #endif
