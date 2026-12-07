@@ -322,23 +322,61 @@ static void audio_worker(void)
     }
 }
 
+/* V2.43: el estado del arranque del reproductor, para escribirlo en el log cuando el log ya está abierto. */
+static NTSTATUS start_status = 1;
+static bool worker_running;
+static HANDLE worker_thread;  // se guarda para comprobar después si el hilo sigue vivo
+
 static void audio_thread_entry(void *first, void *second)
 {
     (void)first;
     (void)second;
+    __atomic_store_n(&worker_running, true, __ATOMIC_RELEASE);
     audio_worker();
 }
 
 void lsz_travel_audio_start(void)
 {
+    /* V2.43: el hilo del reproductor se crea como hilo del sistema, igual que el principal del plugin.
+     * Antes era un hilo normal: se creaba con Aurora abierto y la consola lo terminaba al cerrar Aurora para
+     * abrir GTA V, así que la canción se pedía a un hilo que ya no existía y no sonaba nada. */
+    enum {
+        CREATE_SYSTEM_THREAD = 0x2,
+        CREATE_HARDWARE_THREAD_SHIFT = 24,
+        AUDIO_HARDWARE_THREAD = 2,  // el mismo que usa el hilo principal del plugin
+    };
     HANDLE event = 0, thread = 0;
     uint32_t id = 0;
-    if (!NT_SUCCESS(NtCreateEvent(&event, NULL, SYNCHRONIZATION_EVENT, 0))) return;
+    NTSTATUS status = NtCreateEvent(&event, NULL, SYNCHRONIZATION_EVENT, 0);
+    if (!NT_SUCCESS(status)) {
+        start_status = status;
+        return;
+    }
     __atomic_store_n(&wake_event, event, __ATOMIC_RELEASE);
-    if (!NT_SUCCESS(ExCreateThread(&thread, 32 * 1024, &id, (void *)audio_thread_entry, NULL, NULL, 0))) {
+    const uint32_t flags = CREATE_SYSTEM_THREAD | (1u << AUDIO_HARDWARE_THREAD) << CREATE_HARDWARE_THREAD_SHIFT;
+    status = ExCreateThread(&thread, 32 * 1024, &id, (void *)audio_thread_entry, NULL, NULL, flags);
+    start_status = status;
+    if (!NT_SUCCESS(status)) {
         __atomic_store_n(&wake_event, 0, __ATOMIC_RELEASE);
         (void)NtClose(event);
-    } else (void)NtClose(thread);
+    } else worker_thread = thread;
+}
+
+void lsz_travel_audio_report(const char *when)
+{
+    if (!NT_SUCCESS(start_status)) {
+        xsdk_plugin_log("Audio del viaje (%s): el reproductor no pudo arrancar (%08X).", when, (unsigned)start_status);
+        return;
+    }
+    // Un hilo terminado queda «señalado»: si la espera sin tiempo no devuelve STATUS_TIMEOUT, el hilo ya no existe.
+    const int64_t no_wait = 0;
+    const NTSTATUS wait = worker_thread ? NtWaitForSingleObjectEx(worker_thread, KERNEL_MODE, 0, &no_wait) : 0;
+    if (wait != STATUS_TIMEOUT)
+        xsdk_plugin_log("Audio del viaje (%s): el hilo del reproductor ya no existe (%08X).", when, (unsigned)wait);
+    else if (__atomic_load_n(&worker_running, __ATOMIC_ACQUIRE))
+        xsdk_plugin_log("Audio del viaje (%s): reproductor en marcha (hilo del sistema).", when);
+    else
+        xsdk_plugin_log("Audio del viaje (%s): el hilo del reproductor existe pero aun no ha arrancado.", when);
 }
 
 void lsz_travel_audio_song(unsigned song)
@@ -354,6 +392,7 @@ void lsz_travel_audio_set(bool playing)
 }
 #else
 void lsz_travel_audio_start(void) {}
+void lsz_travel_audio_report(const char *when) { xsdk_plugin_log("Audio del viaje (%s): esta version no trae reproductor (SinAudio).", when); }
 void lsz_travel_audio_set(bool playing) { (void)playing; }
 void lsz_travel_audio_song(unsigned song) { (void)song; }
 #endif

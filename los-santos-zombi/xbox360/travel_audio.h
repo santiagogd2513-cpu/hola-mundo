@@ -6,6 +6,8 @@
 bool lsz_travel_audio_folder(void);
 void lsz_travel_audio_start(void);
 void lsz_travel_audio_set(bool playing);
+/* V2.43: escribe en el log si el reproductor arrancó y si su hilo sigue vivo (al abrir el log y al detectar GTA V). */
+void lsz_travel_audio_report(const char *when);
 
 /* V2.39: qué canción suena en el próximo viaje (una por personaje). Si falta, suena otra de las que haya. */
 enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2 };

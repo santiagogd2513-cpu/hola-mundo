@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.42
+# Los Santos Zombi V2.43
+
+**V2.43:** arreglo de la música del viaje. El reproductor corría en un hilo normal que se creaba con Aurora abierto, y la
+consola lo terminaba al cerrar Aurora para abrir GTA V; por eso no sonaba ninguna canción (y el log no tenía ninguna
+línea «Audio del viaje:»). Ahora es un hilo del sistema, como el principal del plugin. El log dice si el reproductor
+está vivo al arrancar y otra vez con GTA V abierto («Audio del viaje (...): reproductor en marcha»).
 
 **V2.42:** el viaje de Michael. Con Michael aparece «Recoge a tu familia en casa» y la ruta a la mansión de Rockford
 Hills; allí se reúnen Amanda, Jimmy y Tracey (los que ya estén cerca, y si no se crean junto a él; tras 15 s se va con
