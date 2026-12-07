@@ -1,4 +1,11 @@
-# Los Santos Zombi V2.51
+# Los Santos Zombi V2.52
+
+**V2.52:** controles nuevos para los vehículos (LB abría el menú de armas). **Mantén Y** en el baúl para empujar el auto
+hacia adelante, o en el capó para empujarlo hacia atrás (en el teclado USB sigue siendo **G**). **Mantén Y** (0,6 s) junto
+a un auto volcado para enderezarlo. En esas zonas el mod desactiva la acción de subirse al auto, igual que la X con las
+piezas, así que Franklin no intenta entrar; en las puertas la Y sigue funcionando normal. Se quitó la barrera (voltear de
+lado un auto sano en un refugio con LB + Y). La animación propia de empujar, la de enderezar y la de la volqueta están en
+camino; mientras tanto la acción se hace sin animación. Pendiente de probar en la consola.
 
 **V2.51:** «Cómo quedó todo», la presentación del mod, con su canción («As the Sky Collapses»,
 `Music\LSZ-Presentacion.pcm`, 1:47, suena una sola vez). Empieza justo después del encuentro de Paleto Bay (también si
@@ -231,8 +238,8 @@ La V2.12 limita las consultas de proximidad según el umbral de la oleada y evit
 - Se desactivan los escenarios de martillo, taladro y soldadura. Los NPC ambientales que ya los ejecutaban se dispersan. El control de esos escenarios no silencia las pistas ambientales fijas de los edificios.
 - Los cuatro refugios empiezan vacíos. Puedes construir cerca de la casa de la tía de Franklin, su casa de Vinewood, la residencia de Michael y la caravana de Trevor. La chatarrería del desierto ofrece un lote físico de piezas. El guardado local conserva hasta 48 defensas y registra el material ya recogido de ese lote.
 - Acércate a una pieza suelta o a un panel intacto de un auto estacionado y vacío. El círculo amarillo señala la pieza y el aviso indica qué puedes recoger. Mantén **X** durante medio segundo. Puedes sacar puertas, capós y tapas del baúl. El marcador también detecta neumáticos, rines y placas montados, según los puntos de cada modelo. Busca la pieza a pie en vehículos parados y vacíos, incluidos camiones, camionetas y tractomulas. La extracción usa poses y tiempos de la pieza definidos por el mod sobre clips de personaje de GTA. El neumático queda reventado, el rin se registra como retirado y la inscripción de la placa se borra. TU0 conserva las mallas originales del rin y la placa. El círculo se oculta dentro de los vehículos y el salto se bloquea cuando X está reservada para una interacción. Dentro del perímetro de un refugio, mira hacia donde la quieres poner y **mantén X** otra vez. **Cruceta arriba o abajo** cambia entre altura de suelo/andén, puerta y ventana. El círculo y el aviso muestran la altura seleccionada antes de colocar. Puedes levantar una defensa ya colocada.
-- **Empujar un auto**. A pie, sitúate frente al baúl de un auto vacío y casi detenido. Mantén **LB + RB** o **G** en un teclado USB que la consola reconozca. Camina detrás mientras el auto rueda. El empuje se interrumpe al soltar el control, alejarte o si alguien se sube. El círculo sigue sirviendo para ubicar la interacción.
-- **Mantén X** junto al círculo de una volqueta detenida para sujetar la pieza en la caja. Se admiten tres volquetas cargadas a la vez, con hasta ocho piezas por caja. Puedes volver a recoger las piezas de cualquiera de las tres. En un refugio, añade **RB** para elegir la volqueta en vez de colocar en el suelo. La carga física existe y el ascenso y lanzamiento del personaje todavía siguen pendientes. **LB + Y** voltea un carro vacío en un refugio o endereza uno volcado al alcance.
+- **Empujar un auto**. A pie, sitúate frente al baúl de un auto vacío y casi detenido. Mantén **Y** (o **G** en un teclado USB que la consola reconozca). También desde el capó, y entonces rueda hacia atrás. Camina detrás mientras el auto rueda. El empuje se interrumpe al soltar el control, alejarte o si alguien se sube. El círculo sigue sirviendo para ubicar la interacción.
+- **Mantén X** junto al círculo de una volqueta detenida para sujetar la pieza en la caja. Se admiten tres volquetas cargadas a la vez, con hasta ocho piezas por caja. Puedes volver a recoger las piezas de cualquiera de las tres. En un refugio, añade **RB** para elegir la volqueta en vez de colocar en el suelo. La carga física existe y el ascenso y lanzamiento del personaje todavía siguen pendientes. **Mantener Y** junto a un auto volcado y vacío lo endereza.
 - Quedan pendientes la electricidad de las rejas y la selección automática de protagonista.
 
 El registro y las defensas se guardan juntos. En consolas sin disco interno quedan en la raíz de la primera memoria USB disponible, normalmente `Usb0:`. El archivo `LosSantosZombi-V1.log` incluye la detección de GTA V, la conexión con el modo libre y el inicio automático de Sandy Shores. Si hay un disco interno utilizable se usa primero para conservar los guardados existentes.
@@ -306,7 +313,7 @@ El registro se guarda en `Hdd1:\LosSantosZombi-Sandy.log`. También indica si el
 
 Compila con el objetivo de Xbox 360 usando `NAME=LosSantosZombi-SandyTU0-Alfa SOURCE=sandy_tu0.c HEADERS=tu0_title.h`. El firmware necesita un espacio de Dash Launch libre. Esta alfa usa la misma base de carga que las pruebas del proyecto, por lo que se sustituye el módulo anterior.
 
-La prueba del empuje se ejecuta en Linux con `make test-push XSDK_DIR=/ruta/xsdk`. Comprueba la zona del baúl, el límite de velocidad, la ocupación y los eventos de teclado simulados.
+La prueba del empuje se ejecuta en Linux con `make test-push XSDK_DIR=/ruta/xsdk`. Comprueba la zona del baúl y del capó, el límite de velocidad, la ocupación y los eventos de teclado simulados.
 
 ### GitHub Actions
 

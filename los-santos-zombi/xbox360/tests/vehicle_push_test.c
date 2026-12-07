@@ -61,14 +61,22 @@ NTSTATUS XexGetProcedureAddress(HANDLE handle, uint32_t ordinal, void **address)
 
 int main(void)
 {
-    local_y = lsz_float(2.0f);
+    local_y = lsz_float(0.5f);   // al costado (puerta): no empuja
     assert(!update_vehicle_push(100, PLAYER, true) && !pulses);
+    local_y = lsz_float(2.0f);   // V2.52: delante del capo empuja hacia atras
+    next_push_check = 0;
+    assert(update_vehicle_push(150, PLAYER, true) && pulses == 1 && last_speed == (lsz_float(0.65f) | 0x80000000u));
+    assert(!update_vehicle_push(151, PLAYER, false));
+    next_push_check = 0;
+    pulses = 0;
+    lookups = 0;
+    push_vehicle = 0;
     local_y = lsz_float(-2.0f);
     assert(update_vehicle_push(200, PLAYER, true) && pulses == 1 && last_speed == lsz_float(0.65f));
     speed = lsz_float(0.65f);
     assert(update_vehicle_push(299, PLAYER, true) && pulses == 1);
     assert(update_vehicle_push(300, PLAYER, true) && pulses == 2 && last_speed == lsz_float(1.3f));
-    assert(lookups == 2);
+    assert(lookups == 1);
     assert(!update_vehicle_push(301, PLAYER, false) && pulses == 2);
     occupied = true;
     assert(!update_vehicle_push(400, PLAYER, true) && pulses == 2);
@@ -87,5 +95,5 @@ int main(void)
     assert(read_push_key());
     key_status = 1167;
     assert(!read_push_key());
-    puts("Empuje: posición trasera, velocidad, ocupación, liberación y teclado: OK");
+    puts("Empuje: baul y capo (Y mantenida), velocidad, ocupación, liberación y teclado: OK");
 }

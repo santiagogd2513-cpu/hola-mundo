@@ -117,7 +117,10 @@ static bool initialized, changed;
 static uint16_t last_buttons;
 static uint32_t push_vehicle, next_push_check, last_key_poll;
 static LszVector push_marker;
-static bool pushing, push_key_down;
+static bool pushing, push_key_down, push_front;
+// V2.52: mantener Y junto a un auto volcado lo endereza (antes LB + Y, que abre el menu de armas).
+static uint32_t flip_vehicle, next_flip_check, flip_since;
+enum { FLIP_HOLD_MS = 600 };
 
 typedef struct {
     uint16_t key, unicode, flags;
@@ -731,13 +734,16 @@ static bool vehicle_push_point(uint32_t car, uint32_t player, LszVector here, ui
         CALL(LSZ_DEAD, car, 0) || CALL(IN_AIR, car) ||
         (CALL(ENTITY_ROLL, car) & 0x7fffffffu) > lsz_float(25.0f)) return false;
     const LszVector relative = VECTOR(ENTITY_LOCAL_OFFSET, car, here.x, here.y, here.z);
-    if (relative.y < lsz_float(-1.25f) || (relative.x & 0x7fffffffu) > lsz_float(1.0f)) return false;
-    uint32_t bone = CALL(BONE_INDEX, car, (uintptr_t)"bumper_r");
-    if ((int32_t)bone < 0) bone = CALL(BONE_INDEX, car, (uintptr_t)"boot");
+    // V2.52: detras del baul empuja hacia adelante; delante del capo, hacia atras.
+    if ((relative.y & 0x7fffffffu) < lsz_float(1.25f) || (relative.x & 0x7fffffffu) > lsz_float(1.0f)) return false;
+    const bool front = (relative.y & 0x80000000u) == 0;
+    uint32_t bone = CALL(BONE_INDEX, car, (uintptr_t)(front ? "bumper_f" : "bumper_r"));
+    if ((int32_t)bone < 0) bone = CALL(BONE_INDEX, car, (uintptr_t)(front ? "bonnet" : "boot"));
     if ((int32_t)bone < 0) return false;
     const LszVector point = VECTOR(BONE_POSITION, car, bone);
     if (!near_point(player, point, lsz_float(1.65f))) return false;
     push_marker = point;
+    push_front = front;
     return true;
 }
 
@@ -754,7 +760,8 @@ static bool update_vehicle_push(uint32_t time, uint32_t player, bool held)
         } else {
             push_vehicle = car;
             if (held) {
-                (void)CALL(VEHICLE_FORWARD_SPEED, car, lsz_float(pushing ? 1.3f : 0.65f));
+                const uint32_t pace = pushing ? lsz_float(1.3f) : lsz_float(0.65f);
+                (void)CALL(VEHICLE_FORWARD_SPEED, car, push_front ? (pace | 0x80000000u) : pace);
                 pushing = true;
             }
         }
@@ -936,24 +943,21 @@ static void place_piece(uint32_t player, unsigned home)
     lsz_show(full_text);
 }
 
-static void roll_vehicle(uint32_t player, unsigned home)
+static uint32_t overturned_car(uint32_t player)
 {
     const LszVector ahead = VECTOR(LSZ_WAYPOINT_OFFSET, player, 0, lsz_float(2.0f), 0);
     const uint32_t car = CALL(CLOSEST_VEHICLE, ahead.x, ahead.y, ahead.z, lsz_float(3.5f), 0, 70);
-    if (!empty_car(car, lsz_float(0.8f), true) || !CALL(MODEL_IS_CAR, CALL(ENTITY_MODEL, car))) return;
-    const uint32_t roll = CALL(ENTITY_ROLL, car) & 0x7fffffffu;
-    if (roll < lsz_float(45.0f) && !home) return;
+    if (!empty_car(car, lsz_float(0.8f), true) || !CALL(MODEL_IS_CAR, CALL(ENTITY_MODEL, car))) return 0;
+    return (CALL(ENTITY_ROLL, car) & 0x7fffffffu) >= lsz_float(45.0f) ? car : 0;
+}
+
+static void roll_vehicle(uint32_t car)
+{
     const uint32_t heading = CALL(ENTITY_HEADING, car);
     (void)CALL(FREEZE, car, 0);
-    if (roll >= lsz_float(45.0f)) {
-        (void)CALL(ROTATE_ENTITY, car, 0, 0, heading, 2, 1);
-        (void)CALL(GROUND_VEHICLE, car);
-        lsz_show(u"Los Santos Zombi: vehículo enderezado");
-    } else {
-        (void)CALL(ROTATE_ENTITY, car, 0, lsz_float(90.0f), heading, 2, 1);
-        (void)CALL(FREEZE, car, 1);
-        lsz_show(u"Los Santos Zombi: vehículo colocado como barrera");
-    }
+    (void)CALL(ROTATE_ENTITY, car, 0, 0, heading, 2, 1);
+    (void)CALL(GROUND_VEHICLE, car);
+    lsz_show(u"Los Santos Zombi: vehículo enderezado");
 }
 
 static bool same_pickup(Pickup a, Pickup b)
@@ -1185,7 +1189,9 @@ static void show_interaction(uint32_t time, uint32_t player, unsigned home, bool
     // V2.40: junto a un surtidor manda la indicación de la gasolina.
     if (lsz_fuel_prompting()) return;
     unsigned hint = 0;
-    if (push_vehicle && (push_action || !focused.entity)) {
+    if (flip_vehicle && !carried && !push_vehicle) {
+        hint = 16;
+    } else if (push_vehicle && (push_action || !focused.entity)) {
         show_circle(push_marker);
         hint = 14;
     } else if (focused.entity && entity_live(focused.entity)) {
@@ -1227,8 +1233,9 @@ static void show_interaction(uint32_t time, uint32_t player, unsigned home, bool
         "Manten ~INPUT_JUMP~ para sacar el neumatico.",
         "Manten ~INPUT_JUMP~ para retirar el rin.",
         "Manten ~INPUT_JUMP~ para retirar la placa.",
-        "Manten LB + RB o G para empujar.",
-        "Manten ~INPUT_JUMP~ para sacar la tapa.~n~Manten LB + RB o G para empujar."
+        "Manten ~INPUT_ENTER~ (o G) para empujar.",
+        "Manten ~INPUT_JUMP~ para sacar la tapa.~n~Manten ~INPUT_ENTER~ (o G) para empujar.",
+        "Manten ~INPUT_ENTER~ para enderezar el vehiculo."
     };
     (void)CALL(HELP_BEGIN, (uintptr_t)"STRING");
     (void)CALL(HELP_TEXT, (uintptr_t)prompts[hint]);
@@ -1243,7 +1250,8 @@ static void clear_interaction(void)
     hint_type = 0;
     next_focus = 0;
     push_vehicle = next_push_check = 0;
-    pushing = push_key_down = false;
+    pushing = push_key_down = push_front = false;
+    flip_vehicle = next_flip_check = flip_since = 0;
     lsz_pickup_hold_reset(&hold);
 }
 
@@ -1323,13 +1331,14 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
             return;
         }
     }
-    const uint16_t shoulders = INPUT_GAMEPAD_LEFT_SHOULDER | INPUT_GAMEPAD_RIGHT_SHOULDER;
-    const bool push_combo = (buttons & shoulders) == shoulders && !(buttons & INPUT_GAMEPAD_Y);
+    // V2.52: Y mantenida en el baul o el capo empuja. Como con X y las piezas, en esa zona se
+    // desactiva la accion de subirse (23) para que Franklin no intente entrar al auto.
+    const bool y_down = (buttons & INPUT_GAMEPAD_Y) != 0;
     if (!carried && time != last_key_poll) {
         last_key_poll = time;
         (void)read_push_key();
     }
-    const bool push_requested = !x_down && (push_combo || push_key_down);
+    const bool push_requested = !x_down && (y_down || push_key_down);
     if (carried || in_air) {
         push_vehicle = next_push_check = 0;
         pushing = false;
@@ -1338,11 +1347,8 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     }
     LSZ_STEP("controles: empujar auto");
     const bool push_action = !carried && !in_air && update_vehicle_push(time, player, push_requested);
+    if (push_vehicle && !carried) (void)CALL(DISABLE_ACTION, 0, 23, 1);
     if (push_action) {
-        if (push_combo) {
-            (void)CALL(DISABLE_ACTION, 0, 37, 1);
-            (void)CALL(DISABLE_ACTION, 0, 44, 1);
-        }
         lsz_pickup_hold_reset(&hold);
         show_interaction(time, player, 0, false, true);
         return;
@@ -1354,7 +1360,13 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         next_focus = time + 180;
     }
     if (focused.entity || carried || (x_down && hold.consumed)) (void)CALL(DISABLE_ACTION, 0, 22, 1);
-    if (buttons & INPUT_GAMEPAD_LEFT_SHOULDER) (void)CALL(DISABLE_ACTION, 0, 23, 1);
+    if (carried || in_air) {
+        flip_vehicle = flip_since = 0;
+    } else if (!next_flip_check || due(time, next_flip_check)) {
+        flip_vehicle = overturned_car(player);
+        next_flip_check = time + 260;
+    }
+    if (flip_vehicle) (void)CALL(DISABLE_ACTION, 0, 23, 1);
     const unsigned home = interaction_home;
     const bool cargo_action = !home || (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER);
     if (carried && home && !cargo_action) {
@@ -1379,11 +1391,17 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         lsz_pickup_hold_reset(&hold);
         return;
     }
-    if (!carried && (pressed & INPUT_GAMEPAD_Y) && (buttons & INPUT_GAMEPAD_LEFT_SHOULDER)) {
-        lsz_trace_event("controles: LB + Y, voltear vehiculo");
-        roll_vehicle(player, home);
+    if (flip_vehicle && y_down) {
+        if (!flip_since) flip_since = time ? time : 1;
+        if (time - flip_since >= FLIP_HOLD_MS) {
+            lsz_trace_event("controles: Y mantenida, enderezar vehiculo");
+            roll_vehicle(flip_vehicle);
+            flip_vehicle = flip_since = 0;
+            next_flip_check = time + 800;
+        }
         return;
     }
+    flip_since = 0;
     LSZ_STEP("controles: recoger o colocar pieza");
     const Pickup target = carried ? (Pickup){carried, NO_PANEL} : focused;
     if (lsz_pickup_hold(&hold, time, x_down, x_pressed, target.entity, target.panel)) {
