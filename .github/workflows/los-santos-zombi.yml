@@ -62,6 +62,10 @@ jobs:
           python3 audio/build_travel_pcm.py audio/LSZ-Franklin-Huida-Run-Through-the-Ruins.mp3 'release/LSZ Music and Sounds/Music/LSZ-Franklin-Huida.pcm'
           # V2.49: la huida de Michael («Skyline in the Rearview»)
           python3 audio/build_travel_pcm.py audio/LSZ-Michael-Huida-Skyline-in-the-Rearview.mp3 'release/LSZ Music and Sounds/Music/LSZ-Michael-Huida.pcm'
+          # V2.50: el encuentro en Paleto Bay, una canción según quién llega último
+          python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Trevor-Asphalt-Teeth.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Trevor.pcm'
+          python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Franklin-Keys-Against-the-Brick.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Franklin.pcm'
+          python3 audio/build_travel_pcm.py audio/LSZ-Encuentro-Michael-Asphalt-and-Palm-Trees.mp3 'release/LSZ Music and Sounds/Music/LSZ-Encuentro-Michael.pcm'
           echo 'Aqui iran los sonidos del juego que use el mod (zombis, etc.).' > 'release/LSZ Music and Sounds/Sounds/LEEME.txt'
           echo 'Aqui iran los efectos de sonido.' > 'release/LSZ Music and Sounds/Effects/LEEME.txt'
           cp xbox360/build/LosSantosZombi-TU0.xex release/

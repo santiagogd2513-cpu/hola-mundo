@@ -13,7 +13,10 @@ void lsz_travel_audio_report(const char *when);
 enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2,
        LSZ_SONG_TREVOR_ESCAPE = 3,    // V2.47: la huida de Trevor; suena una sola vez (no vuelve a empezar)
        LSZ_SONG_FRANKLIN_ESCAPE = 4,  // V2.48: la huida de Franklin; también una sola vez
-       LSZ_SONG_MICHAEL_ESCAPE = 5 };  // V2.49: la huida de Michael; también una sola vez
+       LSZ_SONG_MICHAEL_ESCAPE = 5,   // V2.49: la huida de Michael; también una sola vez
+       LSZ_SONG_MEET_TREVOR = 6,      // V2.50: el encuentro en Paleto Bay según quién llega último; una sola vez
+       LSZ_SONG_MEET_FRANKLIN = 7,
+       LSZ_SONG_MEET_MICHAEL = 8 };
 void lsz_travel_audio_song(unsigned song);
 
 #endif

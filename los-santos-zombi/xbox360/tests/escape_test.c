@@ -33,6 +33,7 @@ static void lsz_trace_event(const char *format, ...)
 }
 #include "../escape.c"
 
+enum { CLONE_BASE = 600 };
 enum { PLAYER = 10, OWN_CAR = 20, CHOP = 30, AMANDA = 40, JIMMY = 41, TRACEY = 42,
        TRUCK = 500, TRAILER = 501, BUFFALO = 502, MULE = 503, BENSON = 504, PLANE = 505, TORNADO = 506 };
 static struct {
@@ -49,7 +50,9 @@ static struct {
     unsigned jet_fuel, family_in_plane, family_in_car, plane_missions, doors_broken, car_damage, infected, tracey_spawns;
     bool in_plane, in_tornado, near_airfield, over_ls, at_mckenzie, in_air, engine, family_guarded, tracey_dead;
     bool said_door, said_alive;
-    char text[256], objective[256], help[256];
+    /* V2.50: el encuentro */
+    unsigned clones, visible, frozen, speeches, clock, deleted, chop_runs;
+    char text[256], objective[256], help[256], said[2048];
 } game;
 
 static uint32_t bits(float value) { return lsz_float(value); }
@@ -67,7 +70,14 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     case STORY_PED:
         if (args[1] == TRACEY_MODEL) { ++game.tracey_spawns; game.tracey_dead = false; return TRACEY; }
         ++game.chop_spawns; assert(args[1] == CHOP_MODEL); return CHOP;
+    case MEET_CLONE: assert(args[0] == PLAYER); return CLONE_BASE + ++game.clones;
+    case MEET_VISIBLE: if (args[1]) ++game.visible; return 0;
+    case MEET_FREEZE: if (args[1]) ++game.frozen; else if (game.frozen) --game.frozen; return 0;
+    case MEET_SPEECH: assert(strncmp((const char *)PTR(args[1]), "GENERIC_", 8) == 0); ++game.speeches; return 0;
+    case MEET_CLOCK: game.clock = args[0]; return 0;
+    case MEET_DELETE_PED: ++game.deleted; *(uint32_t *)PTR(args[0]) = 0; return 0;
     case INVINCIBLE:
+        if (args[0] > CLONE_BASE) return 0;
         if (args[0] == AMANDA || args[0] == JIMMY) { game.family_guarded = args[1] != 0; return 0; }
         assert(args[0] == CHOP); game.invincible = args[1] != 0; return 0;
     case IN_AIR: return game.in_air;
@@ -161,6 +171,10 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         return args[0] == PLAYER ? game.near_truck : game.near_trailer;
     case TEXT_ADD:
         strncpy(game.text, (const char *)PTR(args[0]), sizeof game.text - 1);
+        if (strlen(game.said) + strlen(game.text) + 2 < sizeof game.said) {
+            strcat(game.said, game.text);
+            strcat(game.said, "\n");
+        }
         if (strstr(game.text, "Tu me vas a matar, perro")) game.said_line = true;
         if (strstr(game.text, "Claro. Sin puerta.")) game.said_door = true;
         if (strstr(game.text, "seguimos vivos")) game.said_alive = true;
@@ -474,7 +488,8 @@ int main(void)
     assert(game.chasers > before);  // hasta Paleto siguen saliendo
     game.near_paleto = true;
     run(&time, time + 100, 0);
-    assert(escape.stage == ESCAPE_DONE && escape.done_franklin && !game.music && !game.invincible);
+    assert(escape.stage == ESCAPE_DONE && escape.done_franklin && !game.music);
+    assert(game.invincible && game.clones == 1 && game.left_group >= 2);  // Chop espera protegido junto a su clon
     assert(strstr(game.objective, "con Chop") && escape.truck == 0);
     run(&time, time + 5000, 0);
     assert(escape.stage == ESCAPE_DONE);  // no se repite
@@ -574,7 +589,7 @@ int main(void)
     assert(game.family_in_car == 2 && escape.car_boarded);
     game.near_paleto = true;
     run(&time, time + 100, 0);
-    assert(escape.stage == ESCAPE_DONE && escape.done_michael && !game.music && !game.family_guarded);
+    assert(escape.stage == ESCAPE_DONE && escape.done_michael && !game.music && game.family_guarded);
     assert(strstr(game.objective, "con tu familia"));
 
     /* Esperar a Tracey: la horda alcanza el jet y hay que despegar a mano. Tracey ya no estaba: aparece. */
@@ -627,6 +642,122 @@ int main(void)
     run(&time, time + 100, 0);
     assert(escape.stage == ESCAPE_MI_FLY && game.engine && escape.left_tracey);
 
+    /* ---------------- V2.50: el encuentro. Trevor llega primero, Franklin segundo y Michael el último. */
+    setup();
+    time = 1000;
+    assert(prepare_points());
+    escape.outbreak_since = time;
+    escape.who = WHO_TREVOR;
+    set_stage(time, ESCAPE_FLEE);
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.done_trevor && strstr(game.objective, "Bienvenido a Paleto Bay"));
+    assert(game.clones == 1 && escape.clone[WHO_TREVOR] == CLONE_BASE + 1 && game.visible == 0);  // invisible aún
+    run(&time, time + SWITCH_PROMPT_MS + 100, 0);
+    assert(strstr(game.objective, "Mientras tanto, en Sandy Shores"));
+    assert(strcmp(game.help, "Cruceta abajo: cambia a Franklin o a Michael.") == 0);
+    game.model = FRANKLIN_MODEL;  // el cambio de personaje del juego
+    game.chop = CHOP;
+    game.near_paleto = false;
+    run(&time, time + 100, 0);
+    assert(game.visible == 1 && game.frozen >= 1 && escape.stage == ESCAPE_DONE);
+    escape.who = WHO_FRANKLIN;
+    set_stage(time, ESCAPE_FLEE);
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.done_franklin && game.clones == 2 && !game.rendering);
+    run(&time, time + SWITCH_PROMPT_MS + 100, 0);
+    assert(strcmp(game.help, "Cruceta abajo: cambia a Michael.") == 0);
+    game.model = MICHAEL_MODEL;
+    game.family[0] = AMANDA;
+    game.family[1] = JIMMY;
+    game.near_paleto = false;
+    run(&time, time + 100, 0);
+    assert(game.visible == 2);
+    escape.who = WHO_MICHAEL;
+    escape.left_tracey = true;  // despegó sin ella
+    set_stage(time, ESCAPE_FLEE);
+    game.in_own_car = false;
+    game.in_tornado = true;
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MEET && escape.meet_last == WHO_MICHAEL && escape.meet_car == TORNADO);
+    assert(game.music && game.song == LSZ_SONG_MEET_MICHAEL && game.rendering && game.clock == 19 && game.frozen == 0);
+    assert(game.doors_broken >= 1);  // un solo faro y sin puerta
+    const uint32_t meet_song = escape.song_start;
+    run(&time, meet_song + 32900, 0);
+    assert(strstr(game.said, "~o~Trevor:~s~ Y la puerta, Mikey?") && strstr(game.said, "~b~Michael:~s~ No preguntes."));
+    assert(strstr(game.said, "~g~Franklin:~s~ Ese carro esta peor que tu, viejo."));
+    assert(strstr(game.said, "Y la princesa?") && strstr(game.said, "No quiero hablar de eso."));
+    assert(strstr(game.said, "~y~Jimmy:~s~ Alguien sabe si aqui hay wifi?") && !strstr(game.said, "La esperamos"));
+    assert(!strstr(game.said, "Gratis") && game.halts >= 1);
+    run(&time, meet_song + 33200, 0);  // el chiste, en el bajón de la canción
+    assert(strstr(game.said, "~o~Trevor:~s~ Gratis. Por fin algo bueno del apocalipsis."));
+    run(&time, meet_song + 61000, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.meet_done && !game.rendering && game.live_cams == 0 && !game.music);
+    assert(strstr(game.objective, "Los tres llegaron a Paleto Bay") && game.speeches == 7 && game.interps == 8);
+    assert(!game.family_guarded && !game.invincible);
+    run(&time, time + 10000, 0);
+    assert(escape.stage == ESCAPE_DONE && !game.rendering);  // no se repite
+
+    /* Franklin el último; Tracey se esperó (Amanda lo dice). Chop corre hacia Trevor. B salta. */
+    setup_franklin();
+    time = 1000;
+    assert(prepare_points());
+    escape.done_trevor = escape.done_michael = true;
+    escape.meet_count = 2;
+    escape.meet_order[0] = WHO_TREVOR;
+    escape.meet_order[1] = WHO_MICHAEL;
+    escape.clone[WHO_TREVOR] = CLONE_BASE + 1;
+    escape.clone[WHO_MICHAEL] = CLONE_BASE + 2;
+    escape.left_tracey = false;
+    game.family[0] = AMANDA;
+    game.family[1] = JIMMY;
+    escape.outbreak_since = time;
+    escape.who = WHO_FRANKLIN;
+    set_stage(time, ESCAPE_FLEE);
+    game.in_own_car = false;
+    game.in_truck = game.chop_in = true;  // en el Buffalo con Chop
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MEET && game.song == LSZ_SONG_MEET_FRANKLIN && escape.meet_car == BUFFALO);
+    assert(game.smashed == 4);
+    run(&time, escape.song_start + 25000, 0);
+    assert(!game.chop_in && strstr(game.said, "Mira, el perro llego antes que tu."));
+    assert(strstr(game.said, "~p~Amanda:~s~ La esperamos... de verdad que la esperamos.") && !strstr(game.said, "princesa"));
+    run(&time, time + 100, BUTTON_B);
+    assert(escape.stage == ESCAPE_DONE && escape.meet_done && !game.rendering && game.live_cams == 0 && !game.music);
+
+    /* Trevor el último, sin Jimmy; pausa a mitad: se devuelve la cámara y el encuentro se da por terminado. */
+    setup();
+    time = 1000;
+    assert(prepare_points());
+    escape.done_franklin = escape.done_michael = true;
+    escape.meet_count = 2;
+    escape.meet_order[0] = WHO_FRANKLIN;
+    escape.meet_order[1] = WHO_MICHAEL;
+    escape.clone[WHO_FRANKLIN] = CLONE_BASE + 1;
+    escape.clone[WHO_MICHAEL] = CLONE_BASE + 2;
+    escape.left_tracey = true;
+    game.family[0] = AMANDA;
+    escape.outbreak_since = time;
+    escape.who = WHO_TREVOR;
+    set_stage(time, ESCAPE_FLEE);
+    game.in_own_car = false;
+    game.in_truck = true;
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MEET && game.song == LSZ_SONG_MEET_TREVOR && escape.meet_car == TRUCK);
+    run(&time, escape.song_start + 22000, 0);
+    assert(strstr(game.said, "Que? Esperaban a alguien mas guapo?") && strstr(game.said, "Lo hice volar."));
+    assert(strstr(game.said, "Y la princesa?") && !strstr(game.said, "wifi"));
+    lsz_escape_pause();
+    assert(!game.rendering && game.live_cams == 0);
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.meet_done && !game.music);
+    lsz_escape_reset();
+    assert(game.deleted == 2 && escape.clone[WHO_FRANKLIN] == 0);
+
     /* Texto con números sin librería. */
     char line[32];
     char *end = put_number(put_text(line, line + 31, "jet al "), line + 31, 63);
@@ -642,6 +773,8 @@ int main(void)
     printf("Huida de Michael: aerodromo, jet al 3 %%, cinematica con la cancion, cisterna, carga de Jet A1, la horda "
            "a la 1:17, Tracey en la pista y la decision, despegue con el climax, Los Santos, aterrizaje en McKenzie, "
            "el carro sin puerta, la familia, pausas y reintento: OK\n");
+    printf("Encuentro en Paleto Bay: el que llega espera (clon), mientras tanto y cambio de personaje, las tres "
+           "llegadas con su cancion, subtitulos de colores, Tracey, Jimmy, el chiste en el bajon, saltar y pausa: OK\n");
     printf("Huida de Franklin: Buffalo, Chop invencible, entrada con la cancion, zombis al camino, frenar, barricada "
            "en camara lenta, Chop salta en la pausa de la cancion, vuelve, frase, Paleto, pausas y reintento: OK\n");
     return 0;

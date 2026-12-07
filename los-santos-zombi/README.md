@@ -1,4 +1,21 @@
-# Los Santos Zombi V2.49
+# Los Santos Zombi V2.50
+
+**V2.50:** el encuentro de los tres en la gasolinera de la entrada de Paleto Bay. Las huidas ahora terminan en esa
+gasolinera. El que llega sin ser el último se queda esperando: un clon con su misma ropa (Chop junto a Franklin; Amanda
+y Jimmy junto a Michael, todos protegidos). El clon es invisible hasta que cambias de personaje, para que no se vean dos.
+A los 7 s sale «Mientras tanto, en Sandy Shores...» y la ayuda dice a quién cambiar con la cruceta abajo (el cambio del
+propio juego); la huida del siguiente empieza sola. Cuando llega el último, cinemática con su canción (una sola vez,
+`Music\LSZ-Encuentro-Trevor.pcm`, `-Franklin.pcm` o `-Michael.pcm`), al atardecer: el coche se acerca por la carretera,
+frena junto a los surtidores con el golpe de la batería, el personaje se baja y vienen los diálogos. Los subtítulos van
+con colores (Michael azul, Franklin verde, Trevor naranja, Amanda morado, Jimmy amarillo) y cada uno suelta una frase de
+voz ambiental del propio juego. En el bajón de la canción va el chiste del surtidor gratis y al final los tres miran al
+sur. Trevor último («Asphalt Teeth», 48 s): el Phantom frena encima del andén. Franklin último («Keys Against the
+Brick», 48 s): el Buffalo llega con las ventanas rotas y Chop sale corriendo hacia Trevor. Michael último («Asphalt and
+Palm Trees», 60 s): el carro con un solo faro y sin puerta. Según lo que pasó en el aeródromo, Trevor pregunta por
+Tracey o Amanda dice que la esperaron; Jimmy pregunta por el wifi si sigue vivo. B salta la cinemática (desde la segunda
+toma); una pausa o morir la da por terminada. El reproductor ahora cambia de canción aunque no haya silencio en medio
+(de la huida al encuentro). Pendiente de probar en la consola: los puntos exactos de la gasolinera, por dónde aparece el
+coche y si la voz ambiental suena en TU0. El log anota todo en metros.
 
 **V2.49:** la huida de Michael, con cinemáticas y su canción («Skyline in the Rearview»,
 `Music\LSZ-Michael-Huida.pcm`, suena una sola vez), y la fase 3 del combustible: cargar un jet con Jet A1 desde una

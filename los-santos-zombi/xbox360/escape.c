@@ -46,6 +46,19 @@
  *  7. Al tocar pista: cinemática final. Michael baja, mira al sur y encuentra un Tornado sin puerta y con un faro
  *     roto: «Claro. Sin puerta». Ruta a Paleto Bay; la familia sube con él.
  *
+ * V2.50: el encuentro en la gasolinera de la entrada de Paleto Bay, alineado con la canción de quien llegue último.
+ *
+ *  1. El que llega a Paleto Bay sin ser el último se queda esperando en la gasolinera: un clon con su misma ropa
+ *     (Chop junto a Franklin, Amanda y Jimmy junto a Michael). «Mientras tanto, en Sandy Shores...»: el jugador
+ *     cambia de personaje con la cruceta abajo (el cambio del propio juego) y empieza la huida del siguiente.
+ *  2. Cuando llega el último, cinemática con su canción: el coche se acerca, frena junto a los surtidores, se baja,
+ *     diálogo con subtítulos de colores (Michael azul, Franklin verde, Trevor naranja) y la voz ambiental del juego,
+ *     el chiste del surtidor gratis en el bajón de la canción y los tres miran al sur.
+ *     - Trevor último («Asphalt Teeth»): el Phantom sin remolque frena encima del andén.
+ *     - Franklin último («Keys Against the Brick»): el Buffalo con las ventanas rotas; Chop corre hacia Trevor.
+ *     - Michael último («Asphalt and Palm Trees»): el carro con un solo faro y sin puerta.
+ *     Según lo que pasó: Tracey (si se quedó en la pista o si la esperaron) y Jimmy, solo si siguen vivos.
+ *
  * Las cámaras son las mismas que ya funcionan en la escena del primer infectado (CREATE_CAM + ATTACH_CAM_TO_ENTITY +
  * POINT_CAM_AT_ENTITY); el movimiento se hace con dos cámaras e interpolación. Pase lo que pase (fin, salto, muerte,
  * pausa, fallo) se devuelve la cámara normal, la velocidad normal y los controles.
@@ -141,6 +154,16 @@
 #define CAR_DAMAGE UINT32_C(0x82DF6430)               // SET_VEHICLE_DAMAGE                0x9834cd8b
 #define ENGINE_ON UINT32_C(0x82DF5820)                // SET_VEHICLE_ENGINE_ON             0x1c9f88fa
 #define ANIM_LOADED UINT32_C(0x82DB6128)              // HAS_ANIM_DICT_LOADED              0xfa8ffa22
+/* V2.50: el encuentro */
+#define MEET_CLONE UINT32_C(0x82DD1238)               // CLONE_PED                         0x7741693c
+#define MEET_DELETE_PED UINT32_C(0x82DD1228)          // DELETE_PED                        0x491b107a
+#define MEET_VISIBLE UINT32_C(0x82D78610)             // SET_ENTITY_VISIBLE                0xe5232749
+#define MEET_FREEZE UINT32_C(0x82D780C0)              // FREEZE_ENTITY_POSITION            0x23d74da1
+#define MEET_FORWARD UINT32_C(0x82DF48E8)             // SET_VEHICLE_FORWARD_SPEED         0x103e3ca1
+#define MEET_LIGHTS UINT32_C(0x82DF4C30)              // SET_VEHICLE_LIGHTS                0x62c6040c
+#define MEET_CLOCK UINT32_C(0x82D5A608)               // SET_CLOCK_TIME                    0x6190e95d
+#define MEET_CALM UINT32_C(0x82DFEB50)                // SET_BLOCKING_OF_NON_TEMPORARY_EVENTS 0xc128253b
+#define MEET_SPEECH UINT32_C(0x82D6CB98)              // PLAY_PED_AMBIENT_SPEECH_NATIVE    0xa34ec273
 
 #define TREVOR_MODEL UINT32_C(0x9B810FA2)
 #define PHANTOM_MODEL UINT32_C(0x809AA4CB)
@@ -209,6 +232,11 @@ enum {
     MCKENZIE_RANGE = 250,
     GEAR_RANGE = 900,
     DPAD_RIGHT = 0x0008,
+    /* V2.50: el encuentro */
+    MEET_RANGE = 45,              // a esta distancia de la gasolinera se llega a Paleto Bay
+    SWITCH_PROMPT_MS = 7000,      // «Mientras tanto, en Sandy Shores...» después de la bienvenida
+    LINE_MS = 3200,               // cada subtítulo
+    MEET_TIMEOUT_MS = 70000,
 };
 
 enum { WHO_NONE, WHO_TREVOR, WHO_FRANKLIN, WHO_MICHAEL };
@@ -219,13 +247,17 @@ typedef enum {
     ESCAPE_FR_GOTO, ESCAPE_FR_INTRO, ESCAPE_FR_DRIVE, ESCAPE_FR_CHOP_OUT, ESCAPE_FR_FETCH, ESCAPE_FR_CHOP_BACK,
     ESCAPE_MI_GOTO, ESCAPE_MI_INTRO, ESCAPE_MI_FUEL, ESCAPE_MI_READY, ESCAPE_MI_TRACEY, ESCAPE_MI_SWARM,
     ESCAPE_MI_TAKEOFF, ESCAPE_MI_FLY, ESCAPE_MI_REARVIEW, ESCAPE_MI_LAND, ESCAPE_MI_LANDED,
+    ESCAPE_MEET,
 } EscapeStage;
 
 /* Puntos aproximados: el más cercano de la red de carreteras se busca en el juego y se anota en el log en metros. */
 typedef struct { float x, y, z; } EscapePoint;
 static const EscapePoint truck_guess = {1060.0f, 2680.0f, 39.0f};    // Route 68, al este de Harmony
 static const EscapePoint canyon_guess = {300.0f, 2650.0f, 50.0f};    // Route 68, en los cerros al oeste de Harmony
-static const EscapePoint paleto_guess = {-210.0f, 6220.0f, 31.0f};   // Paleto Bay
+static const EscapePoint paleto_guess = {-98.0f, 6410.0f, 31.0f};    // V2.50: Paleto Bay, la gasolinera de la entrada
+static const EscapePoint meet_spot = {-94.5f, 6419.6f, 32.0f};       // donde espera el primero que llega
+#define MEET_HEADING 135.0f                                          // mirando a la carretera, al suroeste
+#define ARRIVE_HEADING 315.0f                                        // el coche que llega, hacia ellos
 static const EscapePoint blockade_guess = {1690.0f, 4800.0f, 41.0f}; // V2.48: Grapeseed, la calle principal
 /* V2.49: Michael. Sin red de carreteras en las pistas: puntos fijos (el log anota dónde quedó el jet). */
 static const EscapePoint airfield_guess = {1660.0f, 3232.0f, 41.0f}; // cabecera este de la pista de Sandy Shores
@@ -238,9 +270,13 @@ static const EscapePoint city_fires[] = {
 };
 /* Una toma: la cámara va de [from] a [to] (respecto a [anchor]) mirando a [target], en [ms] milisegundos. */
 /* Con Franklin, «truck» es su Buffalo. */
-typedef enum { ON_TRUCK, ON_TRAILER, ON_PLAYER, ON_CHOP, ON_PLANE, ON_TRACEY, ON_CAR } ShotAnchor;
+typedef enum {
+    ON_TRUCK, ON_TRAILER, ON_PLAYER, ON_CHOP, ON_PLANE, ON_TRACEY, ON_CAR,
+    ON_WAITER, ON_ARRIVAL, ON_MEET_TREVOR,  // V2.50: el primero que espera, el coche que llega, Trevor
+} ShotAnchor;
 typedef enum {
     AT_TRUCK, AT_TRAILER, AT_PLAYER, AT_HORIZON, AT_CHOP, AT_PLANE, AT_TRACEY, AT_AMANDA, AT_CAR, AT_BEHIND, AT_SOUTH,
+    AT_WAITER, AT_ARRIVAL, AT_MEET_TREVOR,
 } ShotTarget;
 typedef enum {
     DO_NOTHING, DO_LEAVE_CAR, DO_WALK_TO_TANK, DO_FACE_TANK, DO_HORDE, DO_BOARD, DO_START,
@@ -248,6 +284,7 @@ typedef enum {
     DO_FR_LINE,
     DO_MI_PREP, DO_MI_ARGUE, DO_MI_LOOK, DO_TRACEY_RUN, DO_TRACEY_JIMMY, DO_TAKEOFF, DO_TAKEOFF_HORDE, DO_GEAR_UP,
     DO_CITY_FIRE, DO_LAND_HALT, DO_LAND_LINE, DO_GET_OUT, DO_CAR_LINE,
+    DO_MEET_APPROACH, DO_MEET_ARRIVE, DO_MEET_GET_OUT, DO_MEET_GATHER, DO_MEET_SOUTH,
 } ShotAction;
 typedef struct {
     uint8_t anchor, target, action;
@@ -343,6 +380,47 @@ static const Shot chop_back_shots[] = {
     {ON_PLAYER, AT_PLAYER, DO_FR_LINE, {0.6f, 1.4f, 0.65f}, {0.5f, 1.1f, 0.7f}, 35.0f, 3500},
 };
 
+/* V2.50, el encuentro. Las tomas van con la canción de quien llega último: el golpe de la batería es la frenada,
+ * el bajón es el chiste del surtidor y al final los tres miran al sur. */
+static const Shot meet_trevor_shots[] = {   // «Asphalt Teeth»: el golpe a los 0:05; 48 s
+    {ON_WAITER, AT_ARRIVAL, DO_MEET_APPROACH, {-2.0f, -5.0f, 2.2f}, {-1.6f, -3.5f, 2.0f}, 45.0f, 5000},
+    {ON_ARRIVAL, AT_ARRIVAL, DO_MEET_ARRIVE, {4.0f, 9.0f, 0.5f}, {3.2f, 7.0f, 0.7f}, 45.0f, 4000},
+    {ON_ARRIVAL, AT_PLAYER, DO_MEET_GET_OUT, {-4.5f, 1.5f, 1.4f}, {-5.0f, -0.5f, 1.6f}, 40.0f, 5000},
+    {ON_WAITER, AT_PLAYER, DO_MEET_GATHER, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 9000},
+    {ON_PLAYER, AT_WAITER, DO_NOTHING, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 9000},
+    {ON_MEET_TREVOR, AT_MEET_TREVOR, DO_NOTHING, {0.7f, 1.5f, 0.65f}, {0.5f, 1.2f, 0.7f}, 35.0f, 6000},
+    {ON_PLAYER, AT_SOUTH, DO_MEET_SOUTH, {0.6f, -2.5f, 1.0f}, {0.6f, -3.5f, 1.4f}, 45.0f, 5000},
+    {ON_PLAYER, AT_SOUTH, DO_NOTHING, {0.0f, -6.0f, 3.0f}, {0.0f, -15.0f, 30.0f}, 55.0f, 5000},
+};
+static const Shot meet_franklin_shots[] = { // «Keys Against the Brick»: el golpe a los 0:11, el bajón a los 0:36; 48 s
+    {ON_WAITER, AT_ARRIVAL, DO_MEET_APPROACH, {-2.0f, -5.0f, 2.2f}, {-1.6f, -3.5f, 2.0f}, 45.0f, 11000},
+    {ON_ARRIVAL, AT_ARRIVAL, DO_MEET_ARRIVE, {3.5f, 7.0f, 0.5f}, {2.8f, 5.0f, 0.6f}, 45.0f, 4000},
+    {ON_MEET_TREVOR, AT_CHOP, DO_MEET_GET_OUT, {1.2f, 2.5f, 0.6f}, {0.9f, 1.8f, 0.6f}, 40.0f, 6000},
+    {ON_WAITER, AT_PLAYER, DO_MEET_GATHER, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 7000},
+    {ON_PLAYER, AT_WAITER, DO_NOTHING, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 8000},
+    {ON_MEET_TREVOR, AT_MEET_TREVOR, DO_NOTHING, {0.7f, 1.5f, 0.65f}, {0.5f, 1.2f, 0.7f}, 35.0f, 6000},
+    {ON_PLAYER, AT_SOUTH, DO_MEET_SOUTH, {0.6f, -2.5f, 1.0f}, {0.0f, -14.0f, 25.0f}, 50.0f, 6000},
+};
+static const Shot meet_michael_shots[] = {  // «Asphalt and Palm Trees»: el golpe a los 0:10, el bajón 0:32-0:41; 60 s
+    {ON_WAITER, AT_ARRIVAL, DO_MEET_APPROACH, {-2.0f, -5.0f, 2.2f}, {-1.6f, -3.5f, 2.0f}, 45.0f, 10000},
+    {ON_ARRIVAL, AT_ARRIVAL, DO_MEET_ARRIVE, {3.5f, 7.0f, 0.5f}, {2.8f, 5.0f, 0.6f}, 45.0f, 4000},
+    {ON_ARRIVAL, AT_PLAYER, DO_MEET_GET_OUT, {-4.0f, 0.5f, 1.2f}, {-4.5f, -1.0f, 1.4f}, 40.0f, 6000},
+    {ON_WAITER, AT_PLAYER, DO_MEET_GATHER, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 6000},
+    {ON_PLAYER, AT_WAITER, DO_NOTHING, {0.5f, -1.0f, 0.75f}, {0.45f, -0.8f, 0.75f}, 40.0f, 6000},
+    {ON_MEET_TREVOR, AT_MEET_TREVOR, DO_NOTHING, {0.7f, 1.5f, 0.65f}, {0.5f, 1.2f, 0.7f}, 35.0f, 9000},
+    {ON_PLAYER, AT_SOUTH, DO_MEET_SOUTH, {0.6f, -2.5f, 1.0f}, {0.6f, -3.5f, 1.4f}, 45.0f, 9000},
+    {ON_PLAYER, AT_SOUTH, DO_NOTHING, {0.0f, -6.0f, 3.0f}, {0.0f, -15.0f, 30.0f}, 55.0f, 10000},  // hasta el final
+};
+
+/* Quién habla en el encuentro: los tres (WHO_*), Amanda y Jimmy. */
+enum { SAY_AMANDA = 4, SAY_JIMMY = 5 };
+typedef struct {
+    uint32_t at;          // milisegundos de la canción
+    uint8_t who;
+    const char *text, *speech;
+} MeetLine;
+enum { MEET_LINES_MAX = 10 };
+
 static struct {
     EscapeStage stage;
     uint32_t outbreak_since, stage_since, released_at, hold_since, next_chase, next_blast;
@@ -379,6 +457,12 @@ static struct {
     bool mi_spawned, jet_requested, car_requested, tracey_requested, fill_dict, filling, horde_warned;
     bool family_guarded, choice_made, left_tracey, gear_down, in_jet_told, tracey_spawned, car_boarded;
     uint32_t blip_on;  // a qué apunta el blip mientras se carga el jet
+    /* V2.50: el encuentro */
+    uint8_t meet_order[3], meet_last;
+    unsigned meet_count, meet_line, meet_lines;
+    uint32_t clone[4], meet_car, arrived_at;
+    bool clone_shown[4], meet_done, switch_told;
+    MeetLine meet_script[MEET_LINES_MAX];
 } escape;
 
 static bool escape_due(uint32_t time, uint32_t deadline) { return (int32_t)(time - deadline) >= 0; }
@@ -501,9 +585,14 @@ static void cine_stop(void)
     escape.shot = -1;
 }
 
+static uint32_t meet_ped(uint8_t who, uint32_t player);
+
 static uint32_t shot_entity(uint8_t which, uint32_t player)
 {
     switch (which) {
+    case ON_WAITER: return escape.clone[escape.meet_order[0]];
+    case ON_ARRIVAL: return escape.meet_car ? escape.meet_car : player;
+    case ON_MEET_TREVOR: return meet_ped(WHO_TREVOR, player);
     case ON_TRUCK: return escape.truck;
     case ON_TRAILER: return escape.trailer;
     case ON_CHOP: return escape.chop;
@@ -531,6 +620,9 @@ static uint32_t new_camera(const Shot *shot, const float *offset, uint32_t playe
         (void)CALL(CAM_LOOK_COORD, cam, lsz_float(los_santos_guess.x), lsz_float(los_santos_guess.y), lsz_float(150.0f));
     } else {
         uint32_t target = shot->target == AT_TRUCK ? escape.truck
+                        : shot->target == AT_WAITER ? shot_entity(ON_WAITER, player)
+                        : shot->target == AT_ARRIVAL ? shot_entity(ON_ARRIVAL, player)
+                        : shot->target == AT_MEET_TREVOR ? shot_entity(ON_MEET_TREVOR, player)
                         : shot->target == AT_TRAILER ? escape.trailer
                         : shot->target == AT_CHOP ? escape.chop
                         : shot->target == AT_PLANE ? escape.plane
@@ -547,9 +639,14 @@ static uint32_t new_camera(const Shot *shot, const float *offset, uint32_t playe
 
 static void franklin_action(uint8_t action, uint32_t player);
 static void michael_action(uint8_t action, uint32_t player);
+static void meet_action(uint8_t action, uint32_t player);
 
 static void shot_action(uint8_t action, uint32_t player)
 {
+    if (action >= DO_MEET_APPROACH) {
+        meet_action(action, player);
+        return;
+    }
     if (action >= DO_MI_PREP) {
         michael_action(action, player);
         return;
@@ -2152,6 +2249,386 @@ static void begin_flee(uint32_t time, uint32_t player)
     set_stage(time, ESCAPE_FLEE);
 }
 
+/* ---------------------------------------------------------------- el encuentro (V2.50) */
+
+static uint32_t who_model(uint8_t who)
+{
+    return who == WHO_TREVOR ? TREVOR_MODEL : who == WHO_FRANKLIN ? FRANKLIN_MODEL : MICHAEL_MODEL;
+}
+
+static bool who_done(uint8_t who)
+{
+    return who == WHO_TREVOR ? escape.done_trevor : who == WHO_FRANKLIN ? escape.done_franklin : escape.done_michael;
+}
+
+/* El personaje en el encuentro: el que llega último es el jugador; los otros, sus clones. */
+static uint32_t meet_ped(uint8_t who, uint32_t player)
+{
+    if (who == SAY_AMANDA || who == SAY_JIMMY) return escape.family[who - SAY_AMANDA];
+    if (who == escape.meet_last && escape.stage == ESCAPE_MEET) return player;
+    return who <= WHO_MICHAEL ? escape.clone[who] : 0;
+}
+
+static void escape_line(const char *text)
+{
+    (void)CALL(TEXT_BEGIN, ESCAPE_PTR("STRING"));
+    (void)CALL(TEXT_ADD, ESCAPE_PTR(text));
+    (void)CALL(TEXT_END, LINE_MS, 1);
+}
+
+/* Subtítulo con el color de quien habla y, debajo, la voz ambiental del propio personaje. */
+static void meet_say(const MeetLine *line, uint32_t player)
+{
+    static const char *const names[] = {
+        "", "~o~Trevor:~s~ ", "~g~Franklin:~s~ ", "~b~Michael:~s~ ", "~p~Amanda:~s~ ", "~y~Jimmy:~s~ ",
+    };
+    const uint32_t ped = meet_ped(line->who, player);
+    if (line->who >= SAY_AMANDA && !alive(ped)) return;  // si ya no está, no habla
+    char text[120];
+    char *at = put_text(text, text + sizeof text - 1, names[line->who]);
+    at = put_text(at, text + sizeof text - 1, line->text);
+    *at = 0;
+    escape_line(text);
+    if (alive(ped) && line->speech)
+        (void)CALL(MEET_SPEECH, ped, ESCAPE_PTR(line->speech), ESCAPE_PTR("SPEECH_PARAMS_FORCE"), 0);
+    lsz_trace_event("encuentro: %s", text);
+}
+
+static void add_line(uint32_t at, uint8_t who, const char *text, const char *speech)
+{
+    if (escape.meet_lines >= MEET_LINES_MAX) return;
+    escape.meet_script[escape.meet_lines++] = (MeetLine){at, who, text, speech};
+}
+
+/* Las frases de cada llegada, con sus tiempos en la canción, y lo que cambia según lo que pasó. */
+static void write_script(void)
+{
+    escape.meet_lines = escape.meet_line = 0;
+    uint32_t next, joke;
+    if (escape.meet_last == WHO_TREVOR) {
+        add_line(9500, WHO_TREVOR, "Que? Esperaban a alguien mas guapo?", "GENERIC_HI");
+        add_line(12500, WHO_MICHAEL, "Esperaba que no llegaras.", "GENERIC_WHATEVER");
+        add_line(15500, WHO_FRANKLIN, "Y el remolque, T?", "GENERIC_HOWS_IT_GOING");
+        add_line(18500, WHO_TREVOR, "Lo hice volar. Con un monton de zombis encima. De nada.", "GENERIC_CURSE_HIGH");
+        next = 21500;
+        joke = 32500;
+    } else if (escape.meet_last == WHO_FRANKLIN) {
+        add_line(15000, WHO_TREVOR, "Mira, el perro llego antes que tu.", "GENERIC_INSULT_MED");
+        add_line(18000, WHO_MICHAEL, "Estas bien, chico?", "GENERIC_HOWS_IT_GOING");
+        add_line(21000, WHO_FRANKLIN, "Casi pierdo a Chop. Otra vez.", "GENERIC_CURSE_MED");
+        next = 24000;
+        joke = 36500;
+    } else {
+        add_line(14500, WHO_TREVOR, "Y la puerta, Mikey?", "GENERIC_HI");
+        add_line(17500, WHO_MICHAEL, "No preguntes.", "GENERIC_CURSE_MED");
+        add_line(20500, WHO_FRANKLIN, "Ese carro esta peor que tu, viejo.", "GENERIC_INSULT_MED");
+        next = 23500;
+        joke = 33000;
+    }
+    if (escape.left_tracey) {
+        add_line(next, WHO_TREVOR, "Y la princesa?", "GENERIC_HOWS_IT_GOING");
+        add_line(next + 3000, WHO_MICHAEL, "No quiero hablar de eso.", "GENERIC_NO");
+        next += 6000;
+    } else if (family_alive(0)) {
+        add_line(next, SAY_AMANDA, "La esperamos... de verdad que la esperamos.", "GENERIC_SHOCKED_MED");
+        next += 3000;
+    }
+    if (family_alive(1)) add_line(next, SAY_JIMMY, "Alguien sabe si aqui hay wifi?", "GENERIC_HOWS_IT_GOING");
+    add_line(joke, WHO_TREVOR, "Gratis. Por fin algo bueno del apocalipsis.", "GENERIC_THANKS");
+}
+
+/* Chop y la familia junto a su clon, quietos hasta el encuentro. */
+static void keep_company(uint8_t who, bool freeze)
+{
+    const uint32_t clone = escape.clone[who];
+    if (who == WHO_FRANKLIN && chop_alive()) {
+        if (freeze && alive(clone)) {
+            const LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, clone, lsz_float(0.6f), lsz_float(1.0f), 0);
+            (void)CALL(ENTITY_COORDS_SET, escape.chop, at.x, at.y, at.z, 0, 0, 0, 0);
+        }
+        (void)CALL(MEET_FREEZE, escape.chop, freeze ? 1 : 0);
+    }
+    if (who != WHO_MICHAEL) return;
+    static const float sides[] = {0.9f, -0.9f};
+    static const float backs[] = {-1.2f, -1.3f};
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!family_alive(i)) continue;
+        if (freeze && alive(clone)) {
+            const LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, clone, lsz_float(sides[i]), lsz_float(backs[i]), 0);
+            (void)CALL(ENTITY_COORDS_SET, escape.family[i], at.x, at.y, at.z, 0, 0, 0, 0);
+            (void)CALL(SET_HEADING, escape.family[i], lsz_float(MEET_HEADING));
+        }
+        (void)CALL(MEET_FREEZE, escape.family[i], freeze ? 1 : 0);
+    }
+}
+
+/* El que llega sin ser el último se queda esperando en la gasolinera: un clon (misma ropa), invisible hasta que el
+ * jugador cambie de personaje, para que no se vean dos. */
+static void wait_at_station(uint8_t who, uint32_t player, uint32_t car)
+{
+    const uint32_t clone = CALL(MEET_CLONE, player, lsz_float(MEET_HEADING), 0, 1);
+    if (!clone) {
+        lsz_trace_event("encuentro: no se pudo clonar al personaje que espera");
+        return;
+    }
+    escape.clone[who] = clone;
+    escape.clone_shown[who] = false;
+    const uint32_t first = escape.clone[escape.meet_order[0]];
+    const LszVector at = escape.meet_count > 1 && alive(first)
+        ? VECTOR(LSZ_WAYPOINT_OFFSET, first, lsz_float(-2.6f), 0, 0) : point_bits(meet_spot);
+    (void)CALL(ENTITY_COORDS_SET, clone, at.x, at.y, at.z, 0, 0, 0, 0);
+    (void)CALL(SET_HEADING, clone, lsz_float(MEET_HEADING));
+    (void)CALL(INVINCIBLE, clone, 1);
+    (void)CALL(MEET_CALM, clone, 1);
+    (void)CALL(KEEP_TASK, clone, 1);
+    (void)CALL(MEET_VISIBLE, clone, 0);
+    // Que no sigan al siguiente personaje: el grupo del jugador es el mismo para los tres.
+    if (who == WHO_FRANKLIN && chop_alive()) {
+        (void)CALL(LEAVE_GROUP, escape.chop);
+        if (car && CALL(PED_IN_CAR, escape.chop, car, 0)) (void)CALL(LEAVE_CAR, escape.chop, car, 16);
+    }
+    if (who == WHO_MICHAEL) {
+        for (unsigned i = 0; i < 2; ++i) {
+            if (!family_alive(i)) continue;
+            (void)CALL(LEAVE_GROUP, escape.family[i]);
+            const uint32_t theirs = CALL(CAR_OF_PED, escape.family[i], 0);
+            if (theirs) (void)CALL(LEAVE_CAR, escape.family[i], theirs, 16);
+        }
+    }
+    lsz_trace_event("encuentro: %s espera en la gasolinera (%08X) en %d, %d, %d (metros)",
+                    who == WHO_TREVOR ? "Trevor" : who == WHO_FRANKLIN ? "Franklin" : "Michael", (unsigned)clone,
+                    meters(at.x), meters(at.y), meters(at.z));
+}
+
+/* Mientras se espera: el clon aparece cuando el jugador ya es otro, y se le dice que cambie de personaje. */
+static void meet_wait(uint32_t time, uint32_t model)
+{
+    if (escape.meet_done || !escape.meet_count) return;
+    for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+        if (!escape.clone[who] || escape.clone_shown[who] || model == who_model(who)) continue;
+        escape.clone_shown[who] = true;
+        (void)CALL(MEET_VISIBLE, escape.clone[who], 1);
+        (void)CALL(MEET_FREEZE, escape.clone[who], 1);  // lejos del jugador no se cae del mapa
+        keep_company(who, true);
+        lsz_trace_event("encuentro: el clon que espera ya se ve");
+    }
+    const uint8_t last = escape.meet_order[escape.meet_count - 1];
+    if (model != who_model(last) || time - escape.arrived_at < SWITCH_PROMPT_MS) return;
+    if (!escape.switch_told) {
+        escape.switch_told = true;
+        escape_objective("Mientras tanto, en Sandy Shores...");
+        lsz_trace_event("encuentro: mientras tanto, en Sandy Shores (cambio de personaje)");
+    }
+    char text[96];
+    char *at = put_text(text, text + sizeof text - 1, "Cruceta abajo: cambia a ");
+    bool first = true;
+    for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+        if (who_done(who)) continue;
+        if (!first) at = put_text(at, text + sizeof text - 1, " o a ");
+        at = put_text(at, text + sizeof text - 1, who == WHO_TREVOR ? "Trevor" : who == WHO_FRANKLIN ? "Franklin" : "Michael");
+        first = false;
+    }
+    at = put_text(at, text + sizeof text - 1, ".");
+    *at = 0;
+    escape.prompting = true;
+    escape_help(text);
+}
+
+static void begin_meet(uint32_t time, uint32_t car)
+{
+    escape.meet_last = escape.who;
+    escape.meet_car = car;
+    for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+        if (!alive(escape.clone[who])) continue;
+        (void)CALL(MEET_VISIBLE, escape.clone[who], 1);
+        (void)CALL(MEET_FREEZE, escape.clone[who], 0);
+        (void)CALL(SET_HEADING, escape.clone[who], lsz_float(MEET_HEADING));
+        keep_company(who, false);
+    }
+    write_script();
+    (void)CALL(MEET_CLOCK, 19, 10, 0);  // atardecer
+    lsz_travel_audio_song(escape.meet_last == WHO_TREVOR ? LSZ_SONG_MEET_TREVOR
+                          : escape.meet_last == WHO_FRANKLIN ? LSZ_SONG_MEET_FRANKLIN : LSZ_SONG_MEET_MICHAEL);
+    lsz_travel_audio_set(true);
+    escape.song_start = time;
+    escape.shot = -1;
+    lsz_trace_event("encuentro: llega el ultimo (%s, %s); cinematica y cancion",
+                    escape.meet_last == WHO_TREVOR ? "Trevor" : escape.meet_last == WHO_FRANKLIN ? "Franklin" : "Michael",
+                    car ? "en coche" : "a pie");
+    set_stage(time, ESCAPE_MEET);
+}
+
+static void finish_meet(uint32_t time, uint32_t player)
+{
+    cine_stop();
+    lsz_travel_audio_set(false);
+    (void)CALL(CLEAR_TASKS, player);
+    family_guard(false);
+    chop_guard(false);
+    escape.meet_done = true;
+    escape.who = WHO_NONE;
+    escape_objective("Los tres llegaron a Paleto Bay. Por ahora, estan a salvo.");
+    lsz_trace_event("encuentro: terminado; los tres en Paleto Bay");
+    set_stage(time, ESCAPE_DONE);
+}
+
+static void meet_action(uint8_t action, uint32_t player)
+{
+    const uint32_t waiter = shot_entity(ON_WAITER, player);
+    const uint32_t car = alive(escape.meet_car) ? escape.meet_car : 0;
+    const uint8_t last = escape.meet_last;
+    switch (action) {
+    case DO_MEET_APPROACH: {
+        // El coche aparece por la carretera, frente a los que esperan, y viene hacia ellos.
+        if (!alive(waiter)) break;
+        LszVector start = VECTOR(LSZ_WAYPOINT_OFFSET, waiter, 0, lsz_float(last == WHO_TREVOR ? 55.0f : 85.0f), 0);
+        uint32_t heading = 0;
+        (void)CALL(ROAD_NODE, start.x, start.y, start.z, ESCAPE_PTR(&start), ESCAPE_PTR(&heading), 1, lsz_float(3.0f), 0);
+        const LszVector park = VECTOR(LSZ_WAYPOINT_OFFSET, waiter, lsz_float(-4.0f), lsz_float(12.0f), 0);
+        if (car) {
+            (void)CALL(ENTITY_COORDS_SET, car, start.x, start.y, start.z, 0, 0, 0, 0);
+            (void)CALL(SET_HEADING, car, lsz_float(ARRIVE_HEADING));
+            (void)CALL(PLACE_CAR, car);
+            (void)CALL(MEET_LIGHTS, car, 2);  // faros encendidos: con Michael se ve que solo queda uno
+            if (last == WHO_MICHAEL) {
+                (void)CALL(DOOR_BROKEN, car, 0, 1);
+                (void)CALL(CAR_DAMAGE, car, lsz_float(-0.75f), lsz_float(2.3f), lsz_float(0.3f), lsz_float(260.0f),
+                           lsz_float(0.45f), 1);
+            }
+            if (last == WHO_FRANKLIN) for (unsigned i = 0; i < 4; ++i) (void)CALL(SMASH_WINDOW, car, i);
+            (void)CALL(DRIVE_TO, player, car, park.x, park.y, park.z, lsz_float(last == WHO_TREVOR ? 12.0f : 9.0f),
+                       DRIVE_STYLE, lsz_float(3.0f));
+        } else {
+            (void)CALL(ENTITY_COORDS_SET, player, start.x, start.y, start.z, 0, 0, 0, 0);
+            (void)CALL(WALK_TO, player, park.x, park.y, park.z, lsz_float(2.0f), 20000, lsz_float(0.0f), lsz_float(1.0f));
+        }
+        lsz_trace_event("encuentro: el que llega sale de %d, %d, %d (metros)", meters(start.x), meters(start.y),
+                        meters(start.z));
+        break;
+    }
+    case DO_MEET_ARRIVE: {
+        // El golpe de la canción: corte y frenada junto a los surtidores.
+        if (!car || !alive(waiter)) break;
+        const LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, waiter, lsz_float(last == WHO_TREVOR ? -6.0f : -4.0f),
+                                    lsz_float(19.0f), 0);
+        const int turn = last == WHO_FRANKLIN ? 35 : last == WHO_TREVOR ? 15 : 0;  // derrape; encima del andén
+        (void)CALL(CLEAR_TASKS, player);
+        (void)CALL(ENTITY_COORDS_SET, car, at.x, at.y, at.z, 0, 0, 0, 0);
+        (void)CALL(SET_HEADING, car, heading_plus(lsz_float(ARRIVE_HEADING), turn));
+        (void)CALL(PLACE_CAR, car);
+        (void)CALL(MEET_FORWARD, car, lsz_float(last == WHO_TREVOR ? 13.0f : 11.0f));
+        (void)CALL(HALT_CAR, car, lsz_float(7.0f), 2, 0);
+        break;
+    }
+    case DO_MEET_GET_OUT:
+        if (car) (void)CALL(LEAVE_CAR, player, car, 0);
+        if (last == WHO_MICHAEL && car) {
+            for (unsigned i = 0; i < 2; ++i) {
+                if (family_alive(i) && CALL(PED_IN_CAR, escape.family[i], car, 0)) (void)CALL(LEAVE_CAR, escape.family[i], car, 0);
+            }
+        }
+        if (last == WHO_FRANKLIN && chop_alive()) {
+            // Chop sale primero y corre hacia Trevor.
+            const uint32_t trevor = meet_ped(WHO_TREVOR, player);
+            (void)CALL(LEAVE_GROUP, escape.chop);
+            if (car && CALL(PED_IN_CAR, escape.chop, car, 0)) (void)CALL(LEAVE_CAR, escape.chop, car, 16);
+            if (alive(trevor)) {
+                const LszVector to = VECTOR(LSZ_GET_COORDS, trevor, 1);
+                (void)CALL(WALK_TO, escape.chop, to.x, to.y, to.z, lsz_float(3.0f), 8000, lsz_float(0.0f), lsz_float(1.0f));
+            }
+        }
+        for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+            if (who != last && alive(escape.clone[who])) (void)CALL(FACE, escape.clone[who], car ? car : player, 3000);
+        }
+        break;
+    case DO_MEET_GATHER: {
+        if (!alive(waiter)) break;
+        const LszVector to = VECTOR(LSZ_WAYPOINT_OFFSET, waiter, lsz_float(-1.3f), lsz_float(2.4f), 0);
+        (void)CALL(WALK_TO, player, to.x, to.y, to.z, lsz_float(1.0f), 9000, lsz_float(MEET_HEADING + 180.0f),
+                   lsz_float(0.5f));
+        for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+            if (who != last && alive(escape.clone[who])) (void)CALL(FACE, escape.clone[who], player, 9000);
+        }
+        break;
+    }
+    case DO_MEET_SOUTH:
+        // Los tres miran al sur, hacia Los Santos (el corte esconde el giro).
+        for (uint8_t who = WHO_TREVOR; who <= WHO_MICHAEL; ++who) {
+            const uint32_t ped = meet_ped(who, player);
+            if (!alive(ped)) continue;
+            (void)CALL(CLEAR_TASKS, ped);
+            (void)CALL(SET_HEADING, ped, lsz_float(180.0f));
+        }
+        for (unsigned i = 0; i < 2; ++i) {
+            if (family_alive(i)) (void)CALL(SET_HEADING, escape.family[i], lsz_float(180.0f));
+        }
+        if (chop_alive()) (void)CALL(SET_HEADING, escape.chop, lsz_float(180.0f));
+        break;
+    default:
+        break;
+    }
+}
+
+static void meet_frame(uint32_t time, uint32_t player, uint16_t buttons)
+{
+    cine_frame();
+    if ((buttons & BUTTON_B) && escape.shot >= 1) {
+        lsz_trace_event("encuentro: cinematica saltada en la toma %d", escape.shot);
+        finish_meet(time, player);
+        return;
+    }
+    const uint32_t song = time - escape.song_start;
+    while (escape.meet_line < escape.meet_lines && song >= escape.meet_script[escape.meet_line].at)
+        meet_say(&escape.meet_script[escape.meet_line++], player);
+    const Shot *shots = escape.meet_last == WHO_TREVOR ? meet_trevor_shots
+                      : escape.meet_last == WHO_FRANKLIN ? meet_franklin_shots : meet_michael_shots;
+    const int count = (int)(escape.meet_last == WHO_TREVOR ? sizeof meet_trevor_shots / sizeof *meet_trevor_shots
+                            : escape.meet_last == WHO_FRANKLIN ? sizeof meet_franklin_shots / sizeof *meet_franklin_shots
+                            : sizeof meet_michael_shots / sizeof *meet_michael_shots);
+    if (cine_run(time, shots, count, player) || time - escape.stage_since > MEET_TIMEOUT_MS) finish_meet(time, player);
+}
+
+/* Llegada a Paleto Bay: se cierra la huida de cada uno; el último arranca el encuentro. */
+static void arrive(uint32_t time, uint32_t player)
+{
+    drop_blip();
+    lsz_travel_audio_set(false);
+    const uint8_t who = escape.who;
+    const uint32_t car = CALL(CAR_OF_PED, player, 0);
+    if (who == WHO_FRANKLIN) {
+        drop_buffalo();
+        escape.done_franklin = true;
+        escape_objective("Escapaste de Sandy Shores con Chop. Bienvenido a Paleto Bay.");
+        lsz_trace_event("huida: Franklin y Chop llegaron a Paleto Bay; huida completada");
+    } else if (who == WHO_MICHAEL) {
+        escape.car = 0;  // el carro sin puerta se queda con Michael
+        drop_michael_vehicles();
+        escape.done_michael = true;
+        escape_objective(family_alive(0) || family_alive(1)
+                             ? "Escapaste de Sandy Shores con tu familia. Bienvenido a Paleto Bay."
+                             : "Escapaste de Sandy Shores. Bienvenido a Paleto Bay.");
+        lsz_trace_event("huida: Michael llego a Paleto Bay; huida completada");
+    } else {
+        release_entity(&escape.truck);
+        escape.done_trevor = true;
+        escape_objective("Escapaste de Sandy Shores. Bienvenido a Paleto Bay.");
+        lsz_trace_event("huida: Trevor llego a Paleto Bay; huida completada");
+    }
+    escape.attempts = 0;
+    if (escape.meet_count < 3) escape.meet_order[escape.meet_count++] = who;
+    if (escape.done_trevor && escape.done_franklin && escape.done_michael && !escape.meet_done &&
+        escape.meet_count >= 3) {
+        begin_meet(time, car);
+        return;
+    }
+    // Chop y la familia siguen protegidos mientras esperan; se sueltan al terminar el encuentro.
+    wait_at_station(who, player, car);
+    escape.arrived_at = time;
+    escape.switch_told = false;
+    escape.who = WHO_NONE;
+    set_stage(time, ESCAPE_DONE);
+}
+
 static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int stick_x, int stick_y, bool trigger)
 {
     escape.prompting = false;
@@ -2162,6 +2639,7 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             cine_stop();
         }
         if (escape.fr_slow) end_blockade(time);
+        if (escape.stage == ESCAPE_MEET) finish_meet(time, player);  // al reaparecer no vuelve la cinemática
         return;
     }
     if (!escape.outbreak_since) escape.outbreak_since = time ? time : 1;
@@ -2171,6 +2649,10 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
         // Al volver de una pausa no se repite la cinemática que se cortó: se salta al juego.
         escape.interrupted = false;
         if (escape.fr_slow) end_blockade(time);
+        if (escape.stage == ESCAPE_MEET) {
+            finish_meet(time, player);
+            return;
+        }
         if (escape.stage == ESCAPE_FR_INTRO && alive(escape.truck)) {
             begin_fr_drive(time, player);
             return;
@@ -2212,6 +2694,10 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             return;
         }
     }
+    if (escape.stage == ESCAPE_MEET) {
+        meet_frame(time, player, buttons);
+        return;
+    }
     if (escape.stage >= ESCAPE_MI_GOTO) {
         michael_frame(time, player, buttons, trigger, michael);
         return;
@@ -2224,6 +2710,7 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
     case ESCAPE_IDLE:
     case ESCAPE_DONE:
         // Cada personaje tiene su huida; al terminar una, la del otro puede empezar si se cambia de personaje.
+        meet_wait(time, model);
         if (time - escape.outbreak_since < ESCAPE_DELAY_MS) return;
         if (trevor && !escape.done_trevor) {
             if (prepare_points()) begin_goto(time);
@@ -2300,34 +2787,7 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
                                 car == escape.car ? "en el carro sin puerta" : "en otro vehiculo");
             }
         }
-        if (near_point(player, escape.paleto, 45.0f)) {
-            drop_blip();
-            lsz_travel_audio_set(false);
-            if (escape.who == WHO_FRANKLIN) {
-                drop_buffalo();
-                chop_guard(false);
-                escape.done_franklin = true;
-                escape_objective("Escapaste de Sandy Shores con Chop. Bienvenido a Paleto Bay.");
-                lsz_trace_event("huida: Franklin y Chop llegaron a Paleto Bay; huida completada");
-            } else if (escape.who == WHO_MICHAEL) {
-                escape.car = 0;  // el carro sin puerta se queda con Michael
-                drop_michael_vehicles();
-                family_guard(false);
-                escape.done_michael = true;
-                escape_objective(family_alive(0) || family_alive(1)
-                                     ? "Escapaste de Sandy Shores con tu familia. Bienvenido a Paleto Bay."
-                                     : "Escapaste de Sandy Shores. Bienvenido a Paleto Bay.");
-                lsz_trace_event("huida: Michael llego a Paleto Bay; huida completada");
-            } else {
-                release_entity(&escape.truck);
-                escape.done_trevor = true;
-                escape_objective("Escapaste de Sandy Shores. Bienvenido a Paleto Bay.");
-                lsz_trace_event("huida: Trevor llego a Paleto Bay; huida completada");
-            }
-            escape.who = WHO_NONE;
-            escape.attempts = 0;
-            set_stage(time, ESCAPE_DONE);
-        }
+        if (near_point(player, escape.paleto, (float)MEET_RANGE)) arrive(time, player);
         return;
     case ESCAPE_FAILED:
         blast_step(time);
@@ -2392,7 +2852,12 @@ bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(ENTITY_FIRE, 0xd27e7209) && exact_code(PLANE_MISSION, 0x4ab58841) &&
            exact_code(LANDING_GEAR, 0x21e99fea) && exact_code(IN_AIR, 0x791c0190) &&
            exact_code(DOOR_BROKEN, 0x0decc6fe) && exact_code(CAR_DAMAGE, 0x9834cd8b) &&
-           exact_code(ENGINE_ON, 0x1c9f88fa) && exact_code(ANIM_LOADED, 0xfa8ffa22);
+           exact_code(ENGINE_ON, 0x1c9f88fa) && exact_code(ANIM_LOADED, 0xfa8ffa22) &&
+           exact_code(MEET_CLONE, 0x7741693c) && exact_code(MEET_DELETE_PED, 0x491b107a) &&
+           exact_code(MEET_VISIBLE, 0xe5232749) && exact_code(MEET_FREEZE, 0x23d74da1) &&
+           exact_code(MEET_FORWARD, 0x103e3ca1) && exact_code(MEET_LIGHTS, 0x62c6040c) &&
+           exact_code(MEET_CLOCK, 0x6190e95d) && exact_code(MEET_CALM, 0xc128253b) &&
+           exact_code(MEET_SPEECH, 0xa34ec273);
 }
 
 void lsz_escape_reset(void)
@@ -2409,6 +2874,15 @@ void lsz_escape_reset(void)
     chop_guard(false);
     drop_michael_vehicles();  // siempre: también borra la marca de «jet ya creado»
     family_guard(false);
+    for (unsigned who = 0; who < 4; ++who) {
+        if (escape.clone[who] && CALL(LSZ_EXISTS, escape.clone[who])) (void)CALL(MEET_DELETE_PED, ESCAPE_PTR(&escape.clone[who]));
+        escape.clone[who] = 0;
+        escape.clone_shown[who] = false;
+    }
+    escape.meet_count = escape.meet_line = escape.meet_lines = 0;
+    escape.meet_last = 0;
+    escape.meet_car = escape.arrived_at = 0;
+    escape.meet_done = escape.switch_told = false;
     escape.done_michael = escape.fill_dict = escape.filling = false;
     escape.tracey = escape.blip_on = 0;
     escape.chop = escape.board_car = 0;
