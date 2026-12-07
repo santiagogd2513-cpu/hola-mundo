@@ -330,6 +330,32 @@ static void story_tick(uint32_t time, bool just_playable)
 }
 #endif
 
+#ifdef LSZ_PHASE_ONE
+/* V2.54: prueba del paquete DLC propio (dlc/lszombi). Al entrar por primera vez al modo libre se pregunta al juego si
+ * montó nuestro paquete y, como control, el «Holiday Gift» oficial de Rockstar (mpChristmas). */
+#define IS_DLC_PRESENT UINT32_C(0x82D69EF0)     // IS_DLC_PRESENT 0x52b0ba1c
+#define DLC_VEHICLE_COUNT UINT32_C(0x82D5C0E8)  // GET_NUM_DLC_VEHICLES 0x1a36487a
+#define DLC_LSZOMBI UINT32_C(0xD012C5F0)        // joaat("lszombi"), el nameHash de setup2.xml
+#define DLC_MPCHRISTMAS UINT32_C(0x3EF29868)    // joaat("mpChristmas")
+static bool dlc_reported;
+
+static void report_dlc(void)
+{
+    if (dlc_reported) return;
+    dlc_reported = true;
+    const bool ours = CALL(IS_DLC_PRESENT, DLC_LSZOMBI) != 0;
+    const bool christmas = CALL(IS_DLC_PRESENT, DLC_MPCHRISTMAS) != 0;
+    const unsigned vehicles = CALL0(DLC_VEHICLE_COUNT);
+    xsdk_plugin_log("DLC: lszombi=%s, mpChristmas (control)=%s, vehiculos DLC=%u.", ours ? "SI" : "no",
+                    christmas ? "SI" : "no", vehicles);
+    lsz_trace_event("DLC: lszombi=%s, mpChristmas=%s, vehiculos DLC=%u", ours ? "SI" : "no",
+                    christmas ? "SI" : "no", vehicles);
+    if (ours) lsz_show(u"Los Santos Zombi: paquete DLC cargado");
+    else if (christmas) lsz_show(u"Los Santos Zombi: paquete DLC no encontrado (el de Rockstar si)");
+    else lsz_show(u"Los Santos Zombi: ningun paquete DLC detectado");
+}
+#endif
+
 static void game_frame(uint32_t time)
 {
     const bool full_tick = time - last_tick >= 100;
@@ -395,6 +421,7 @@ static void game_frame(uint32_t time)
     const bool just_playable = !active_story;
     active_story = true;
     story_tick(time, just_playable);
+    report_dlc();
 #endif
     if (!callback_seen) {
         callback_seen = true;
@@ -521,6 +548,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
         lsz_fuel_reset();
         lsz_escape_reset();
         story_known = story_id = story_ready_at = story_next = 0;
+        dlc_reported = false;
     }
 #endif
     if (!game_callback_logged) {
@@ -579,6 +607,7 @@ static bool code_matches(void)
            exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
            lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
            exact_code(STAT_SET_INT, 0xf663ad25) && exact_code(STAT_GET_INT, 0x915915c0) &&
+           exact_code(IS_DLC_PRESENT, 0x52b0ba1c) && exact_code(DLC_VEHICLE_COUNT, 0x1a36487a) &&
            exact_code(GET_PLAYER_GROUP, 0x23a4076e) && exact_code(SET_PED_AS_GROUP_MEMBER, 0x8abe1935) &&
            exact_code(REMOVE_PED_FROM_GROUP, 0x17e309fd) &&
            exact_code(IS_PED_GROUP_MEMBER, 0x915915c0) &&
@@ -783,14 +812,14 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.53: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.53: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.54: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.54: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
             lsz_travel_audio_report("al arrancar");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.53: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.54: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -826,7 +855,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.53: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.54: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

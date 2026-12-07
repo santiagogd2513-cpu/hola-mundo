@@ -1,4 +1,13 @@
-# Los Santos Zombi V2.53
+# Los Santos Zombi V2.54
+
+**V2.54:** prueba del **paquete DLC propio**. El zip trae `Content/0000000000000000/545408A7/00000002/` con un paquete
+CON nuestro (tipo 2, contenido descargable de GTA V) armado por `tools/make_dlc_package.py` desde `dlc/lszombi`: solo
+`setup2.xml` y un `content.xml` vacío. Cópialo al disco duro respetando esa ruta. Al entrar al modo libre el plugin
+pregunta al juego (`IS_DLC_PRESENT`) si montó el nuestro y, como control, el «Holiday Gift» oficial (`mpChristmas`), y
+lo avisa en pantalla: «paquete DLC cargado», «no encontrado (el de Rockstar sí)» o «ningún paquete DLC detectado». El
+registro anota también cuántos vehículos DLC hay. El formato (hashes SHA-1 por bloque, hash raíz, Content ID) se
+comprobó contra un paquete oficial; `make_dlc_package.py check <paquete>` lo verifica. No lleva firma de Microsoft:
+pendiente de probar que la RGH lo acepte.
 
 **V2.53:** el avance de la historia se guarda **dentro de la partida de GTA**. El mod lo anota en la estadística del modo
 historia `CITIES_PASSED` (sobrante de otro diseño; el ejecutable de TU0 solo la sube a números pequeños), con una marca

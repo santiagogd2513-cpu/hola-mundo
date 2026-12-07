@@ -1,0 +1,224 @@
+#!/usr/bin/env python3
+"""Arma (o comprueba) un paquete de contenido descargable de Xbox 360 (STFS) para GTA V.
+
+    python3 tools/make_dlc_package.py build <carpeta> <salida_dir> [--name "Nombre"]
+    python3 tools/make_dlc_package.py check <paquete>
+
+El paquete es CON (homebrew, sin firma de Microsoft), tipo 2 (contenido descargable), Title ID 545408A7.
+Va en Content\\0000000000000000\\545408A7\\00000002\\ con el nombre que imprime la herramienta (su Content ID).
+
+El formato se comprobó contra un paquete oficial de Rockstar: tablas de hashes SHA-1 por bloque (nivel 0, y
+nivel 1 cuando hay más de 170 bloques), hash raíz en el descriptor del volumen y Content ID = SHA-1 de la
+cabecera desde 0x344 hasta el primer bloque de datos.
+"""
+import hashlib
+import os
+import struct
+import sys
+
+TITLE_ID = 0x545408A7
+CONTENT_TYPE = 0x00000002
+HEADER_SIZE = 0xAD0E
+FIRST_BLOCK = (HEADER_SIZE + 0xFFF) & ~0xFFF  # 0xB000
+BLOCK = 0x1000
+PER_TABLE = 0xAA
+SEX = 0  # separación de bloques 1 -> una sola copia de cada tabla (como los paquetes de Rockstar)
+
+
+def backing(block):
+    r = (((block + PER_TABLE) // PER_TABLE) << SEX) + block
+    if block < PER_TABLE:
+        return r
+    if block < 0x70E4:
+        return r + (((block + 0x70E4) // 0x70E4) << SEX)
+    return (1 << SEX) + r + (((block + 0x70E4) // 0x70E4) << SEX)
+
+
+def level0_backing(group):
+    return backing(group * PER_TABLE) - 1
+
+
+def le24(value):
+    return struct.pack('<I', value)[:3]
+
+
+def be24(value):
+    return struct.pack('>I', value)[1:]
+
+
+def collect(folder):
+    """Entradas (directorios primero por nivel) como (ruta relativa, es_dir, datos)."""
+    entries = []
+    for root, dirs, files in os.walk(folder):
+        dirs.sort()
+        rel = os.path.relpath(root, folder)
+        rel = '' if rel == '.' else rel.replace(os.sep, '/')
+        for name in sorted(files):
+            with open(os.path.join(root, name), 'rb') as handle:
+                entries.append(((rel + '/' if rel else '') + name, False, handle.read()))
+        for name in dirs:
+            entries.append(((rel + '/' if rel else '') + name, True, b''))
+    # El orden de la tabla: cada entrada debe ir después de su carpeta.
+    entries.sort(key=lambda e: (e[0].count('/'), not e[1], e[0]))
+    return entries
+
+
+def build(folder, out_dir, display_name):
+    entries = collect(folder)
+    if len(entries) > 0x40 * 4:
+        raise SystemExit('demasiados archivos para esta herramienta')
+    table_blocks = max(1, (len(entries) + 0x3F) // 0x40)
+    blocks = [bytearray(BLOCK) for _ in range(table_blocks)]  # la tabla de archivos va primero
+    index = {}
+    raw_table = []
+    total_files = 0
+    total_size = 0
+    for number, (path, is_dir, data) in enumerate(entries):
+        index[path] = number
+        name = path.rsplit('/', 1)[-1]
+        if len(name.encode()) > 0x28:
+            raise SystemExit('nombre demasiado largo: ' + name)
+        parent = path.rsplit('/', 1)[0] if '/' in path else None
+        start = len(blocks) if data else 0
+        count = (len(data) + BLOCK - 1) // BLOCK
+        for i in range(count):
+            chunk = data[i * BLOCK:(i + 1) * BLOCK]
+            blocks.append(bytearray(chunk.ljust(BLOCK, b'\0')))
+        if not is_dir:
+            total_files += 1
+            total_size += len(data)
+        entry = bytearray(0x40)
+        entry[:len(name)] = name.encode()
+        entry[0x28] = len(name) | (0x80 if is_dir else 0) | 0x40  # 0x40: bloques consecutivos
+        entry[0x29:0x2C] = le24(count)
+        entry[0x2C:0x2F] = le24(count)
+        entry[0x2F:0x32] = le24(start)
+        entry[0x32:0x34] = struct.pack('>h', index[parent] if parent else -1)
+        entry[0x34:0x38] = struct.pack('>I', len(data))
+        raw_table.append(entry)
+    for number, entry in enumerate(raw_table):
+        block, slot = divmod(number, 0x40)
+        blocks[block][slot * 0x40:(slot + 1) * 0x40] = entry
+    allocated = len(blocks)
+    if allocated > 0x70E4:
+        raise SystemExit('paquete demasiado grande para dos niveles de hashes')
+    groups = (allocated + PER_TABLE - 1) // PER_TABLE
+    two_levels = allocated > PER_TABLE
+    last_backing = backing(allocated - 1)
+    if two_levels:
+        last_backing = max(last_backing, backing(PER_TABLE) - 2)  # la tabla de nivel 1 va tras el primer grupo
+    image = bytearray((last_backing + 1) * BLOCK)
+    for number, block in enumerate(blocks):
+        at = backing(number) * BLOCK
+        image[at:at + BLOCK] = block
+    level0 = []
+    for group in range(groups):
+        table = bytearray(BLOCK)
+        for k in range(PER_TABLE):
+            number = group * PER_TABLE + k
+            if number >= allocated:
+                break
+            table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(blocks[number]).digest()
+            table[k * 0x18 + 20] = 0x80
+            table[k * 0x18 + 21:k * 0x18 + 24] = be24(0xFFFFFF)
+        at = level0_backing(group) * BLOCK
+        image[at:at + BLOCK] = table
+        level0.append(bytes(table))
+    if two_levels:
+        table = bytearray(BLOCK)
+        for group, sub in enumerate(level0):
+            table[group * 0x18:group * 0x18 + 20] = hashlib.sha1(sub).digest()
+        at = PER_TABLE * BLOCK + BLOCK  # bloque de respaldo 0xAB, como en los paquetes de Rockstar
+        image[at:at + BLOCK] = table
+        top = hashlib.sha1(table).digest()
+    else:
+        top = hashlib.sha1(level0[0]).digest()
+
+    header = bytearray(FIRST_BLOCK)
+    header[0:4] = b'CON '
+    header[4:6] = struct.pack('>H', 0x01A8)
+    header[0x22C:0x234] = b'\xff' * 8  # licencia: cualquier perfil y cualquier consola
+    struct.pack_into('>I', header, 0x340, HEADER_SIZE)
+    struct.pack_into('>I', header, 0x344, CONTENT_TYPE)
+    struct.pack_into('>I', header, 0x348, 2)
+    struct.pack_into('>Q', header, 0x34C, len(image))
+    struct.pack_into('>I', header, 0x360, TITLE_ID)
+    volume = bytearray(0x24)
+    volume[0] = 0x24
+    volume[2] = 1  # separación de bloques
+    volume[3:5] = struct.pack('<H', table_blocks)
+    volume[5:8] = le24(0)
+    volume[8:0x1C] = top
+    volume[0x1C:0x20] = struct.pack('>I', allocated)
+    header[0x379:0x379 + 0x24] = volume
+    struct.pack_into('>I', header, 0x39D, total_files)
+    struct.pack_into('>Q', header, 0x3A1, total_size)
+    title = display_name.encode('utf-16-be')[:0x7E]
+    header[0x411:0x411 + len(title)] = title
+    header[0xD11:0xD11 + len(title)] = title
+    game = 'GTA V'.encode('utf-16-be')
+    header[0x1691:0x1691 + len(game)] = game
+    header[0x1711] = 0xC0
+    content_id = hashlib.sha1(header[0x344:FIRST_BLOCK]).digest()
+    header[0x32C:0x340] = content_id
+    name = content_id.hex().upper()
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, name)
+    with open(path, 'wb') as handle:
+        handle.write(header + image)
+    print(name)
+    return path
+
+
+def check(path):
+    data = open(path, 'rb').read()
+    u32 = lambda o: struct.unpack('>I', data[o:o + 4])[0]
+    first = (u32(0x340) + 0xFFF) & ~0xFFF
+    sex = (~data[0x37B]) & 1
+    if sex != SEX:
+        raise SystemExit('esta comprobación solo cubre paquetes con separación de bloques 1')
+    volume = data[0x379:0x379 + 0x24]
+    allocated = struct.unpack('>I', volume[0x1C:0x20])[0]
+    block = lambda n: data[first + backing(n) * BLOCK:first + backing(n) * BLOCK + BLOCK]
+    groups = (allocated + PER_TABLE - 1) // PER_TABLE
+    tables = []
+    for group in range(groups):
+        at = first + level0_backing(group) * BLOCK
+        table = data[at:at + BLOCK]
+        for k in range(PER_TABLE):
+            number = group * PER_TABLE + k
+            if number >= allocated:
+                break
+            if hashlib.sha1(block(number)).digest() != table[k * 0x18:k * 0x18 + 20]:
+                raise SystemExit('hash incorrecto en el bloque %d' % number)
+        tables.append(table)
+    if allocated > PER_TABLE:
+        at = first + (PER_TABLE + 1) * BLOCK
+        top_table = data[at:at + BLOCK]
+        for group, table in enumerate(tables):
+            if hashlib.sha1(table).digest() != top_table[group * 0x18:group * 0x18 + 20]:
+                raise SystemExit('hash incorrecto en la tabla de nivel 0 %d' % group)
+    else:
+        top_table = tables[0]
+    if hashlib.sha1(top_table).digest() != volume[8:0x1C]:
+        raise SystemExit('hash raíz incorrecto')
+    if hashlib.sha1(data[0x344:first]).digest() != data[0x32C:0x340]:
+        raise SystemExit('Content ID incorrecto')
+    print('%s: %s, tipo %08X, juego %08X, %d bloques; hashes y Content ID correctos' % (
+        os.path.basename(path), data[:4].decode('latin1').strip(), u32(0x344), u32(0x360), allocated))
+
+
+def main():
+    if len(sys.argv) >= 3 and sys.argv[1] == 'check':
+        check(sys.argv[2])
+    elif len(sys.argv) >= 4 and sys.argv[1] == 'build':
+        name = 'Los Santos Zombi'
+        if '--name' in sys.argv:
+            name = sys.argv[sys.argv.index('--name') + 1]
+        check(build(sys.argv[2], sys.argv[3], name))
+    else:
+        raise SystemExit(__doc__)
+
+
+if __name__ == '__main__':
+    main()
