@@ -806,6 +806,25 @@ int main(void)
     assert(sixteenths_bits(16) == bits(1.0f) && sixteenths_bits(-24) == bits(-1.5f) && sixteenths_bits(11) == bits(0.6875f));
     assert(meters(bits(1060.7f)) == 1060 && meters(bits(-210.2f)) == -210);
 
+    /* V2.53: el avance que se guarda en la partida de GTA. */
+    {
+        const uint32_t value = lsz_story_make(4095, LSZ_STORY_FRANKLIN | LSZ_STORY_LEFT_TRACEY);
+        assert(lsz_story_valid(value) && (int32_t)value > 0 && lsz_story_id(value) == 4095);
+        assert(lsz_story_flags(value) == (LSZ_STORY_STARTED | LSZ_STORY_FRANKLIN | LSZ_STORY_LEFT_TRACEY));
+        assert(!lsz_story_valid(0) && !lsz_story_valid(3) && !lsz_story_valid(UINT32_C(0x5A000000)));
+        for (uint32_t seed = 0; seed < 5000; ++seed) {
+            const uint32_t id = lsz_story_new_id(seed);
+            assert(id >= 1 && id <= 4095);
+        }
+        lsz_escape_restore(LSZ_STORY_FRANKLIN);
+        assert(lsz_escape_story() == LSZ_STORY_FRANKLIN && escape.stage == ESCAPE_IDLE);
+        lsz_escape_restore(LSZ_STORY_TREVOR | LSZ_STORY_FRANKLIN | LSZ_STORY_MICHAEL | LSZ_STORY_LEFT_TRACEY);
+        assert(lsz_escape_story() == (LSZ_STORY_TREVOR | LSZ_STORY_FRANKLIN | LSZ_STORY_MICHAEL | LSZ_STORY_MEET |
+                                      LSZ_STORY_SHOWCASE | LSZ_STORY_LEFT_TRACEY));
+        lsz_escape_restore(0);
+        assert(lsz_escape_story() == 0);
+    }
+    printf("Guardado en la partida: marca, numero de apocalipsis, avance y retomar huidas: OK\n");
     printf("Huida de Sandy Shores: ruta al camion, cinematica de entrada con la cancion, persecucion, frenar, "
            "soltar en el canon, disparo apuntado, explosion, partida, pausa, fallo y reintento: OK\n");
     printf("Huida de Michael: aerodromo, jet al 3 %%, cinematica con la cancion, cisterna, carga de Jet A1, la horda "

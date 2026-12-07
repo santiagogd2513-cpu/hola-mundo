@@ -69,6 +69,7 @@
 #include <stddef.h>
 #include "phase_one.h"
 #include "travel_audio.h"
+#include "story_save.h"
 
 #ifndef LSZ_ESCAPE_TEST
 #include "xsdk/plugin.h"
@@ -3183,6 +3184,37 @@ void lsz_escape_pause(void)
 }
 
 bool lsz_escape_prompting(void) { return escape.prompting; }
+
+/* V2.53: el avance que se guarda en la partida de GTA (story_save.h). */
+uint32_t lsz_escape_story(void)
+{
+    uint32_t flags = 0;
+    if (escape.done_trevor) flags |= LSZ_STORY_TREVOR;
+    if (escape.done_franklin) flags |= LSZ_STORY_FRANKLIN;
+    if (escape.done_michael) flags |= LSZ_STORY_MICHAEL;
+    if (escape.meet_done) flags |= LSZ_STORY_MEET;
+    if (escape.showcase_done) flags |= LSZ_STORY_SHOWCASE;
+    if (escape.left_tracey) flags |= LSZ_STORY_LEFT_TRACEY;
+    return flags;
+}
+
+/* Al cargar una partida con avance: las huidas terminadas no se repiten. Si las tres estaban hechas, los tres ya
+ * están en Paleto Bay (el encuentro y la presentación no se repiten). */
+void lsz_escape_restore(uint32_t flags)
+{
+    lsz_escape_reset();
+    escape.done_trevor = (flags & LSZ_STORY_TREVOR) != 0;
+    escape.done_franklin = (flags & LSZ_STORY_FRANKLIN) != 0;
+    escape.done_michael = (flags & LSZ_STORY_MICHAEL) != 0;
+    escape.left_tracey = (flags & LSZ_STORY_LEFT_TRACEY) != 0;
+    const bool all = escape.done_trevor && escape.done_franklin && escape.done_michael;
+    escape.meet_done = all || (flags & LSZ_STORY_MEET);
+    escape.showcase_done = all || (flags & LSZ_STORY_SHOWCASE);
+    if (all) escape.stage = ESCAPE_DONE;
+    lsz_trace_event("historia: retomada (Trevor %d, Franklin %d, Michael %d, encuentro %d, Tracey %s)",
+                    escape.done_trevor, escape.done_franklin, escape.done_michael, escape.meet_done,
+                    escape.left_tracey ? "se quedo" : "con la familia");
+}
 
 #ifndef LSZ_ESCAPE_TEST
 void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop, uint32_t family[3])

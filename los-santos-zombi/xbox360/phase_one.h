@@ -73,5 +73,8 @@ bool lsz_escape_prompting(void);
 /* V2.48: también la de Franklin; [chop] es el Chop de la ruta (puede cambiar si la misión crea uno). */
 /* V2.49: y la de Michael; [family] son Amanda, Jimmy y Tracey de la ruta (Tracey puede cambiar). */
 void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop, uint32_t family[3]);
+/* V2.53: avance de la historia (bits LSZ_STORY_* de story_save.h) y cómo retomarlo al cargar una partida. */
+uint32_t lsz_escape_story(void);
+void lsz_escape_restore(uint32_t flags);
 
 #endif

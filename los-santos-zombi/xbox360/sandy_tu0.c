@@ -5,6 +5,7 @@
 #include "phase_one.h"
 #include "storage.h"
 #include "trace.h"
+#include "story_save.h"
 #endif
 
 #include <stddef.h>
@@ -239,6 +240,96 @@ static void find_first_infected(uint32_t time)
 
 #endif
 
+#ifdef LSZ_PHASE_ONE
+/* V2.53: el avance de la historia vive en la partida de GTA (story_save.h). Se lee 3 s después de volver al modo
+ * libre (así GTA ya terminó de cargar la partida) y luego cada 2 s; si cambia sin que el mod lo escribiera, es que
+ * se cargó otra partida. */
+#define STAT_SET_INT UINT32_C(0x82DDC3A8)  // STAT_SET_INT 0xf663ad25
+#define STAT_GET_INT UINT32_C(0x82DDC6E0)  // STAT_GET_INT 0x915915c0
+static uint32_t story_known, story_id, story_ready_at, story_next;
+static int32_t story_buffer;
+
+static uint32_t story_read_stat(void)
+{
+    story_buffer = 0;
+    if (!CALL(STAT_GET_INT, LSZ_STORY_STAT, (uint32_t)(uintptr_t)&story_buffer, UINT32_MAX)) return 0;
+    return (uint32_t)story_buffer;
+}
+
+static void story_write(uint32_t value)
+{
+    (void)CALL(STAT_SET_INT, LSZ_STORY_STAT, value, 1);
+    story_known = value;
+    lsz_trace_event("historia: avance %08X anotado en la partida (se guarda cuando guardes en GTA)", (unsigned)value);
+}
+
+/* Deja el mod como recién arrancado, sin tocar la estadística. */
+static void story_world_reset(void)
+{
+    if (arrival_scene.camera || exploring) scene_clear(false);
+    forget_route();
+    sandy_reset();
+    exploring = false;
+    explore_started = cast_retry = 0;
+    arrival_scene = (ArrivalScene){0};
+    lsz_phase_reset();
+    lsz_refuge_reset();
+    lsz_fuel_reset();
+    lsz_escape_reset();
+    story_id = 0;
+}
+
+static void story_resume(uint32_t time, uint32_t value)
+{
+    story_world_reset();
+    story_id = lsz_story_id(value);
+    story_known = value;
+    const uint32_t flags = lsz_story_flags(value);
+    arrived = true;
+    lsz_phase_begin(time);
+    sandy_storm_start(time);
+    lsz_escape_restore(flags);
+    lsz_trace_event("historia: partida con apocalipsis %u (avance %08X); se retoma", (unsigned)story_id, (unsigned)flags);
+    const uint32_t all = LSZ_STORY_TREVOR | LSZ_STORY_FRANKLIN | LSZ_STORY_MICHAEL;
+    sandy_objective((flags & all) == all ? "El apocalipsis sigue. Los tres estan en Paleto Bay."
+                                         : "El apocalipsis sigue. Sobrevive.");
+}
+
+static void story_tick(uint32_t time, bool just_playable)
+{
+    if (just_playable) {
+        story_ready_at = time + 3000;
+        story_next = 0;
+        return;
+    }
+    if ((int32_t)(time - story_ready_at) < 0 || (story_next && (int32_t)(time - story_next) < 0)) return;
+    story_next = time + 2000;
+    const uint32_t value = story_read_stat();
+    if (value != story_known) {
+        if (lsz_story_valid(value)) {
+            story_resume(time, value);
+            return;
+        }
+        if (!value) {
+            if (lsz_story_valid(story_known)) {
+                lsz_trace_event("historia: se cargo una partida de antes del apocalipsis");
+                story_world_reset();
+                sandy_objective("Esta partida es de antes del apocalipsis.");
+            }
+            story_known = 0;
+        } else {
+            // Un valor que no es nuestro (el juego la subió): no se borra nada; si hay apocalipsis, se reescribe.
+            lsz_trace_event("historia: valor ajeno %08X en la estadistica", (unsigned)value);
+            story_known = value;
+        }
+    }
+    if (!arrived) return;
+    if (!story_id) story_id = lsz_story_new_id(time ^ callback_count);
+    const uint32_t want = lsz_story_make(story_id, lsz_escape_story());
+    if (want != story_known) story_write(want);
+}
+#endif
+
 static void game_frame(uint32_t time)
 {
     const bool full_tick = time - last_tick >= 100;
@@ -301,7 +392,9 @@ static void game_frame(uint32_t time)
         return;
     }
 #ifdef LSZ_PHASE_ONE
+    const bool just_playable = !active_story;
     active_story = true;
+    story_tick(time, just_playable);
 #endif
     if (!callback_seen) {
         callback_seen = true;
@@ -427,6 +520,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
         lsz_refuge_reset();
         lsz_fuel_reset();
         lsz_escape_reset();
+        story_known = story_id = story_ready_at = story_next = 0;
     }
 #endif
     if (!game_callback_logged) {
@@ -484,6 +578,7 @@ static bool code_matches(void)
            exact_code(SCENE_CINEMATIC_RENDERING, 0x599cbfdf) &&
            exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
            lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
+           exact_code(STAT_SET_INT, 0xf663ad25) && exact_code(STAT_GET_INT, 0x915915c0) &&
            exact_code(GET_PLAYER_GROUP, 0x23a4076e) && exact_code(SET_PED_AS_GROUP_MEMBER, 0x8abe1935) &&
            exact_code(REMOVE_PED_FROM_GROUP, 0x17e309fd) &&
            exact_code(IS_PED_GROUP_MEMBER, 0x915915c0) &&
@@ -688,14 +783,14 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.52: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.52: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.53: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.53: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
             lsz_travel_audio_report("al arrancar");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.52: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.53: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -731,7 +826,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.52: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.53: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;

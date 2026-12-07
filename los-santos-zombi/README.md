@@ -1,4 +1,14 @@
-# Los Santos Zombi V2.52
+# Los Santos Zombi V2.53
+
+**V2.53:** el avance de la historia se guarda **dentro de la partida de GTA**. El mod lo anota en la estadística del modo
+historia `CITIES_PASSED` (sobrante de otro diseño; el ejecutable de TU0 solo la sube a números pequeños), con una marca
+propia, un número de apocalipsis y qué huidas terminaste, el encuentro, la presentación y si Tracey se quedó. Se guarda
+cuando **tú guardas la partida en GTA**. Al cargar, unos 3 s después de volver al juego, el mod lee la estadística: si la
+partida tiene apocalipsis, lo retoma (brote activo, tormenta, las huidas hechas no se repiten; si las tres estaban hechas,
+los tres siguen en Paleto Bay). Si cargas una partida de antes del apocalipsis, el mod vuelve a cero y LB + RB + X lo
+empieza de nuevo. Si guardaste en mitad de una huida, se retoma desde el último punto seguro (esa huida empieza otra vez).
+Las piezas de los refugios todavía no se separan por apocalipsis. Pendiente de probar en la consola: que GTA guarde y
+cargue esa estadística con la partida.
 
 **V2.52:** controles nuevos para los vehículos (LB abría el menú de armas). **Mantén Y** en el baúl para empujar el auto
 hacia adelante, o en el capó para empujarlo hacia atrás (en el teclado USB sigue siendo **G**). **Mantén Y** (0,6 s) junto
