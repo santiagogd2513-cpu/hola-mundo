@@ -66,7 +66,6 @@ bool lsz_travel_audio_folder(void)
  * Volumen completo (antes se bajaba a la mitad); la normalización se hace al preparar la canción. */
 enum { FRAME = 256, CHANNELS = 6, FRAME_COUNT = 8, BLOCKS = 8, BLOCK_BYTES = 32768, HEADER_BYTES = 16 };
 
-static HANDLE wake_event;
 static bool requested;
 static unsigned char callback_busy;
 static uint8_t *ring;
@@ -271,13 +270,20 @@ static void stop_song(void)
 
 static void audio_worker(void)
 {
-    const int64_t refill = -200000;  // cada 20 ms se rellenan los bloques ya escuchados
+    bool gave_up = false;
+    /* V2.44: el reproductor ya no espera un aviso (evento): revisa él mismo cada 50 ms si hay que sonar o parar.
+     * El evento se creaba del lado del sistema y el script de GTA V lo tocaba desde el lado del juego, donde ese
+     * número no existe, así que el aviso se perdía y la canción nunca empezaba. */
+    const int64_t refill = -200000;  // sonando: cada 20 ms se rellenan los bloques ya escuchados
+    const int64_t idle = -500000;    // en silencio: cada 50 ms se revisa si se pidió la canción
     for (;;) {
-        (void)NtWaitForSingleObjectEx(wake_event, USER_MODE, 0, __atomic_load_n(&driver, __ATOMIC_ACQUIRE) ? &refill : NULL);
+        (void)KeDelayExecutionThread(KERNEL_MODE, 0, __atomic_load_n(&driver, __ATOMIC_ACQUIRE) ? &refill : &idle);
         if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) {
             stop_song();
+            gave_up = false;
             continue;
         }
+        if (gave_up) continue;  // ya falló con este pedido: se espera a que el viaje termine y se vuelva a pedir
         if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) {
             fill_blocks();
             continue;
@@ -287,17 +293,23 @@ static void audio_worker(void)
             ring = MmAllocatePhysicalMemoryEx(0, BLOCKS * BLOCK_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
             if (!ring) {
                 xsdk_plugin_log("Audio del viaje: sin memoria para el bufer.");
+                gave_up = true;
                 continue;
             }
         }
         const unsigned words = FRAME_COUNT * FRAME * CHANNELS;
         if (!frames) {
             frames = MmAllocatePhysicalMemoryEx(0, words * sizeof(*frames), PAGE_READWRITE, 0, UINT32_MAX, 0);
-            if (!frames) continue;
+            if (!frames) {
+                xsdk_plugin_log("Audio del viaje: sin memoria para el mezclador.");
+                gave_up = true;
+                continue;
+            }
             for (unsigned i = 0; i < words; ++i) frames[i] = 0;
         }
         if (!open_song()) {
             xsdk_plugin_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
+            gave_up = true;
             continue;
         }
         for (unsigned i = 0; i < BLOCKS; ++i) block_ready[i] = false;
@@ -315,6 +327,7 @@ static void audio_worker(void)
         if (result || !handle) {
             xsdk_plugin_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
             close_song();
+            gave_up = true;
             continue;
         }
         __atomic_store_n(&driver, handle, __ATOMIC_RELEASE);
@@ -345,21 +358,12 @@ void lsz_travel_audio_start(void)
         CREATE_HARDWARE_THREAD_SHIFT = 24,
         AUDIO_HARDWARE_THREAD = 2,  // el mismo que usa el hilo principal del plugin
     };
-    HANDLE event = 0, thread = 0;
+    HANDLE thread = 0;
     uint32_t id = 0;
-    NTSTATUS status = NtCreateEvent(&event, NULL, SYNCHRONIZATION_EVENT, 0);
-    if (!NT_SUCCESS(status)) {
-        start_status = status;
-        return;
-    }
-    __atomic_store_n(&wake_event, event, __ATOMIC_RELEASE);
     const uint32_t flags = CREATE_SYSTEM_THREAD | (1u << AUDIO_HARDWARE_THREAD) << CREATE_HARDWARE_THREAD_SHIFT;
-    status = ExCreateThread(&thread, 32 * 1024, &id, (void *)audio_thread_entry, NULL, NULL, flags);
+    const NTSTATUS status = ExCreateThread(&thread, 32 * 1024, &id, (void *)audio_thread_entry, NULL, NULL, flags);
     start_status = status;
-    if (!NT_SUCCESS(status)) {
-        __atomic_store_n(&wake_event, 0, __ATOMIC_RELEASE);
-        (void)NtClose(event);
-    } else worker_thread = thread;
+    if (NT_SUCCESS(status)) worker_thread = thread;
 }
 
 void lsz_travel_audio_report(const char *when)
@@ -386,9 +390,8 @@ void lsz_travel_audio_song(unsigned song)
 
 void lsz_travel_audio_set(bool playing)
 {
-    HANDLE event = __atomic_load_n(&wake_event, __ATOMIC_ACQUIRE);
-    if (event && __atomic_exchange_n(&requested, playing, __ATOMIC_ACQ_REL) != playing)
-        (void)NtSetEvent(event, NULL);
+    // V2.44: solo se anota; el reproductor lo ve en su próxima revisión (como mucho 50 ms después).
+    __atomic_store_n(&requested, playing, __ATOMIC_RELEASE);
 }
 #else
 void lsz_travel_audio_start(void) {}

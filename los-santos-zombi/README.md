@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.43
+# Los Santos Zombi V2.44
+
+**V2.44:** segundo arreglo de la música del viaje. Con la V2.43 el reproductor ya seguía vivo dentro de GTA V, pero no
+se enteraba del pedido: el aviso era un evento creado del lado del sistema y el script de GTA V lo tocaba desde el lado
+del juego, donde ese evento no existe. Ahora el reproductor revisa él mismo cada 50 ms si hay que sonar o parar. Si
+un intento falla (no hay canción, sin memoria, el mezclador la rechaza) no lo repite hasta el siguiente viaje.
 
 **V2.43:** arreglo de la música del viaje. El reproductor corría en un hilo normal que se creaba con Aurora abierto, y la
 consola lo terminaba al cerrar Aurora para abrir GTA V; por eso no sonaba ninguna canción (y el log no tenía ninguna
