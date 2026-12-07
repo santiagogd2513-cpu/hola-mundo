@@ -2616,7 +2616,7 @@ static void begin_showcase(uint32_t time, uint32_t player)
     cine_stop();
     hold_everyone(player, true);
     (void)CALL(MEET_CLOCK, 21, 30, 0);  // de noche
-    (void)CALL(SHOW_WEATHER, ESCAPE_PTR("FOGGY"));
+    (void)CALL(SHOW_WEATHER, ESCAPE_PTR("CLEAR"));
     escape.show_weather = true;
     if (escape.left_tracey) {
         (void)CALL(LSZ_REQUEST_MODEL, TRACEY_MODEL);
