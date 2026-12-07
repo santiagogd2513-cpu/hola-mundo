@@ -1,4 +1,13 @@
-# Los Santos Zombi V2.45
+# Los Santos Zombi V2.46
+
+**V2.46:** «Huida de Sandy Shores», la de Trevor (primera versión, sin cinemática ni canción todavía). Con Trevor, a
+los 5 minutos de brote sale «Sandy Shores esta perdido. Consigue el camion cisterna» y aparece un Phantom con remolque
+cisterna en la carretera, unos 70 m delante. Con el remolque enganchado se va por la Route 68 hacia el oeste mientras
+la horda sale detrás del camión. El remolque es frágil: si su salud baja de 450 (de 1000) explota y a los 20 s aparece
+otro camión. Si se suelta solo, se vuelve a enganchar al acercarse. En el cañón al oeste de Harmony (punto aproximado;
+el log anota el punto real de la carretera) sale «Manten D-pad izquierda para soltar el remolque»: el remolque sigue
+con la velocidad del camión y se queda atrás. Al dispararle (o a los 15 s, por una fuga) explota en cadena: 5
+explosiones y fuego. Después, rumbo a Paleto Bay. Todo queda en el log con «huida:».
 
 **V2.45:** ¡la música del viaje suena! (confirmado en la consola con la V2.44). El paquete ya trae un solo plugin,
 `LosSantosZombi-TU0.xex`: se quitó la versión SinAudio, que se hizo en la V2.28 para aislar el cuelgue de Trevor y

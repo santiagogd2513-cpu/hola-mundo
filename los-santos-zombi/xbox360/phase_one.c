@@ -1558,6 +1558,18 @@ static void stray_zombie(uint32_t time, uint32_t player)
     }
 }
 
+/* V2.46: la horda que sale detrás del camión cisterna de Trevor (escape.c). Va directa a por el jugador. */
+bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back)
+{
+    if (!infection_room() || !load_civilians()) return false;
+    const LszVector position = VECTOR(LSZ_WAYPOINT_OFFSET, anchor, lsz_float(side), lsz_float(back), lsz_float(2.0f));
+    const uint32_t ped = spawn_at(position, false);
+    if (!ped) return false;
+    add_infection(ped, time, player, true, true, false);
+    lsz_trace_event("huida: zombi %08X sale detras del camion", (unsigned)ped);
+    return true;
+}
+
 static void civilian_runner(uint32_t time, uint32_t player)
 {
     uint32_t list[NEARBY + 1];

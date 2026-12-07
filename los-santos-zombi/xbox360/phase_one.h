@@ -60,4 +60,14 @@ void lsz_fuel_set(uint32_t car, unsigned percent);
 bool lsz_fuel_prompting(void);
 void lsz_fuel_update(uint32_t time, uint32_t player);
 
+/* V2.46: un zombi que persigue al jugador, a [side, back] metros del vehículo anchor (phase_one.c). */
+bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back);
+
+/* V2.46: «Huida de Sandy Shores» de Trevor (escape.c). */
+bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t));
+void lsz_escape_reset(void);
+void lsz_escape_pause(void);
+bool lsz_escape_prompting(void);
+void lsz_escape_update(uint32_t time, uint32_t player);
+
 #endif

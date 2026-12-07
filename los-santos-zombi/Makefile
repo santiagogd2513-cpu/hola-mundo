@@ -5,8 +5,9 @@ BUILD_DIR ?= build
 
 .PHONY: test test-sandy test-push
 
-test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test test-sandy
+test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test $(BUILD_DIR)/escape_test test-sandy
 	"$(abspath $(BUILD_DIR)/fuel_test)"
+	"$(abspath $(BUILD_DIR)/escape_test)"
 	"$(abspath $(BUILD_DIR)/survival_test)"
 	"$(abspath $(BUILD_DIR)/pickup_hold_test)"
 	"$(abspath $(BUILD_DIR)/parkour_test)"
@@ -24,6 +25,10 @@ $(BUILD_DIR)/parkour_test: xbox360/tests/parkour_test.c xbox360/parkour.h xbox36
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $< $(LDFLAGS) -o $@
 
 $(BUILD_DIR)/fuel_test: xbox360/tests/fuel_test.c ../shared/fuel_core.h
+	mkdir -p $(BUILD_DIR)
+	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
+
+$(BUILD_DIR)/escape_test: xbox360/tests/escape_test.c xbox360/escape.c xbox360/phase_one.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
 

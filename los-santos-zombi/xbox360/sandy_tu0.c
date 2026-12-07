@@ -268,6 +268,8 @@ static void game_frame(uint32_t time)
             lsz_refuge_update(time, player, false);
             LSZ_STEP("corto: gasolina");
             lsz_fuel_update(time, player);
+            LSZ_STEP("corto: huida");
+            lsz_escape_update(time, player);
         }
         return;
     }
@@ -286,6 +288,7 @@ static void game_frame(uint32_t time)
             lsz_phase_pause();
             lsz_refuge_pause();
             lsz_fuel_pause();
+            lsz_escape_pause();
         }
         if (arrival_scene.camera || exploring) {
             scene_clear(false);
@@ -383,6 +386,8 @@ static void game_frame(uint32_t time)
         lsz_refuge_update(time, player, true);
         LSZ_STEP("brote: gasolina");
         lsz_fuel_update(time, player);
+        LSZ_STEP("brote: huida");
+        lsz_escape_update(time, player);
         LSZ_STEP("brote: fin del fotograma");
 #else
         find_first_infected(time);
@@ -421,6 +426,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
         lsz_phase_reset();
         lsz_refuge_reset();
         lsz_fuel_reset();
+        lsz_escape_reset();
     }
 #endif
     if (!game_callback_logged) {
@@ -477,7 +483,7 @@ static bool code_matches(void)
            exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) && exact_code(SCENE_CINEMATIC_MODE, 0xc44e23fe) &&
            exact_code(SCENE_CINEMATIC_RENDERING, 0x599cbfdf) &&
            exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
-           lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
+           lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
            exact_code(GET_PLAYER_GROUP, 0x23a4076e) && exact_code(SET_PED_AS_GROUP_MEMBER, 0x8abe1935) &&
            exact_code(REMOVE_PED_FROM_GROUP, 0x17e309fd) &&
            exact_code(IS_PED_GROUP_MEMBER, 0x915915c0) &&
@@ -682,14 +688,14 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.45: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.45: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.46: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.46: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
             lsz_travel_audio_report("al arrancar");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.45: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.46: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -725,7 +731,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.45: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.46: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;
