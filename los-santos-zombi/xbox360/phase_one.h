@@ -62,6 +62,8 @@ void lsz_fuel_update(uint32_t time, uint32_t player);
 
 /* V2.46: un zombi que persigue al jugador, a [side, back] metros del vehículo anchor (phase_one.c). */
 bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back);
+/* V2.49: convierte en zombi a un personaje que ya existe (no hace nada si ya lo es). */
+bool lsz_phase_infect(uint32_t time, uint32_t ped, uint32_t player);
 
 /* V2.46: «Huida de Sandy Shores» de Trevor (escape.c). */
 bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -69,6 +71,7 @@ void lsz_escape_reset(void);
 void lsz_escape_pause(void);
 bool lsz_escape_prompting(void);
 /* V2.48: también la de Franklin; [chop] es el Chop de la ruta (puede cambiar si la misión crea uno). */
-void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop);
+/* V2.49: y la de Michael; [family] son Amanda, Jimmy y Tracey de la ruta (Tracey puede cambiar). */
+void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop, uint32_t family[3]);
 
 #endif

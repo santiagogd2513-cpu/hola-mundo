@@ -1570,6 +1570,17 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
     return true;
 }
 
+/* V2.49: convierte en zombi a alguien que ya existe (Tracey en la pista), si no lo es ya. */
+bool lsz_phase_infect(uint32_t time, uint32_t ped, uint32_t player)
+{
+    if (!ped) return false;
+    if (tracked(ped)) return true;
+    if (!infection_room()) return false;
+    add_infection(ped, time, player, true, false, false);
+    lsz_trace_event("huida: %08X ahora es zombi", (unsigned)ped);
+    return true;
+}
+
 static void civilian_runner(uint32_t time, uint32_t player)
 {
     uint32_t list[NEARBY + 1];

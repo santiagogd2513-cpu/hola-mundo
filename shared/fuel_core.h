@@ -229,8 +229,9 @@ FUEL_FN enum FuelKind fuel_kind(uint32_t car, unsigned *factor)
     case 2: case 9: case 11: case 12: *factor = 115; return FUEL_PETROL; // SUV, todoterreno, utilitarios, furgonetas
     case 10: case 17: case 19: case 20: *factor = 130; return FUEL_DIESEL; // industriales, servicio, militares, comerciales
     case 14: *factor = 120; return FUEL_MARINE;                          // barcos
-    case 15: *factor = 220; return FUEL_JET;                             // helicópteros
-    case 16: *factor = 200; return FUEL_JET;                             // aviones
+    // Aviones y helicópteros van muy rápido: con 200 un jet lleno solo volaba ~100 s. Con estos valores, unos 9-10 min.
+    case 15: *factor = 60; return FUEL_JET;                              // helicópteros
+    case 16: *factor = 40; return FUEL_JET;                              // aviones
     case 18: *factor = 120; return FUEL_PETROL;                          // emergencia
     default: return FUEL_PETROL;
     }

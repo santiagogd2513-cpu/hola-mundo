@@ -29,6 +29,23 @@
  *  6. Al llegar a Chop, cinemática: Chop vuelve a subir y Franklin: «Tú me vas a matar, perro». Ruta a Paleto Bay
  *     con los zombis todavía saliendo al camino.
  *
+ * V2.49: «Huida de Sandy Shores», la de Michael, alineada con «Skyline in the Rearview». Fase 3 del combustible:
+ * el jet se carga con Jet A1 desde una cisterna.
+ *
+ *  1. A los 5 min de brote con Michael: la ruta marca el aeródromo de Sandy Shores. En la cabecera de la pista hay un
+ *     Shamal casi sin combustible (3 %) y junto al hangar una cisterna de Jet A1. Amanda y Jimmy, invencibles.
+ *  2. Cinemática de entrada (22 s, la intro suave): el aeródromo, el jet, Amanda y Jimmy discutiendo, Michael
+ *     mirando su retiro soñado, la horda en el horizonte y la cisterna.
+ *  3. Contrarreloj: la horda llega a la 1:17. Se lleva la cisterna hasta el jet, a pie junto al jet se mantiene
+ *     cruceta derecha y el jet se llena (1 % cada 150 ms). Michael sube al jet y la familia con él.
+ *  4. En el bajón de la canción (1:17-1:44): Tracey, ya contagiada, corre por la pista detrás del jet. RT: despegar
+ *     sin ella. B: esperarla (la horda alcanza el jet y hay que despegar a mano).
+ *  5. A la 1:45, con el clímax: despegue en cinemática (lo pilota la IA) y el control vuelve en el aire.
+ *  6. Sobrevolar Los Santos en llamas: cinemática corta mirando la ciudad atrás. Después, aterrizar a mano en la
+ *     pista de McKenzie (Grapeseed); el tren se baja solo al acercarse.
+ *  7. Al tocar pista: cinemática final. Michael baja, mira al sur y encuentra un Tornado sin puerta y con un faro
+ *     roto: «Claro. Sin puerta». Ruta a Paleto Bay; la familia sube con él.
+ *
  * Las cámaras son las mismas que ya funcionan en la escena del primer infectado (CREATE_CAM + ATTACH_CAM_TO_ENTITY +
  * POINT_CAM_AT_ENTITY); el movimiento se hace con dos cámaras e interpolación. Pase lo que pase (fin, salto, muerte,
  * pausa, fallo) se devuelve la cámara normal, la velocidad normal y los controles.
@@ -116,6 +133,14 @@
 #define KEEP_TASK UINT32_C(0x82DD3428)                // SET_PED_KEEP_TASK                 0x2fd1c98a
 #define HALT_CAR UINT32_C(0x82DF48F8)                 // BRING_VEHICLE_TO_HALT             0x570398dd
 #define ENTITY_FIRE UINT32_C(0x82D799A0)              // START_ENTITY_FIRE                 0xd27e7209
+/* V2.49: Michael y el jet. */
+#define PLANE_MISSION UINT32_C(0x82DE6778)            // TASK_PLANE_MISSION                0x4ab58841
+#define LANDING_GEAR UINT32_C(0x82DF6AF8)             // CONTROL_LANDING_GEAR              0x21e99fea
+#define IN_AIR UINT32_C(0x82D77CB8)                   // IS_ENTITY_IN_AIR                  0x791c0190
+#define DOOR_BROKEN UINT32_C(0x82DF59B8)              // SET_VEHICLE_DOOR_BROKEN           0x0decc6fe
+#define CAR_DAMAGE UINT32_C(0x82DF6430)               // SET_VEHICLE_DAMAGE                0x9834cd8b
+#define ENGINE_ON UINT32_C(0x82DF5820)                // SET_VEHICLE_ENGINE_ON             0x1c9f88fa
+#define ANIM_LOADED UINT32_C(0x82DB6128)              // HAS_ANIM_DICT_LOADED              0xfa8ffa22
 
 #define TREVOR_MODEL UINT32_C(0x9B810FA2)
 #define PHANTOM_MODEL UINT32_C(0x809AA4CB)
@@ -127,6 +152,12 @@
 #define MULE_MODEL UINT32_C(0x35ED670B)
 #define BENSON_MODEL UINT32_C(0x7A61B330)
 #define BARK_DICT "creatures@rottweiler@amb@world_dog_barking@idle_a"
+#define MICHAEL_MODEL UINT32_C(0x0D7114C9)
+#define SHAMAL_MODEL UINT32_C(0xB79C1BF5)
+#define TORNADO_MODEL UINT32_C(0x1BB290BC)            // clásico de 4 plazas: cabe la familia
+#define TRACEY_MODEL UINT32_C(0xDE352A35)
+#define FILL_DICT "timetable@gardener@filling_can"    // la misma animación de las gasolineras
+#define FILL_CLIP "gar_ig_5_filling_can"
 
 enum {
     ESCAPE_DELAY_MS = 300000,     // 5 min de brote antes del aviso
@@ -164,14 +195,30 @@ enum {
     CHOP_AFTER_BLOCKADE_MS = 2500,
     BLOCKADE_GIVE_UP_MS = 30000,  // si a 2:11 no pasó por la barricada (otra calle), Chop salta igual
     CHOP_REACH = 10,
+    /* V2.49: Michael */
+    JET_START_FUEL = 3,           // el jet abandonado casi no tiene combustible
+    JET_READY_FUEL = 95,
+    JET_FILL_EVERY_MS = 150,      // 1 % cada 150 ms, como los surtidores
+    AIRFIELD_RANGE = 300,         // el jet y la cisterna se crean a esta distancia
+    TANKER_REACH = 15,            // la cisterna tiene que estar a menos de 15 m del jet
+    HOSE_REACH = 10,              // y Michael a pie a menos de 10 m
+    HORDE_SONG_MS = 77000,        // la horda llega al aeródromo con el bajón (1:17)
+    TAKEOFF_SONG_MS = 105000,     // despegue con el clímax (1:45)
+    CHOICE_MIN_MS = 6000,         // tiempo mínimo para decidir, aunque la escena llegue tarde
+    LS_RANGE = 700,               // caja de Los Santos para el sobrevuelo
+    MCKENZIE_RANGE = 250,
+    GEAR_RANGE = 900,
+    DPAD_RIGHT = 0x0008,
 };
 
-enum { WHO_NONE, WHO_TREVOR, WHO_FRANKLIN };
+enum { WHO_NONE, WHO_TREVOR, WHO_FRANKLIN, WHO_MICHAEL };
 
 typedef enum {
     ESCAPE_IDLE, ESCAPE_GOTO, ESCAPE_INTRO, ESCAPE_DRIVE, ESCAPE_AIM, ESCAPE_SHOT, ESCAPE_DEPART, ESCAPE_FLEE,
     ESCAPE_FAILED, ESCAPE_DONE,
     ESCAPE_FR_GOTO, ESCAPE_FR_INTRO, ESCAPE_FR_DRIVE, ESCAPE_FR_CHOP_OUT, ESCAPE_FR_FETCH, ESCAPE_FR_CHOP_BACK,
+    ESCAPE_MI_GOTO, ESCAPE_MI_INTRO, ESCAPE_MI_FUEL, ESCAPE_MI_READY, ESCAPE_MI_TRACEY, ESCAPE_MI_SWARM,
+    ESCAPE_MI_TAKEOFF, ESCAPE_MI_FLY, ESCAPE_MI_REARVIEW, ESCAPE_MI_LAND, ESCAPE_MI_LANDED,
 } EscapeStage;
 
 /* Puntos aproximados: el más cercano de la red de carreteras se busca en el juego y se anota en el log en metros. */
@@ -180,15 +227,27 @@ static const EscapePoint truck_guess = {1060.0f, 2680.0f, 39.0f};    // Route 68
 static const EscapePoint canyon_guess = {300.0f, 2650.0f, 50.0f};    // Route 68, en los cerros al oeste de Harmony
 static const EscapePoint paleto_guess = {-210.0f, 6220.0f, 31.0f};   // Paleto Bay
 static const EscapePoint blockade_guess = {1690.0f, 4800.0f, 41.0f}; // V2.48: Grapeseed, la calle principal
-
+/* V2.49: Michael. Sin red de carreteras en las pistas: puntos fijos (el log anota dónde quedó el jet). */
+static const EscapePoint airfield_guess = {1660.0f, 3232.0f, 41.0f}; // cabecera este de la pista de Sandy Shores
+#define AIRFIELD_HEADING 105.0f                                      // mirando a lo largo de la pista, al oeste
+static const EscapePoint los_santos_guess = {-75.0f, -820.0f, 300.0f}; // el centro, para el sobrevuelo
+static const EscapePoint mckenzie_guess = {2070.0f, 4770.0f, 41.0f}; // pista de McKenzie, Grapeseed
+static const EscapePoint hangar_guess = {2130.0f, 4790.0f, 41.0f};   // el carro espera junto al hangar
+static const EscapePoint city_fires[] = {
+    {-75.0f, -820.0f, 45.0f}, {150.0f, -750.0f, 45.0f}, {-250.0f, -700.0f, 40.0f}, {60.0f, -1000.0f, 35.0f},
+};
 /* Una toma: la cámara va de [from] a [to] (respecto a [anchor]) mirando a [target], en [ms] milisegundos. */
 /* Con Franklin, «truck» es su Buffalo. */
-typedef enum { ON_TRUCK, ON_TRAILER, ON_PLAYER, ON_CHOP } ShotAnchor;
-typedef enum { AT_TRUCK, AT_TRAILER, AT_PLAYER, AT_HORIZON, AT_CHOP } ShotTarget;
+typedef enum { ON_TRUCK, ON_TRAILER, ON_PLAYER, ON_CHOP, ON_PLANE, ON_TRACEY, ON_CAR } ShotAnchor;
+typedef enum {
+    AT_TRUCK, AT_TRAILER, AT_PLAYER, AT_HORIZON, AT_CHOP, AT_PLANE, AT_TRACEY, AT_AMANDA, AT_CAR, AT_BEHIND, AT_SOUTH,
+} ShotTarget;
 typedef enum {
     DO_NOTHING, DO_LEAVE_CAR, DO_WALK_TO_TANK, DO_FACE_TANK, DO_HORDE, DO_BOARD, DO_START,
     DO_FR_PREP, DO_BARK, DO_FR_GO, DO_FR_BOARD, DO_FR_START, DO_BRAKE, DO_CHOP_JUMP, DO_CHOP_RUN, DO_CHOP_RETURN,
     DO_FR_LINE,
+    DO_MI_PREP, DO_MI_ARGUE, DO_MI_LOOK, DO_TRACEY_RUN, DO_TRACEY_JIMMY, DO_TAKEOFF, DO_TAKEOFF_HORDE, DO_GEAR_UP,
+    DO_CITY_FIRE, DO_LAND_HALT, DO_LAND_LINE, DO_GET_OUT, DO_CAR_LINE,
 } ShotAction;
 typedef struct {
     uint8_t anchor, target, action;
@@ -233,6 +292,51 @@ static const Shot chop_out_shots[] = {
     {ON_TRUCK, AT_CHOP, DO_CHOP_JUMP, {3.6f, 1.5f, 1.0f}, {4.6f, -1.0f, 1.2f}, 40.0f, 2000},
     {ON_TRUCK, AT_CHOP, DO_CHOP_RUN, {0.0f, -2.6f, 2.0f}, {0.0f, -1.6f, 1.8f}, 50.0f, 2500},
 };
+/* V2.49, Michael. La entrada: 22 s, la intro suave de «Skyline in the Rearview». */
+static const Shot mi_intro_shots[] = {
+    {ON_PLANE, AT_PLANE, DO_MI_PREP, {60.0f, -40.0f, 40.0f}, {35.0f, -25.0f, 18.0f}, 50.0f, 4000},   // aéreo
+    {ON_PLANE, AT_PLANE, DO_NOTHING, {8.0f, 10.0f, 1.0f}, {6.0f, 6.0f, 1.5f}, 40.0f, 4000},          // el jet
+    {ON_PLAYER, AT_AMANDA, DO_MI_ARGUE, {1.2f, 2.2f, 0.7f}, {1.0f, 1.8f, 0.7f}, 40.0f, 4000},        // discuten
+    {ON_PLAYER, AT_PLANE, DO_MI_LOOK, {0.5f, -1.4f, 0.7f}, {0.4f, -1.1f, 0.75f}, 45.0f, 4000},       // el retiro
+    {ON_PLAYER, AT_HORIZON, DO_HORDE, {0.6f, -1.6f, 0.8f}, {0.6f, -1.9f, 0.9f}, 45.0f, 3000},        // la horda
+    {ON_TRUCK, AT_TRUCK, DO_NOTHING, {10.0f, 12.0f, 4.0f}, {7.0f, 8.0f, 3.0f}, 45.0f, 3000},         // la cisterna
+};
+/* Tracey en la pista (bajón de la canción). La última toma espera la decisión. */
+static const Shot tracey_shots[] = {
+    {ON_PLANE, AT_TRACEY, DO_TRACEY_RUN, {2.0f, -14.0f, 3.0f}, {1.5f, -18.0f, 2.5f}, 45.0f, 5000},
+    {ON_PLAYER, AT_PLAYER, DO_TRACEY_JIMMY, {0.5f, 1.0f, 0.6f}, {0.45f, 0.9f, 0.62f}, 35.0f, 4000},
+    {ON_TRACEY, AT_TRACEY, DO_NOTHING, {1.5f, 3.0f, 1.0f}, {1.0f, 2.0f, 0.8f}, 40.0f, 4000},
+    {ON_PLAYER, AT_TRACEY, DO_NOTHING, {0.6f, -1.2f, 0.7f}, {0.6f, -1.3f, 0.72f}, 40.0f, 60000},
+};
+/* El despegue con el clímax (13,5 s). */
+static const Shot takeoff_shots[] = {
+    {ON_PLANE, AT_PLANE, DO_TAKEOFF, {8.0f, 40.0f, 0.8f}, {6.0f, 28.0f, 1.2f}, 50.0f, 3500},
+    {ON_PLAYER, AT_PLAYER, DO_NOTHING, {0.5f, 1.0f, 0.6f}, {0.45f, 0.9f, 0.62f}, 35.0f, 3000},
+    {ON_PLANE, AT_PLANE, DO_TAKEOFF_HORDE, {-16.0f, 0.0f, -1.0f}, {-20.0f, -8.0f, 3.0f}, 50.0f, 3500},
+    {ON_PLANE, AT_PLANE, DO_GEAR_UP, {0.0f, -30.0f, 6.0f}, {0.0f, -48.0f, 16.0f}, 55.0f, 3500},
+};
+/* Sobre Los Santos: la ciudad ardiendo atrás (6 s). */
+static const Shot rearview_shots[] = {
+    {ON_PLANE, AT_BEHIND, DO_CITY_FIRE, {0.0f, -25.0f, 5.0f}, {0.0f, -38.0f, 9.0f}, 50.0f, 3500},
+    {ON_PLAYER, AT_PLAYER, DO_NOTHING, {0.5f, 1.0f, 0.6f}, {0.45f, 0.9f, 0.62f}, 35.0f, 2500},
+};
+/* El aterrizaje (21 s). Si dejó atrás a Tracey, Michael no dice nada y mira más tiempo al sur. */
+static const Shot landed_shots[] = {
+    {ON_PLANE, AT_PLANE, DO_LAND_HALT, {-14.0f, 22.0f, -0.3f}, {-12.0f, 10.0f, 0.2f}, 50.0f, 4000},
+    {ON_PLAYER, AT_PLAYER, DO_LAND_LINE, {0.5f, 1.0f, 0.6f}, {0.45f, 0.9f, 0.62f}, 35.0f, 3000},
+    {ON_PLANE, AT_PLAYER, DO_GET_OUT, {7.0f, 5.0f, 1.5f}, {8.0f, 2.0f, 1.8f}, 45.0f, 4000},
+    {ON_PLAYER, AT_SOUTH, DO_NOTHING, {0.4f, -1.6f, 0.7f}, {0.4f, -1.9f, 0.8f}, 45.0f, 4000},
+    {ON_PLAYER, AT_PLAYER, DO_NOTHING, {0.0f, -6.0f, 3.0f}, {0.0f, -15.0f, 40.0f}, 55.0f, 3000},
+    {ON_CAR, AT_CAR, DO_CAR_LINE, {4.0f, 5.0f, 1.0f}, {3.0f, 3.0f, 1.0f}, 45.0f, 3000},
+};
+static const Shot landed_shots_alone[] = {
+    {ON_PLANE, AT_PLANE, DO_LAND_HALT, {-14.0f, 22.0f, -0.3f}, {-12.0f, 10.0f, 0.2f}, 50.0f, 4000},
+    {ON_PLAYER, AT_PLAYER, DO_LAND_LINE, {0.5f, 1.0f, 0.6f}, {0.45f, 0.9f, 0.62f}, 35.0f, 3000},
+    {ON_PLANE, AT_PLAYER, DO_GET_OUT, {7.0f, 5.0f, 1.5f}, {8.0f, 2.0f, 1.8f}, 45.0f, 4000},
+    {ON_PLAYER, AT_SOUTH, DO_NOTHING, {0.4f, -1.6f, 0.7f}, {0.4f, -2.2f, 0.85f}, 45.0f, 6000},
+    {ON_PLAYER, AT_PLAYER, DO_NOTHING, {0.0f, -6.0f, 3.0f}, {0.0f, -15.0f, 40.0f}, 55.0f, 3000},
+    {ON_CAR, AT_CAR, DO_CAR_LINE, {4.0f, 5.0f, 1.0f}, {3.0f, 3.0f, 1.0f}, 45.0f, 3000},
+};
 /* Chop vuelve (6 s): sube otra vez y Franklin le dice lo suyo. */
 static const Shot chop_back_shots[] = {
     {ON_CHOP, AT_CHOP, DO_CHOP_RETURN, {1.6f, 2.4f, 0.5f}, {1.0f, 1.5f, 0.6f}, 40.0f, 2500},
@@ -267,6 +371,14 @@ static struct {
     unsigned fetch_chased, smashed;
     bool fr_points, own_buffalo, buffalo_requested, blockade_requested, chop_model, chop_guarded;
     bool fr_slow, passed, chop_running;
+    /* V2.49: Michael */
+    bool done_michael;
+    uint32_t plane, car, tracey, family[3];
+    uint32_t next_fill, horde_next, choice_at;
+    unsigned jet_fuel, horde_count;
+    bool mi_spawned, jet_requested, car_requested, tracey_requested, fill_dict, filling, horde_warned;
+    bool family_guarded, choice_made, left_tracey, gear_down, in_jet_told, tracey_spawned, car_boarded;
+    uint32_t blip_on;  // a qué apunta el blip mientras se carga el jet
 } escape;
 
 static bool escape_due(uint32_t time, uint32_t deadline) { return (int32_t)(time - deadline) >= 0; }
@@ -395,6 +507,9 @@ static uint32_t shot_entity(uint8_t which, uint32_t player)
     case ON_TRUCK: return escape.truck;
     case ON_TRAILER: return escape.trailer;
     case ON_CHOP: return escape.chop;
+    case ON_PLANE: return escape.plane;
+    case ON_TRACEY: return escape.tracey;
+    case ON_CAR: return escape.car;
     default: return player;
     }
 }
@@ -406,13 +521,23 @@ static uint32_t new_camera(const Shot *shot, const float *offset, uint32_t playe
     const uint32_t cam = CALL(NEW_CAM, ESCAPE_PTR("DEFAULT_SCRIPTED_CAMERA"), 0);
     if (!cam || cam == UINT32_MAX) return 0;
     (void)CALL(CAM_ON_ENTITY, cam, anchor, lsz_float(offset[0]), lsz_float(offset[1]), lsz_float(offset[2]), 1);
-    if (shot->target == AT_HORIZON) {
-        const LszVector far = VECTOR(LSZ_WAYPOINT_OFFSET, escape.truck, 0, lsz_float(-120.0f), lsz_float(3.0f));
+    const uint32_t horizon = escape.who == WHO_MICHAEL ? escape.plane : escape.truck;
+    if (shot->target == AT_HORIZON || shot->target == AT_BEHIND) {
+        const LszVector far = shot->target == AT_HORIZON
+            ? VECTOR(LSZ_WAYPOINT_OFFSET, horizon, 0, lsz_float(-120.0f), lsz_float(3.0f))
+            : VECTOR(LSZ_WAYPOINT_OFFSET, horizon, 0, lsz_float(-900.0f), lsz_float(-300.0f));
         (void)CALL(CAM_LOOK_COORD, cam, far.x, far.y, far.z);
+    } else if (shot->target == AT_SOUTH) {
+        (void)CALL(CAM_LOOK_COORD, cam, lsz_float(los_santos_guess.x), lsz_float(los_santos_guess.y), lsz_float(150.0f));
     } else {
-        const uint32_t target = shot->target == AT_TRUCK ? escape.truck
-                              : shot->target == AT_TRAILER ? escape.trailer
-                              : shot->target == AT_CHOP ? escape.chop : player;
+        uint32_t target = shot->target == AT_TRUCK ? escape.truck
+                        : shot->target == AT_TRAILER ? escape.trailer
+                        : shot->target == AT_CHOP ? escape.chop
+                        : shot->target == AT_PLANE ? escape.plane
+                        : shot->target == AT_TRACEY ? escape.tracey
+                        : shot->target == AT_AMANDA ? escape.family[0]
+                        : shot->target == AT_CAR ? escape.car : player;
+        if (!target || !CALL(LSZ_EXISTS, target)) target = anchor;  // si falta, mira a donde está la cámara
         (void)CALL(CAM_LOOK_ENTITY, cam, target, 0, 0, lsz_float(shot->target == AT_CHOP ? 0.3f : 0.7f), 1);
     }
     (void)CALL(CAM_FOV, cam, lsz_float(shot->fov));
@@ -421,9 +546,14 @@ static uint32_t new_camera(const Shot *shot, const float *offset, uint32_t playe
 }
 
 static void franklin_action(uint8_t action, uint32_t player);
+static void michael_action(uint8_t action, uint32_t player);
 
 static void shot_action(uint8_t action, uint32_t player)
 {
+    if (action >= DO_MI_PREP) {
+        michael_action(action, player);
+        return;
+    }
     if (action >= DO_FR_PREP) {
         franklin_action(action, player);
         return;
@@ -449,8 +579,9 @@ static void shot_action(uint8_t action, uint32_t player)
     {
         static const float sides[] = {-8.0f, 8.0f, -14.0f, 12.0f};
         static const float backs[] = {-110.0f, -116.0f, -122.0f, -128.0f};
+        const uint32_t anchor = escape.who == WHO_MICHAEL ? escape.plane : escape.truck;
         for (unsigned i = 0; i < 4; ++i) {
-            if (lsz_phase_chaser(escape.shot_since, escape.truck, player, sides[i], backs[i])) ++escape.chased;
+            if (lsz_phase_chaser(escape.shot_since, anchor, player, sides[i], backs[i])) ++escape.chased;
         }
     }
         break;
@@ -585,6 +716,10 @@ static void fail(uint32_t time, const char *why)
         escape.blasts = BLAST_COUNT;  // Franklin va dentro: aquí no explota nada
         escape.fr_slow = false;
         escape_objective("El Buffalo no aguanto. Sandy sigue perdido: busca otro coche con Chop.");
+    } else if (escape.who == WHO_MICHAEL) {
+        escape.blasts = BLAST_COUNT;
+        escape.filling = false;
+        escape_objective("El jet no lo logro. Vuelve al aerodromo de Sandy Shores: habra otro.");
     } else {
         escape_objective("El remolque exploto. Sandy sigue perdido: vuelve por otro camion.");
     }
@@ -1347,6 +1482,655 @@ static void franklin_frame(uint32_t time, uint32_t player, uint16_t buttons, boo
     }
 }
 
+/* ---------------------------------------------------------------- Michael (V2.49) */
+
+static LszVector point_bits(EscapePoint at)
+{
+    return (LszVector){lsz_float(at.x), lsz_float(at.y), lsz_float(at.z)};
+}
+
+/* Caja con alto propio: en el aire la distancia horizontal y la vertical no se miden igual. */
+static bool near_box(uint32_t entity, EscapePoint at, float across, float high)
+{
+    return CALL(LSZ_ENTITY_AT_COORD, entity, lsz_float(at.x), lsz_float(at.y), lsz_float(at.z), lsz_float(across),
+                lsz_float(across), lsz_float(high), 0, 1, 0) != 0;
+}
+
+/* Texto + número, sin librería: «Cargando Jet A1: jet al 63 %». */
+static char *put_text(char *at, char *end, const char *text)
+{
+    while (*text && at < end) *at++ = *text++;
+    return at;
+}
+
+static char *put_number(char *at, char *end, unsigned value)
+{
+    char digits[10];
+    unsigned n = 0;
+    do { digits[n++] = (char)('0' + value % 10u); value /= 10u; } while (value && n < sizeof digits);
+    while (n && at < end) *at++ = digits[--n];
+    return at;
+}
+
+static bool family_alive(unsigned i) { return alive(escape.family[i]); }
+
+static void family_guard(bool on)
+{
+    if (escape.family_guarded == on) return;
+    escape.family_guarded = on;
+    for (unsigned i = 0; i < 2; ++i) {  // Amanda y Jimmy; Tracey no
+        if (family_alive(i)) (void)CALL(INVINCIBLE, escape.family[i], on ? 1 : 0);
+    }
+    lsz_trace_event("huida: Amanda y Jimmy %s", on ? "invencibles durante la mision" : "vuelven a ser normales");
+}
+
+/* La familia sube al vehículo de Michael (en el jet, a la cabina; en el carro, copiloto y atrás). */
+static void family_into(uint32_t vehicle, bool plane)
+{
+    if (!vehicle) return;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!family_alive(i) || CALL(PED_IN_CAR, escape.family[i], vehicle, 0)) continue;
+        (void)CALL(CLEAR_TASKS, escape.family[i]);
+        (void)CALL(PUT_IN_CAR, escape.family[i], vehicle, plane ? 1u + i : (uint32_t)i);
+    }
+}
+
+static void mi_say(const char *who_says, const char *line, unsigned family_index)
+{
+    if (family_index < 2 && !family_alive(family_index)) return;  // si ya no está, no habla
+    char text[96];
+    char *at = put_text(text, text + sizeof text - 1, who_says);
+    at = put_text(at, text + sizeof text - 1, line);
+    *at = 0;
+    escape_objective(text);
+    lsz_trace_event("huida: %s", text);
+}
+
+static void drop_michael_vehicles(void)
+{
+    release_entity(&escape.plane);
+    release_entity(&escape.trailer);
+    release_entity(&escape.truck);
+    release_entity(&escape.car);
+    if (escape.jet_requested) {
+        (void)CALL(LSZ_RELEASE_MODEL, SHAMAL_MODEL);
+        (void)CALL(LSZ_RELEASE_MODEL, PHANTOM_MODEL);
+        (void)CALL(LSZ_RELEASE_MODEL, TANKER_MODEL);
+        escape.jet_requested = false;
+    }
+    if (escape.car_requested) (void)CALL(LSZ_RELEASE_MODEL, TORNADO_MODEL);
+    if (escape.tracey_requested) (void)CALL(LSZ_RELEASE_MODEL, TRACEY_MODEL);
+    escape.car_requested = escape.tracey_requested = escape.mi_spawned = false;
+}
+
+static void begin_mi_goto(uint32_t time)
+{
+    ++escape.attempts;
+    escape.who = WHO_MICHAEL;
+    escape.chased = escape.horde_count = 0;
+    escape.jet_fuel = JET_START_FUEL;
+    escape.filling = escape.horde_warned = escape.choice_made = escape.left_tracey = false;
+    escape.gear_down = escape.in_jet_told = escape.tracey_spawned = false;
+    escape.tracey = 0;
+    family_guard(true);
+    lsz_trace_event("huida: aviso de huida de Michael (intento %u)", escape.attempts);
+    escape_objective(escape.attempts == 1 ? "Sandy Shores esta perdido. Ve al aerodromo: hay un jet en la pista."
+                                          : "Hay otro jet en el aerodromo de Sandy Shores. Ve por el.");
+    blip_route(point_bits(airfield_guess));
+    set_stage(time, ESCAPE_MI_GOTO);
+}
+
+/* El jet en la cabecera de la pista y la cisterna de Jet A1 junto al hangar. */
+static bool spawn_airfield(uint32_t time)
+{
+    if (!escape.jet_requested) {
+        (void)CALL(LSZ_REQUEST_MODEL, SHAMAL_MODEL);
+        (void)CALL(LSZ_REQUEST_MODEL, PHANTOM_MODEL);
+        (void)CALL(LSZ_REQUEST_MODEL, TANKER_MODEL);
+        escape.jet_requested = true;
+        escape.stage_since = time;
+    }
+    if (!CALL(LSZ_MODEL_LOADED, SHAMAL_MODEL) || !CALL(LSZ_MODEL_LOADED, PHANTOM_MODEL) ||
+        !CALL(LSZ_MODEL_LOADED, TANKER_MODEL)) {
+        if (time - escape.stage_since > 30000u) {
+            lsz_trace_event("huida: los modelos del jet o la cisterna no cargaron en 30 s; se reintenta");
+            drop_michael_vehicles();
+        }
+        return false;
+    }
+    const LszVector at = point_bits(airfield_guess);
+    escape.plane = CALL(CREATE_CAR, SHAMAL_MODEL, at.x, at.y, at.z, lsz_float(AIRFIELD_HEADING), 0, 0);
+    if (!escape.plane) return false;
+    (void)CALL(PLACE_CAR, escape.plane);
+    lsz_fuel_set(escape.plane, JET_START_FUEL);
+    const LszVector cab = VECTOR(LSZ_WAYPOINT_OFFSET, escape.plane, lsz_float(28.0f), lsz_float(-70.0f), lsz_float(0.5f));
+    escape.truck = CALL(CREATE_CAR, PHANTOM_MODEL, cab.x, cab.y, cab.z, lsz_float(AIRFIELD_HEADING), 0, 0);
+    if (escape.truck) {
+        (void)CALL(PLACE_CAR, escape.truck);
+        const LszVector behind = VECTOR(LSZ_WAYPOINT_OFFSET, escape.truck, 0, lsz_float(-9.5f), lsz_float(0.5f));
+        escape.trailer = CALL(CREATE_CAR, TANKER_MODEL, behind.x, behind.y, behind.z, lsz_float(AIRFIELD_HEADING), 0, 0);
+        if (escape.trailer) {
+            (void)CALL(PLACE_CAR, escape.trailer);
+            (void)CALL(ATTACH_TO_TRAILER, escape.truck, escape.trailer, lsz_float(1.1f));
+        }
+        lsz_fuel_set(escape.truck, 60);
+    }
+    (void)CALL(LSZ_RELEASE_MODEL, SHAMAL_MODEL);
+    (void)CALL(LSZ_RELEASE_MODEL, PHANTOM_MODEL);
+    (void)CALL(LSZ_RELEASE_MODEL, TANKER_MODEL);
+    escape.jet_requested = false;
+    escape.mi_spawned = true;
+    const LszVector placed = VECTOR(LSZ_GET_COORDS, escape.plane, 1);
+    lsz_trace_event("huida: jet %08X en %d, %d, %d (metros); cisterna %08X + %08X", (unsigned)escape.plane,
+                    meters(placed.x), meters(placed.y), meters(placed.z), (unsigned)escape.truck,
+                    (unsigned)escape.trailer);
+    return true;
+}
+
+static void begin_mi_intro(uint32_t time)
+{
+    lsz_trace_event("huida: Michael llega al aerodromo; cinematica de entrada y cancion");
+    drop_blip();
+    lsz_travel_audio_song(LSZ_SONG_MICHAEL_ESCAPE);
+    lsz_travel_audio_set(true);
+    escape.song_start = time;
+    escape.shot = -1;
+    set_stage(time, ESCAPE_MI_INTRO);
+}
+
+static void begin_mi_fuel(uint32_t time)
+{
+    cine_stop();
+    escape.blip_on = 0;
+    escape_objective("Lleva la cisterna de Jet A1 hasta el jet y cargalo antes de que llegue la horda.");
+    escape.horde_next = 0;
+    lsz_trace_event("huida: a cargar el jet (cancion en %u s)", (unsigned)((time - escape.song_start) / 1000));
+    set_stage(time, ESCAPE_MI_FUEL);
+}
+
+/* La horda llega al aeródromo a la 1:17 (o ya llegó): zombis alrededor del jet cada pocos segundos. */
+static void airfield_horde(uint32_t time, uint32_t player)
+{
+    if (time - escape.song_start < HORDE_SONG_MS) return;
+    if (!escape.horde_warned) {
+        escape.horde_warned = true;
+        escape.horde_next = time;
+        lsz_trace_event("huida: la horda llega al aerodromo");
+    }
+    if (escape.horde_count >= 24 || !escape_due(time, escape.horde_next) || !alive(escape.plane)) return;
+    escape.horde_next = time + 2500;
+    static const float sides[] = {-25.0f, 30.0f, -40.0f, 18.0f, 45.0f, -12.0f};
+    static const float backs[] = {-60.0f, -45.0f, 20.0f, -80.0f, 10.0f, 50.0f};
+    const unsigned pick = escape.horde_count % 6u;
+    if (lsz_phase_chaser(time, escape.plane, player, sides[pick], backs[pick])) ++escape.horde_count;
+}
+
+static void stop_filling(uint32_t player)
+{
+    if (!escape.filling) return;
+    escape.filling = false;
+    (void)CALL(CLEAR_TASKS, player);
+}
+
+/* Fase 3 del combustible: la cisterna junto al jet y Michael a pie con la manguera (cruceta derecha). */
+static void refuel(uint32_t time, uint32_t player, uint16_t buttons)
+{
+    const bool on_foot = !CALL(LSZ_PED_IN_VEHICLE, player, 1);
+    const bool tanker_close = alive(escape.trailer) && near_entity(escape.trailer, escape.plane, (float)TANKER_REACH);
+    const bool hose = on_foot && tanker_close && near_entity(player, escape.plane, (float)HOSE_REACH);
+    char text[120];
+    char *at = text, *end = text + sizeof text - 1;
+    const uint32_t want = CALL(PED_IN_CAR, player, escape.truck, 0) || tanker_close ? escape.plane : escape.truck;
+    if (want != escape.blip_on && alive(want)) {
+        escape.blip_on = want;
+        blip_entity(want, 5);
+    }
+    if (!hose) {
+        stop_filling(player);
+        const uint32_t song = time - escape.song_start;
+        if (song < HORDE_SONG_MS) {
+            at = put_text(at, end, tanker_close ? "Bajate junto al jet. " : "Acerca la cisterna al jet. ");
+            at = put_text(at, end, "La horda llega en ");
+            at = put_number(at, end, (HORDE_SONG_MS - song + 999u) / 1000u);
+            at = put_text(at, end, " s.");
+        } else {
+            at = put_text(at, end, tanker_close ? "La horda llego! Bajate y carga el jet." : "La horda llego! Acerca la cisterna al jet.");
+        }
+        *at = 0;
+        escape.prompting = true;
+        escape_help(text);
+        return;
+    }
+    if (!escape.fill_dict) {
+        (void)CALL(REQUEST_ANIM, ESCAPE_PTR(FILL_DICT));
+        escape.fill_dict = true;
+    }
+    const bool holding = (buttons & DPAD_RIGHT) != 0;
+    if (holding && !escape.filling) {
+        escape.filling = true;
+        escape.next_fill = time + JET_FILL_EVERY_MS;
+        (void)CALL(FACE, player, escape.plane, 1000);
+        if (CALL(ANIM_LOADED, ESCAPE_PTR(FILL_DICT)))
+            (void)CALL(PLAY_ANIM, player, ESCAPE_PTR(FILL_DICT), ESCAPE_PTR(FILL_CLIP), lsz_float(4.0f), lsz_float(-4.0f),
+                       UINT32_MAX, 1, 0, 0, 0, 0);
+        lsz_trace_event("huida: manguera conectada (jet al %u %%)", escape.jet_fuel);
+    } else if (!holding) {
+        stop_filling(player);
+    }
+    while (escape.filling && escape_due(time, escape.next_fill) && escape.jet_fuel < 100u) {
+        ++escape.jet_fuel;
+        escape.next_fill += JET_FILL_EVERY_MS;
+        lsz_fuel_set(escape.plane, escape.jet_fuel);
+    }
+    const unsigned cargo = 100u - (escape.jet_fuel - JET_START_FUEL) * 4u / 5u;
+    at = put_text(at, end, escape.filling ? "Cargando Jet A1: jet al " : "Manten -> para cargar Jet A1: jet al ");
+    at = put_number(at, end, escape.jet_fuel);
+    at = put_text(at, end, " %, cisterna al ");
+    at = put_number(at, end, cargo);
+    at = put_text(at, end, " %");
+    *at = 0;
+    escape.prompting = true;
+    escape_help(text);
+    if (escape.jet_fuel >= JET_READY_FUEL) {
+        stop_filling(player);
+        lsz_trace_event("huida: jet cargado (%u %%, cancion en %u s)", escape.jet_fuel,
+                        (unsigned)((time - escape.song_start) / 1000));
+        escape.blip_on = escape.plane;
+        blip_entity(escape.plane, 5);
+        escape_objective("Jet cargado. Sube al jet con tu familia.");
+        set_stage(time, ESCAPE_MI_READY);
+    }
+}
+
+/* Antes del despegue, el motor del jet se mantiene apagado: despega con la canción, no antes. */
+static void hold_engine(void)
+{
+    if (alive(escape.plane)) (void)CALL(ENGINE_ON, escape.plane, 0, 1);
+}
+
+static void begin_tracey(uint32_t time)
+{
+    lsz_trace_event("huida: Tracey en la pista (cancion en %u s)", (unsigned)((time - escape.song_start) / 1000));
+    escape.prompting = false;
+    escape.choice_made = false;
+    escape.shot = -1;
+    set_stage(time, ESCAPE_MI_TRACEY);
+}
+
+/* Michael en el jet: la familia sube y se espera la 1:17 (Tracey). */
+static void mi_ready(uint32_t time, uint32_t player)
+{
+    hold_engine();
+    if (!CALL(PED_IN_CAR, player, escape.plane, 0)) {
+        escape.in_jet_told = false;
+        return;
+    }
+    if (!escape.in_jet_told) {
+        escape.in_jet_told = true;
+        drop_blip();
+        family_into(escape.plane, true);
+        lsz_trace_event("huida: Michael en el jet; la familia sube");
+        if (!escape.tracey_requested && !family_alive(2)) {
+            (void)CALL(LSZ_REQUEST_MODEL, TRACEY_MODEL);
+            escape.tracey_requested = true;
+        }
+    }
+    const uint32_t song = time - escape.song_start;
+    if (song >= HORDE_SONG_MS) {
+        begin_tracey(time);
+        return;
+    }
+    char text[80];
+    char *at = put_text(text, text + sizeof text - 1, "Espera con el motor listo. La horda llega en ");
+    at = put_number(at, text + sizeof text - 1, (HORDE_SONG_MS - song + 999u) / 1000u);
+    at = put_text(at, text + sizeof text - 1, " s.");
+    *at = 0;
+    escape.prompting = true;
+    escape_help(text);
+}
+
+/* Tracey: la de la familia si sigue en pie (ya es zombi); si no, aparece. Corre por la pista detrás del jet. */
+static void tracey_on_runway(uint32_t time, uint32_t player)
+{
+    const LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, escape.plane, lsz_float(1.5f), lsz_float(-110.0f), 0);
+    if (family_alive(2)) {
+        escape.tracey = escape.family[2];
+        (void)CALL(ENTITY_COORDS_SET, escape.tracey, at.x, at.y, at.z, 0, 0, 0, 0);
+    } else if (CALL(LSZ_MODEL_LOADED, TRACEY_MODEL)) {
+        escape.tracey = CALL(STORY_PED, 5, TRACEY_MODEL, at.x, at.y, at.z, lsz_float(AIRFIELD_HEADING), 0, 0);
+        (void)CALL(LSZ_RELEASE_MODEL, TRACEY_MODEL);
+        escape.tracey_requested = false;
+        escape.tracey_spawned = escape.tracey != 0;
+        escape.family[2] = escape.tracey;
+    }
+    if (!escape.tracey) {
+        lsz_trace_event("huida: no se pudo poner a Tracey en la pista");
+        return;
+    }
+    (void)lsz_phase_infect(time, escape.tracey, player);  // ya contagiada: corre hacia Michael
+    const LszVector jet = VECTOR(LSZ_GET_COORDS, escape.plane, 1);
+    (void)CALL(WALK_TO, escape.tracey, jet.x, jet.y, jet.z, lsz_float(3.0f), 20000, lsz_float(0.0f), lsz_float(1.0f));
+    lsz_trace_event("huida: Tracey %08X corre por la pista", (unsigned)escape.tracey);
+}
+
+static void begin_takeoff(uint32_t time)
+{
+    lsz_trace_event("huida: despegue (cancion en %u s, %s)", (unsigned)((time - escape.song_start) / 1000),
+                    escape.left_tracey ? "sin Tracey" : "Tracey se queda");
+    escape.shot = -1;
+    set_stage(time, ESCAPE_MI_TAKEOFF);
+}
+
+static void begin_swarm(uint32_t time, uint32_t player)
+{
+    cine_stop();
+    (void)CALL(ENGINE_ON, escape.plane, 1, 1);
+    static const float sides[] = {-6.0f, 7.0f, -12.0f, 10.0f, -3.0f, 15.0f};
+    static const float backs[] = {-20.0f, -26.0f, -10.0f, -35.0f, 12.0f, -5.0f};
+    for (unsigned i = 0; i < 6; ++i) {
+        if (lsz_phase_chaser(time, escape.plane, player, sides[i], backs[i])) ++escape.horde_count;
+    }
+    mi_say("Amanda: ", "Michael, ya no es ella! Arranca!", 0);
+    escape.prompting = true;
+    escape_help("Despega! Acelera a fondo por la pista.");
+    lsz_trace_event("huida: Michael espero a Tracey; la horda alcanza el jet");
+    set_stage(time, ESCAPE_MI_SWARM);
+}
+
+static void begin_fly(uint32_t time, uint32_t player)
+{
+    cine_stop();
+    (void)CALL(CLEAR_TASKS, player);  // el control vuelve al jugador, en el aire
+    const bool flying = CALL(IN_AIR, escape.plane) != 0;
+    drop_blip();
+    escape.blip = CALL(BLIP_FOR_COORD, lsz_float(los_santos_guess.x), lsz_float(los_santos_guess.y),
+                       lsz_float(los_santos_guess.z));
+    if (escape.blip) (void)CALL(BLIP_COLOUR, escape.blip, 5);
+    escape_objective(flying ? "Sobrevuela Los Santos y despidete de la ciudad."
+                            : "Despega tu: acelera por la pista. Despues, sobrevuela Los Santos.");
+    lsz_trace_event("huida: el jugador pilota (%s)", flying ? "ya en el aire" : "el jet sigue en tierra");
+    set_stage(time, ESCAPE_MI_FLY);
+}
+
+static void begin_land(uint32_t time)
+{
+    cine_stop();
+    drop_blip();
+    escape.blip = CALL(BLIP_FOR_COORD, lsz_float(mckenzie_guess.x), lsz_float(mckenzie_guess.y),
+                       lsz_float(mckenzie_guess.z));
+    if (escape.blip) (void)CALL(BLIP_COLOUR, escape.blip, 5);
+    if (!escape.car_requested) {
+        (void)CALL(LSZ_REQUEST_MODEL, TORNADO_MODEL);
+        escape.car_requested = true;
+    }
+    escape_objective("Aterriza en la pista de McKenzie, en Grapeseed.");
+    lsz_trace_event("huida: rumbo a McKenzie");
+    set_stage(time, ESCAPE_MI_LAND);
+}
+
+/* El carro de Michael: un clásico precioso, sin la puerta del conductor y con el faro izquierdo roto. */
+static void spawn_unlucky_car(void)
+{
+    if (escape.car || !CALL(LSZ_MODEL_LOADED, TORNADO_MODEL)) return;
+    LszVector node = point_bits(hangar_guess);
+    uint32_t heading = 0;
+    (void)CALL(ROAD_NODE, node.x, node.y, node.z, ESCAPE_PTR(&node), ESCAPE_PTR(&heading), 1, lsz_float(3.0f), 0);
+    escape.car = CALL(CREATE_CAR, TORNADO_MODEL, node.x, node.y, node.z, heading, 0, 0);
+    (void)CALL(LSZ_RELEASE_MODEL, TORNADO_MODEL);
+    escape.car_requested = false;
+    if (!escape.car) return;
+    (void)CALL(PLACE_CAR, escape.car);
+    (void)CALL(DOOR_BROKEN, escape.car, 0, 1);  // la del conductor, fuera
+    (void)CALL(CAR_DAMAGE, escape.car, lsz_float(-0.75f), lsz_float(2.3f), lsz_float(0.3f), lsz_float(260.0f),
+               lsz_float(0.45f), 1);  // el faro delantero izquierdo
+    lsz_fuel_set(escape.car, 60);
+    lsz_trace_event("huida: el carro de Michael %08X en %d, %d, %d (sin puerta y con un faro roto)", (unsigned)escape.car,
+                    meters(node.x), meters(node.y), meters(node.z));
+}
+
+static void begin_landed(uint32_t time)
+{
+    drop_blip();
+    spawn_unlucky_car();
+    lsz_trace_event("huida: el jet toco la pista de McKenzie (cancion en %u s)",
+                    (unsigned)((time - escape.song_start) / 1000));
+    escape.shot = -1;
+    set_stage(time, ESCAPE_MI_LANDED);
+}
+
+static void finish_landed(uint32_t time, uint32_t player)
+{
+    spawn_unlucky_car();
+    if (CALL(PED_IN_CAR, player, escape.plane, 0)) (void)CALL(LEAVE_CAR, player, escape.plane, 16);
+    begin_flee(time, player);
+    escape.car_boarded = false;
+    if (escape.car) blip_entity(escape.car, 5);  // primero el carro; la ruta a Paleto sale al subir
+}
+
+static void michael_action(uint8_t action, uint32_t player)
+{
+    switch (action) {
+    case DO_MI_PREP: {
+        const uint32_t car = CALL(CAR_OF_PED, player, 0);
+        if (car) (void)CALL(LEAVE_CAR, player, car, 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            if (!family_alive(i)) continue;
+            const uint32_t theirs = CALL(CAR_OF_PED, escape.family[i], 0);
+            if (theirs) (void)CALL(LEAVE_CAR, escape.family[i], theirs, 0);
+        }
+        break;
+    }
+    case DO_MI_ARGUE:
+        mi_say("Amanda: ", "Un avion, Michael? En serio?", 0);
+        break;
+    case DO_MI_LOOK:
+        if (family_alive(1)) mi_say("Jimmy: ", "Yo no me subo a esa cosa.", 1);
+        else mi_say("Michael: ", "Mi retiro sonado...", 2);
+        break;
+    case DO_TRACEY_RUN:
+        tracey_on_runway(escape.shot_since, player);
+        mi_say("Amanda: ", "Michael! Es Tracey!", 0);
+        break;
+    case DO_TRACEY_JIMMY:
+        if (family_alive(1)) mi_say("Jimmy: ", "Papa... ya no es ella.", 1);
+        break;
+    case DO_TAKEOFF: {
+        (void)CALL(ENGINE_ON, escape.plane, 1, 1);
+        const LszVector to = VECTOR(LSZ_WAYPOINT_OFFSET, escape.plane, 0, lsz_float(2500.0f), lsz_float(400.0f));
+        // Misión 4: ir a un punto. Velocidad 70 m/s, altura entre 100 y 600 m.
+        (void)CALL(PLANE_MISSION, player, escape.plane, 0, 0, to.x, to.y, to.z, 4, lsz_float(70.0f), 0,
+                   lsz_float(-1.0f), lsz_float(600.0f), lsz_float(100.0f));
+        break;
+    }
+    case DO_TAKEOFF_HORDE: {
+        static const float sides[] = {-10.0f, 9.0f, -18.0f};
+        static const float backs[] = {-40.0f, -55.0f, -70.0f};
+        for (unsigned i = 0; i < 3; ++i) {
+            if (lsz_phase_chaser(escape.shot_since, escape.plane, player, sides[i], backs[i])) ++escape.horde_count;
+        }
+        break;
+    }
+    case DO_GEAR_UP:
+        (void)CALL(LANDING_GEAR, escape.plane, 1);  // se recoge
+        escape.gear_down = false;
+        break;
+    case DO_CITY_FIRE:
+        for (unsigned i = 0; i < sizeof city_fires / sizeof *city_fires; ++i) {
+            const LszVector at = point_bits(city_fires[i]);
+            (void)CALL(ADD_EXPLOSION, at.x, at.y, at.z, 9, lsz_float(1.0f), 1, 0, lsz_float(0.2f));
+            (void)CALL(SCRIPT_FIRE, at.x, at.y, at.z, 10, 1);
+        }
+        lsz_trace_event("huida: Los Santos arde atras");
+        break;
+    case DO_LAND_HALT:
+        (void)CALL(HALT_CAR, escape.plane, lsz_float(40.0f), 3, 0);
+        break;
+    case DO_LAND_LINE:
+        if (escape.left_tracey) escape_objective("...");
+        else mi_say("Michael: ", "Bueno... seguimos vivos.", 2);
+        break;
+    case DO_GET_OUT:
+        (void)CALL(LEAVE_CAR, player, escape.plane, 0);
+        for (unsigned i = 0; i < 2; ++i) {
+            if (family_alive(i)) (void)CALL(LEAVE_CAR, escape.family[i], escape.plane, 0);
+        }
+        break;
+    case DO_CAR_LINE:
+        mi_say("Michael: ", "Claro. Sin puerta.", 2);
+        break;
+    default:
+        break;
+    }
+}
+
+static void michael_frame(uint32_t time, uint32_t player, uint16_t buttons, bool trigger, bool michael)
+{
+    switch (escape.stage) {
+    case ESCAPE_MI_GOTO:
+        if (!michael) return;
+        if (!escape.mi_spawned) {
+            if (near_box(player, airfield_guess, (float)AIRFIELD_RANGE, (float)AIRFIELD_RANGE)) (void)spawn_airfield(time);
+            return;
+        }
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo antes de llegar");
+            return;
+        }
+        hold_engine();
+        if (near_entity(player, escape.plane, 60.0f)) begin_mi_intro(time);
+        return;
+    case ESCAPE_MI_INTRO:
+        cine_frame();
+        hold_engine();
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo en la cinematica");
+            return;
+        }
+        if ((buttons & BUTTON_B) && escape.shot >= 0) {
+            lsz_trace_event("huida: cinematica de Michael saltada en la toma %d", escape.shot);
+            begin_mi_fuel(time);
+            return;
+        }
+        if (cine_run(time, mi_intro_shots, (int)(sizeof mi_intro_shots / sizeof *mi_intro_shots), player) ||
+            time - escape.stage_since > 30000u) begin_mi_fuel(time);
+        return;
+    case ESCAPE_MI_FUEL:
+        hold_engine();
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo");
+            return;
+        }
+        airfield_horde(time, player);
+        refuel(time, player, buttons);
+        return;
+    case ESCAPE_MI_READY:
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo");
+            return;
+        }
+        airfield_horde(time, player);
+        mi_ready(time, player);
+        return;
+    case ESCAPE_MI_TRACEY: {
+        cine_frame();
+        hold_engine();
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo");
+            return;
+        }
+        const int last = (int)(sizeof tracey_shots / sizeof *tracey_shots) - 1;
+        (void)cine_run(time, tracey_shots, last + 1, player);
+        if (escape.shot < last) return;
+        const uint32_t song = time - escape.song_start;
+        if (!escape.choice_made) {
+            escape.prompting = true;
+            escape_help("RT: despegar sin ella.   B: esperarla.");
+            const bool decided = time - escape.shot_since >= CHOICE_MIN_MS && song >= TAKEOFF_SONG_MS - 1000u;
+            if (buttons & BUTTON_B) {
+                begin_swarm(time, player);
+                return;
+            }
+            if (trigger || decided) {
+                escape.choice_made = escape.left_tracey = true;
+                escape.choice_at = time;
+                escape_objective(trigger ? "..." : "Michael no puede esperar.");
+                lsz_trace_event("huida: Michael despega sin Tracey (%s)", trigger ? "el jugador" : "se acabo el tiempo");
+            }
+            return;
+        }
+        if (song >= TAKEOFF_SONG_MS) begin_takeoff(time);  // con el clímax (si la escena llegó tarde, ya)
+        return;
+    }
+    case ESCAPE_MI_SWARM:
+        escape.prompting = true;
+        escape_help("Despega! Acelera a fondo por la pista.");
+        if (!alive(escape.plane)) {
+            fail(time, "la horda destrozo el jet");
+            return;
+        }
+        if (CALL(IN_AIR, escape.plane)) {
+            lsz_trace_event("huida: el jet despego con la horda detras");
+            begin_fly(time, player);
+        }
+        return;
+    case ESCAPE_MI_TAKEOFF:
+        cine_frame();
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se destruyo en el despegue");
+            return;
+        }
+        if (cine_run(time, takeoff_shots, (int)(sizeof takeoff_shots / sizeof *takeoff_shots), player) ||
+            time - escape.stage_since > 20000u) begin_fly(time, player);
+        return;
+    case ESCAPE_MI_FLY:
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se estrello");
+            return;
+        }
+        if (CALL(IN_AIR, escape.plane) && near_box(escape.plane, los_santos_guess, (float)LS_RANGE, 2000.0f)) {
+            lsz_trace_event("huida: sobre Los Santos");
+            escape.shot = -1;
+            set_stage(time, ESCAPE_MI_REARVIEW);
+        }
+        return;
+    case ESCAPE_MI_REARVIEW:
+        cine_frame();
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se estrello");
+            return;
+        }
+        if (cine_run(time, rearview_shots, (int)(sizeof rearview_shots / sizeof *rearview_shots), player) ||
+            time - escape.stage_since > 9000u) begin_land(time);
+        return;
+    case ESCAPE_MI_LAND:
+        if (!alive(escape.plane)) {
+            fail(time, "el jet se estrello");
+            return;
+        }
+        if (!escape.gear_down && near_box(escape.plane, mckenzie_guess, (float)GEAR_RANGE, 400.0f)) {
+            escape.gear_down = true;
+            (void)CALL(LANDING_GEAR, escape.plane, 2);  // se baja solo
+            escape.prompting = true;
+            escape_help("Tren de aterrizaje abajo. Baja despacio sobre la pista.");
+            lsz_trace_event("huida: tren de aterrizaje abajo");
+        }
+        if (near_box(escape.plane, mckenzie_guess, (float)MCKENZIE_RANGE, 40.0f) && !CALL(IN_AIR, escape.plane) &&
+            CALL(ENTITY_SPEED, escape.plane) < lsz_float(50.0f)) begin_landed(time);
+        return;
+    case ESCAPE_MI_LANDED: {
+        cine_frame();
+        spawn_unlucky_car();
+        const Shot *shots = escape.left_tracey ? landed_shots_alone : landed_shots;
+        const int count = (int)(escape.left_tracey ? sizeof landed_shots_alone / sizeof *landed_shots_alone
+                                                    : sizeof landed_shots / sizeof *landed_shots);
+        if (cine_run(time, shots, count, player) || time - escape.stage_since > 30000u) finish_landed(time, player);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
 static void begin_depart(uint32_t time, uint32_t player)
 {
     cine_slow(false);
@@ -1382,7 +2166,7 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
     }
     if (!escape.outbreak_since) escape.outbreak_since = time ? time : 1;
     const uint32_t model = (uint32_t)CALL(LSZ_PED_MODEL, player);
-    const bool trevor = model == TREVOR_MODEL, franklin = model == FRANKLIN_MODEL;
+    const bool trevor = model == TREVOR_MODEL, franklin = model == FRANKLIN_MODEL, michael = model == MICHAEL_MODEL;
     if (escape.interrupted) {
         // Al volver de una pausa no se repite la cinemática que se cortó: se salta al juego.
         escape.interrupted = false;
@@ -1399,6 +2183,24 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             finish_chop_back(time, player);
             return;
         }
+        if (escape.stage == ESCAPE_MI_INTRO) {
+            begin_mi_fuel(time);
+            return;
+        }
+        if (escape.stage == ESCAPE_MI_TRACEY || escape.stage == ESCAPE_MI_TAKEOFF) {
+            if (!escape.choice_made) escape.left_tracey = escape.choice_made = true;
+            (void)CALL(ENGINE_ON, escape.plane, 1, 1);
+            begin_fly(time, player);
+            return;
+        }
+        if (escape.stage == ESCAPE_MI_REARVIEW) {
+            begin_land(time);
+            return;
+        }
+        if (escape.stage == ESCAPE_MI_LANDED) {
+            finish_landed(time, player);
+            return;
+        }
         if (escape.stage == ESCAPE_INTRO && alive(escape.truck) && alive(escape.trailer)) {
             begin_drive(time, player);
             return;
@@ -1409,6 +2211,10 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             begin_flee(time, player);
             return;
         }
+    }
+    if (escape.stage >= ESCAPE_MI_GOTO) {
+        michael_frame(time, player, buttons, trigger, michael);
+        return;
     }
     if (escape.stage >= ESCAPE_FR_GOTO) {
         franklin_frame(time, player, buttons, franklin);
@@ -1423,6 +2229,8 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             if (prepare_points()) begin_goto(time);
         } else if (franklin && !escape.done_franklin) {
             if (prepare_points() && prepare_fr_points()) begin_fr_goto(time);
+        } else if (michael && !escape.done_michael) {
+            if (prepare_points()) begin_mi_goto(time);
         }
         return;
     case ESCAPE_GOTO:
@@ -1482,6 +2290,16 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
             const uint32_t car = CALL(CAR_OF_PED, player, 0);
             zombies_ahead(time, car ? car : player, player);  // hasta Paleto le siguen saliendo
         }
+        if (escape.who == WHO_MICHAEL && !escape.car_boarded) {
+            const uint32_t car = CALL(CAR_OF_PED, player, 0);
+            if (car && car != escape.plane) {
+                escape.car_boarded = true;
+                family_into(car, false);
+                blip_route(escape.paleto);
+                lsz_trace_event("huida: Michael arranca hacia Paleto Bay (%s)",
+                                car == escape.car ? "en el carro sin puerta" : "en otro vehiculo");
+            }
+        }
         if (near_point(player, escape.paleto, 45.0f)) {
             drop_blip();
             lsz_travel_audio_set(false);
@@ -1491,6 +2309,15 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
                 escape.done_franklin = true;
                 escape_objective("Escapaste de Sandy Shores con Chop. Bienvenido a Paleto Bay.");
                 lsz_trace_event("huida: Franklin y Chop llegaron a Paleto Bay; huida completada");
+            } else if (escape.who == WHO_MICHAEL) {
+                escape.car = 0;  // el carro sin puerta se queda con Michael
+                drop_michael_vehicles();
+                family_guard(false);
+                escape.done_michael = true;
+                escape_objective(family_alive(0) || family_alive(1)
+                                     ? "Escapaste de Sandy Shores con tu familia. Bienvenido a Paleto Bay."
+                                     : "Escapaste de Sandy Shores. Bienvenido a Paleto Bay.");
+                lsz_trace_event("huida: Michael llego a Paleto Bay; huida completada");
             } else {
                 release_entity(&escape.truck);
                 escape.done_trevor = true;
@@ -1510,6 +2337,9 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
                 drop_buffalo();
                 drop_blockade();
                 if (franklin) begin_fr_goto(time);
+            } else if (escape.who == WHO_MICHAEL) {
+                drop_michael_vehicles();
+                if (michael) begin_mi_goto(time);
             } else {
                 release_entity(&escape.truck);
                 if (trevor) begin_goto(time);
@@ -1522,12 +2352,14 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
 }
 
 /* [chop] es el Chop de la ruta (sandy_route.h): si la misión crea uno nuevo, se devuelve ahí. */
-static void escape_frame(uint32_t time, uint32_t player, uint32_t *chop, uint16_t buttons, int stick_x, int stick_y,
-                         bool trigger)
+static void escape_frame(uint32_t time, uint32_t player, uint32_t *chop, uint32_t *family, uint16_t buttons,
+                         int stick_x, int stick_y, bool trigger)
 {
     if (chop) escape.chop = *chop;
+    if (family) for (unsigned i = 0; i < 3; ++i) escape.family[i] = family[i];
     escape_step(time, player, buttons, stick_x, stick_y, trigger);
     if (chop) *chop = escape.chop;
+    if (family) for (unsigned i = 0; i < 3; ++i) family[i] = escape.family[i];
 }
 
 bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t))
@@ -1557,7 +2389,10 @@ bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(PLAYER_INDEX, 0x5d0cb5a3) && exact_code(REQUEST_ANIM, 0x0eb91ee4) &&
            exact_code(PLAY_ANIM, 0x98070f66) && exact_code(SMASH_WINDOW, 0x2a7c1194) &&
            exact_code(KEEP_TASK, 0x2fd1c98a) && exact_code(HALT_CAR, 0x570398dd) &&
-           exact_code(ENTITY_FIRE, 0xd27e7209);
+           exact_code(ENTITY_FIRE, 0xd27e7209) && exact_code(PLANE_MISSION, 0x4ab58841) &&
+           exact_code(LANDING_GEAR, 0x21e99fea) && exact_code(IN_AIR, 0x791c0190) &&
+           exact_code(DOOR_BROKEN, 0x0decc6fe) && exact_code(CAR_DAMAGE, 0x9834cd8b) &&
+           exact_code(ENGINE_ON, 0x1c9f88fa) && exact_code(ANIM_LOADED, 0xfa8ffa22);
 }
 
 void lsz_escape_reset(void)
@@ -1572,6 +2407,10 @@ void lsz_escape_reset(void)
     if (escape.chop_model) (void)CALL(LSZ_RELEASE_MODEL, CHOP_MODEL);
     escape.buffalo_requested = escape.chop_model = false;
     chop_guard(false);
+    drop_michael_vehicles();  // siempre: también borra la marca de «jet ya creado»
+    family_guard(false);
+    escape.done_michael = escape.fill_dict = escape.filling = false;
+    escape.tracey = escape.blip_on = 0;
     escape.chop = escape.board_car = 0;
     escape.who = WHO_NONE;
     escape.done_trevor = escape.done_franklin = escape.fr_points = escape.own_buffalo = false;
@@ -1602,11 +2441,11 @@ void lsz_escape_pause(void)
 bool lsz_escape_prompting(void) { return escape.prompting; }
 
 #ifndef LSZ_ESCAPE_TEST
-void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop)
+void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop, uint32_t family[3])
 {
     INPUT_STATE input;
     const bool controller = XamInputGetState(0, 0, &input) == 0;
-    escape_frame(time, player, chop, controller ? input.gamepad.buttons : 0,
+    escape_frame(time, player, chop, family, controller ? input.gamepad.buttons : 0,
                  controller ? input.gamepad.thumb_rx : 0, controller ? input.gamepad.thumb_ry : 0,
                  controller && input.gamepad.right_trigger > 128);
 }

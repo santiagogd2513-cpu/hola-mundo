@@ -33,7 +33,8 @@ static void lsz_trace_event(const char *format, ...)
 }
 #include "../escape.c"
 
-enum { PLAYER = 10, OWN_CAR = 20, CHOP = 30, TRUCK = 500, TRAILER = 501, BUFFALO = 502, MULE = 503, BENSON = 504 };
+enum { PLAYER = 10, OWN_CAR = 20, CHOP = 30, AMANDA = 40, JIMMY = 41, TRACEY = 42,
+       TRUCK = 500, TRAILER = 501, BUFFALO = 502, MULE = 503, BENSON = 504, PLANE = 505, TORNADO = 506 };
 static struct {
     uint32_t model, created, blip_seq, last_velocity_target, speed_bits, next_cam, song, vehicle, chop, last_vehicle;
     int32_t trailer_health, car_health;
@@ -43,6 +44,11 @@ static struct {
     int live_cams;
     unsigned chasers, explosions, detaches, attaches, routes, fuel, interps, leaves, aims, drives;
     unsigned barks, smashed, halts, left_group, joined_group, chop_spawns, exploded_cars, fires, mules;
+    /* Michael */
+    uint32_t family[3], gear;
+    unsigned jet_fuel, family_in_plane, family_in_car, plane_missions, doors_broken, car_damage, infected, tracey_spawns;
+    bool in_plane, in_tornado, near_airfield, over_ls, at_mckenzie, in_air, engine, family_guarded, tracey_dead;
+    bool said_door, said_alive;
     char text[256], objective[256], help[256];
 } game;
 
@@ -54,10 +60,23 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     switch (entry) {
     case LSZ_PED_MODEL: return args[0] == BUFFALO ? BUFFALO_MODEL : game.model;
     case LSZ_EXISTS: return args[0] != 0;
-    case LSZ_DEAD: return args[0] == TRAILER ? game.trailer_health <= 0 : args[0] == BUFFALO ? game.car_health <= 0 : 0;
+    case LSZ_DEAD:
+        if (args[0] == TRACEY) return game.tracey_dead;
+        return args[0] == TRAILER ? game.trailer_health <= 0 : (args[0] == BUFFALO || args[0] == PLANE) ? game.car_health <= 0 : 0;
     case LAST_VEHICLE: return game.last_vehicle;
-    case STORY_PED: ++game.chop_spawns; assert(args[1] == CHOP_MODEL); return CHOP;
-    case INVINCIBLE: assert(args[0] == CHOP); game.invincible = args[1] != 0; return 0;
+    case STORY_PED:
+        if (args[1] == TRACEY_MODEL) { ++game.tracey_spawns; game.tracey_dead = false; return TRACEY; }
+        ++game.chop_spawns; assert(args[1] == CHOP_MODEL); return CHOP;
+    case INVINCIBLE:
+        if (args[0] == AMANDA || args[0] == JIMMY) { game.family_guarded = args[1] != 0; return 0; }
+        assert(args[0] == CHOP); game.invincible = args[1] != 0; return 0;
+    case IN_AIR: return game.in_air;
+    case ENGINE_ON: if (args[0] == PLANE) game.engine = args[1] != 0; return 0;
+    case PLANE_MISSION: ++game.plane_missions; return 0;
+    case LANDING_GEAR: game.gear = args[1]; return 0;
+    case DOOR_BROKEN: assert(args[0] == TORNADO && args[1] == 0); ++game.doors_broken; return 0;
+    case CAR_DAMAGE: assert(args[0] == TORNADO); ++game.car_damage; return 0;
+    case ANIM_LOADED: return 1;
     case PLAY_ANIM: ++game.barks; return 0;
     case SMASH_WINDOW: ++game.smashed; return 0;
     case HALT_CAR: ++game.halts; return 0;
@@ -77,16 +96,27 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         ++game.created;
         if (args[0] == MULE_MODEL) ++game.mules;
         return args[0] == PHANTOM_MODEL ? TRUCK : args[0] == TANKER_MODEL ? TRAILER : args[0] == BUFFALO_MODEL ? BUFFALO
-             : args[0] == MULE_MODEL ? MULE : BENSON;
+             : args[0] == MULE_MODEL ? MULE : args[0] == SHAMAL_MODEL ? PLANE : args[0] == TORNADO_MODEL ? TORNADO : BENSON;
     case ATTACH_TO_TRAILER: ++game.attaches; game.attached = true; return 0;
     case DETACH_TRAILER: ++game.detaches; game.attached = false; return 0;
     case TRAILER_ATTACHED: return game.attached;
-    case PED_IN_CAR: return (args[0] == CHOP ? game.chop_in : game.in_truck) && args[1] == game.vehicle;
-    case LSZ_PED_IN_VEHICLE: return args[0] == CHOP ? game.chop_in : game.in_truck || game.in_own_car;
+    case PED_IN_CAR:
+        if (args[0] == AMANDA || args[0] == JIMMY) return 0;  // en la prueba se cuentan al meterlos
+        if (args[0] == PLAYER && args[1] == PLANE) return game.in_plane;
+        if (args[0] == PLAYER && args[1] == TORNADO) return game.in_tornado;
+        return (args[0] == CHOP ? game.chop_in : game.in_truck) && args[1] == game.vehicle;
+    case LSZ_PED_IN_VEHICLE:
+        return args[0] == CHOP ? game.chop_in : game.in_truck || game.in_own_car || game.in_plane || game.in_tornado;
     case CAR_OF_PED:
         if (args[0] == CHOP) return game.chop_in ? game.vehicle : 0;
-        return game.in_truck ? game.vehicle : game.in_own_car ? OWN_CAR : 0;
+        if (args[0] != PLAYER) return 0;
+        return game.in_plane ? PLANE : game.in_tornado ? TORNADO : game.in_truck ? game.vehicle : game.in_own_car ? OWN_CAR : 0;
     case PUT_IN_CAR:
+        if (args[0] == AMANDA || args[0] == JIMMY) {
+            if (args[1] == PLANE) { assert(args[2] >= 1); ++game.family_in_plane; }
+            else ++game.family_in_car;
+            return 0;
+        }
         assert(args[1] == game.vehicle);
         if (args[0] == CHOP) { assert(args[2] == 0); game.chop_in = true; return 0; }
         game.in_truck = true; game.in_own_car = false; return 0;
@@ -94,6 +124,8 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     case LEAVE_CAR:
         ++game.leaves;
         if (args[0] == CHOP) game.chop_in = false;
+        else if (args[0] != PLAYER) {}
+        else if (args[1] == PLANE) game.in_plane = false;
         else if (args[1] == game.vehicle) game.in_truck = false;
         else game.in_own_car = false;
         return 0;
@@ -122,11 +154,16 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         if (args[1] == escape.truck_point.x && args[2] == escape.truck_point.y) return game.near_point;
         if (args[1] == escape.blockade.x && args[2] == escape.blockade.y)
             return args[4] == bits((float)BLOCKADE_SPAWN_RANGE) ? game.blockade_close : game.in_blockade;
+        if (args[1] == bits(airfield_guess.x) && args[2] == bits(airfield_guess.y)) return game.near_airfield;
+        if (args[1] == bits(los_santos_guess.x) && args[2] == bits(los_santos_guess.y)) return game.over_ls;
+        if (args[1] == bits(mckenzie_guess.x) && args[2] == bits(mckenzie_guess.y)) return game.at_mckenzie;
         if (args[0] == CHOP) return 1;  // Chop está junto al Buffalo
         return args[0] == PLAYER ? game.near_truck : game.near_trailer;
     case TEXT_ADD:
         strncpy(game.text, (const char *)PTR(args[0]), sizeof game.text - 1);
         if (strstr(game.text, "Tu me vas a matar, perro")) game.said_line = true;
+        if (strstr(game.text, "Claro. Sin puerta.")) game.said_door = true;
+        if (strstr(game.text, "seguimos vivos")) game.said_alive = true;
         return 0;
     case TEXT_END: memcpy(game.objective, game.text, sizeof game.objective); return 0;
     case HELP_FINISH: memcpy(game.help, game.text, sizeof game.help); return 0;
@@ -148,13 +185,26 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
     return true;
 }
 
-void lsz_fuel_set(uint32_t car, unsigned percent) { assert(car == TRUCK || car == BUFFALO); game.fuel = percent; }
+bool lsz_phase_infect(uint32_t time, uint32_t ped, uint32_t player)
+{
+    (void)time;
+    assert(ped == TRACEY && player == PLAYER);
+    ++game.infected;
+    return true;
+}
+
+void lsz_fuel_set(uint32_t car, unsigned percent)
+{
+    assert(car == TRUCK || car == BUFFALO || car == PLANE || car == TORNADO);
+    if (car == PLANE) game.jet_fuel = percent;
+    else game.fuel = percent;
+}
 void lsz_travel_audio_set(bool playing) { game.music = playing; }
 void lsz_travel_audio_song(unsigned song) { game.song = song; }
 
 static void run_input(uint32_t *time, uint32_t until, uint16_t buttons, int stick_x, int stick_y, bool trigger)
 {
-    for (; *time < until; *time += 33) escape_frame(*time, PLAYER, &game.chop, buttons, stick_x, stick_y, trigger);
+    for (; *time < until; *time += 33) escape_frame(*time, PLAYER, &game.chop, game.family, buttons, stick_x, stick_y, trigger);
 }
 static void run(uint32_t *time, uint32_t until, uint16_t buttons) { run_input(time, until, buttons, 0, 0, false); }
 
@@ -176,6 +226,62 @@ static void setup_franklin(void)
     game.model = FRANKLIN_MODEL;
     game.vehicle = BUFFALO;
     game.chop = CHOP;
+}
+
+static void setup_michael(void)
+{
+    setup();
+    game.model = MICHAEL_MODEL;
+    game.vehicle = TRUCK;
+    game.family[0] = AMANDA;
+    game.family[1] = JIMMY;
+    game.family[2] = TRACEY;  // ya contagiada
+}
+
+/* Michael: del aviso hasta el jet cargado con la familia dentro. */
+static void reach_mi_ready(uint32_t *time, bool skip)
+{
+    run(time, *time + ESCAPE_DELAY_MS + 1000, 0);
+    assert(escape.stage == ESCAPE_MI_GOTO && strstr(game.objective, "aerodromo") && game.family_guarded);
+    run(time, *time + 500, 0);
+    assert(game.created == 0);
+    game.near_airfield = true;
+    run(time, *time + 100, 0);
+    assert(game.created == 3 && escape.plane == PLANE && game.jet_fuel == JET_START_FUEL && game.attached);
+    assert(!game.engine && !game.music);
+    game.near_truck = true;
+    run(time, *time + 100, 0);
+    assert(escape.stage == ESCAPE_MI_INTRO && game.music && game.song == LSZ_SONG_MICHAEL_ESCAPE && game.rendering);
+    if (skip) {
+        run(time, *time + 3000, 0);
+        run(time, *time + 100, BUTTON_B);
+    } else {
+        run(time, *time + 22500, 0);
+        assert(game.interps == 6 && game.chasers == 4);  // 6 tomas; la horda en el horizonte
+    }
+    assert(escape.stage == ESCAPE_MI_FUEL && !game.rendering && game.live_cams == 0);
+    assert(strstr(game.objective, "cisterna de Jet A1") && strstr(game.help, "La horda llega en"));
+    /* Sube a la cisterna, la acerca, se baja y mantiene cruceta derecha. */
+    game.near_truck = false;
+    game.in_truck = true;
+    run(time, *time + 1000, 0);
+    game.near_trailer = true;
+    run(time, *time + 500, 0);
+    assert(strstr(game.help, "Bajate junto al jet"));
+    game.in_truck = false;
+    game.near_truck = true;
+    run(time, *time + 300, 0);
+    assert(strstr(game.help, "Manten -> para cargar Jet A1") && game.jet_fuel == JET_START_FUEL);
+    run(time, *time + 3000, DPAD_RIGHT);
+    assert(game.jet_fuel > 20 && strstr(game.help, "Cargando Jet A1"));
+    const unsigned partial = game.jet_fuel;
+    run(time, *time + 1000, 0);  // soltar: se para
+    assert(game.jet_fuel == partial && escape.stage == ESCAPE_MI_FUEL);
+    run(time, *time + 13000, DPAD_RIGHT);
+    assert(escape.stage == ESCAPE_MI_READY && game.jet_fuel >= JET_READY_FUEL && strstr(game.objective, "Sube al jet"));
+    game.in_plane = true;
+    run(time, *time + 200, 0);
+    assert(game.family_in_plane == 2 && !game.engine && strstr(game.help, "Espera"));
 }
 
 /* Franklin: del aviso hasta el volante con Chop. */
@@ -311,9 +417,9 @@ int main(void)
     run(&time, time + ESCAPE_RETRY_MS + 2000, 0);
     assert(escape.attempts == 2 && escape.stage == ESCAPE_GOTO && game.explosions == BLAST_COUNT);
 
-    /* Con Michael no aparece ninguna. */
+    /* Con otro personaje no aparece ninguna. */
     setup();
-    game.model = 0x0D7114C9;  // Michael
+    game.model = 0x12345678;
     time = 1000;
     run(&time, time + ESCAPE_DELAY_MS + 5000, 0);
     assert(escape.stage == ESCAPE_IDLE && game.created == 0);
@@ -426,12 +532,116 @@ int main(void)
 
     assert(heading_plus(bits(90.0f), 100) == bits(190.0f) && heading_plus(bits(300.0f), 75) == bits(15.0f));
 
+    /* ---------------- Michael: huida completa, dejando atrás a Tracey. */
+    setup_michael();
+    time = 1000;
+    reach_mi_ready(&time, false);
+    const uint32_t mi_song = escape.song_start;
+    run(&time, mi_song + HORDE_SONG_MS - 200, 0);
+    assert(escape.stage == ESCAPE_MI_READY && !game.engine);
+    run(&time, time + 400, 0);
+    assert(escape.stage == ESCAPE_MI_TRACEY && game.rendering);
+    run(&time, time + 13500, 0);  // tres tomas y la de la decisión
+    assert(game.infected == 1 && strstr(game.help, "RT: despegar sin ella") && !game.engine);
+    run_input(&time, time + 100, 0, 0, 0, true);
+    assert(escape.left_tracey && escape.stage == ESCAPE_MI_TRACEY);  // espera al clímax
+    run(&time, mi_song + TAKEOFF_SONG_MS - 300, 0);
+    assert(escape.stage == ESCAPE_MI_TRACEY);
+    run(&time, time + 400, 0);
+    assert(escape.stage == ESCAPE_MI_TAKEOFF && game.plane_missions == 1 && game.engine);
+    game.in_air = true;
+    run(&time, time + 14500, 0);
+    assert(escape.stage == ESCAPE_MI_FLY && !game.rendering && game.live_cams == 0 && game.gear == 1);
+    assert(strstr(game.objective, "Sobrevuela Los Santos"));
+    const unsigned booms = game.explosions;
+    game.over_ls = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MI_REARVIEW && game.explosions == booms + 4);
+    game.over_ls = false;
+    run(&time, time + 6500, 0);
+    assert(escape.stage == ESCAPE_MI_LAND && strstr(game.objective, "McKenzie"));
+    game.at_mckenzie = true;
+    run(&time, time + 200, 0);
+    assert(game.gear == 2 && escape.stage == ESCAPE_MI_LAND);  // el tren baja solo
+    game.in_air = false;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MI_LANDED && escape.car == TORNADO && game.doors_broken == 1 && game.car_damage == 1);
+    run(&time, time + 24000, 0);
+    assert(escape.stage == ESCAPE_FLEE && game.said_door && !game.said_alive && game.live_cams == 0);
+    assert(!game.in_plane);
+    game.in_tornado = true;
+    run(&time, time + 100, 0);
+    assert(game.family_in_car == 2 && escape.car_boarded);
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.done_michael && !game.music && !game.family_guarded);
+    assert(strstr(game.objective, "con tu familia"));
+
+    /* Esperar a Tracey: la horda alcanza el jet y hay que despegar a mano. Tracey ya no estaba: aparece. */
+    setup_michael();
+    game.tracey_dead = true;
+    time = 1000;
+    quiet = true;
+    reach_mi_ready(&time, true);
+    run(&time, escape.song_start + HORDE_SONG_MS + 13600, 0);
+    quiet = false;
+    assert(escape.stage == ESCAPE_MI_TRACEY && game.tracey_spawns == 1 && game.family[2] == TRACEY);
+    before = game.chasers;
+    run(&time, time + 100, BUTTON_B);
+    assert(escape.stage == ESCAPE_MI_SWARM && game.chasers >= before + 6 && game.engine && !escape.left_tracey);
+    assert(strstr(game.help, "Despega") && !game.rendering);
+    game.in_air = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MI_FLY && game.plane_missions == 0);
+
+    /* Sin cargar a tiempo: a la 1:17 llega la horda. Si el jet se destruye, otro intento. */
+    setup_michael();
+    time = 1000;
+    quiet = true;
+    run(&time, time + ESCAPE_DELAY_MS + 1000, 0);
+    game.near_airfield = game.near_truck = true;
+    run(&time, time + 200, 0);
+    run(&time, time + 100, BUTTON_B);
+    quiet = false;
+    assert(escape.stage == ESCAPE_MI_FUEL);
+    run(&time, escape.song_start + HORDE_SONG_MS + 6000, 0);
+    assert(escape.horde_count >= 2 && strstr(game.help, "La horda llego"));
+    game.car_health = 0;  // el jet
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_FAILED && strstr(game.objective, "El jet no lo logro") && !game.music);
+    game.car_health = 1000;
+    game.near_airfield = game.near_truck = false;
+    run(&time, time + ESCAPE_RETRY_MS + 2000, 0);
+    assert(escape.attempts == 2 && escape.stage == ESCAPE_MI_GOTO && escape.plane == 0);
+
+    /* Pausa durante Tracey: al volver, el jugador pilota (sin repetir la escena). */
+    setup_michael();
+    time = 1000;
+    quiet = true;
+    reach_mi_ready(&time, true);
+    run(&time, escape.song_start + HORDE_SONG_MS + 2000, 0);
+    quiet = false;
+    assert(escape.stage == ESCAPE_MI_TRACEY && game.rendering);
+    lsz_escape_pause();
+    assert(!game.rendering && game.live_cams == 0);
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_MI_FLY && game.engine && escape.left_tracey);
+
+    /* Texto con números sin librería. */
+    char line[32];
+    char *end = put_number(put_text(line, line + 31, "jet al "), line + 31, 63);
+    *end = 0;
+    assert(strcmp(line, "jet al 63") == 0);
+
     /* Conversión de enteros a bits de float para la mira. */
     assert(sixteenths_bits(16) == bits(1.0f) && sixteenths_bits(-24) == bits(-1.5f) && sixteenths_bits(11) == bits(0.6875f));
     assert(meters(bits(1060.7f)) == 1060 && meters(bits(-210.2f)) == -210);
 
     printf("Huida de Sandy Shores: ruta al camion, cinematica de entrada con la cancion, persecucion, frenar, "
            "soltar en el canon, disparo apuntado, explosion, partida, pausa, fallo y reintento: OK\n");
+    printf("Huida de Michael: aerodromo, jet al 3 %%, cinematica con la cancion, cisterna, carga de Jet A1, la horda "
+           "a la 1:17, Tracey en la pista y la decision, despegue con el climax, Los Santos, aterrizaje en McKenzie, "
+           "el carro sin puerta, la familia, pausas y reintento: OK\n");
     printf("Huida de Franklin: Buffalo, Chop invencible, entrada con la cancion, zombis al camino, frenar, barricada "
            "en camara lenta, Chop salta en la pausa de la cancion, vuelve, frase, Paleto, pausas y reintento: OK\n");
     return 0;

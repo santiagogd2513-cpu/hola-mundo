@@ -1,4 +1,21 @@
-# Los Santos Zombi V2.48
+# Los Santos Zombi V2.49
+
+**V2.49:** la huida de Michael, con cinemáticas y su canción («Skyline in the Rearview»,
+`Music\LSZ-Michael-Huida.pcm`, suena una sola vez), y la fase 3 del combustible: cargar un jet con Jet A1 desde una
+cisterna. A los 5 minutos de brote con Michael, la ruta marca el aeródromo de Sandy Shores. En la cabecera de la pista
+espera un Shamal con el 3 % de combustible y, junto al hangar, una cisterna de Jet A1. Amanda y Jimmy son invencibles
+durante la misión. Cinemática de entrada de 22 s (el aeródromo, el jet, Amanda y Jimmy discutiendo, Michael mirando su
+retiro soñado, la horda, la cisterna); B la salta. Contrarreloj: la horda llega a la 1:17 de la canción. Se lleva la
+cisterna hasta el jet, a pie junto al jet se mantiene cruceta derecha y el jet sube un 1 % cada 150 ms; al 95 % está
+listo. Michael sube y la familia con él; el motor no arranca hasta el despegue. En el bajón de la canción, Tracey (ya
+contagiada) corre por la pista detrás del jet: RT despega sin ella; B la espera, la horda alcanza el jet y hay que
+despegar a mano. Con el clímax (1:45), despegue en cinemática pilotado por el juego; después vuelas tú. Sobre Los
+Santos, cinemática corta con la ciudad ardiendo atrás. Luego, aterrizar a mano en la pista de McKenzie (Grapeseed): el
+tren se baja solo al acercarse. Al tocar pista, cinemática final: Michael baja, mira al sur y encuentra un Tornado sin
+la puerta del conductor y con el faro izquierdo roto («Claro. Sin puerta»). Ruta a Paleto Bay; la familia sube con él.
+Los aviones y helicópteros ahora gastan mucho menos combustible (antes un jet lleno volaba unos 100 s; ahora unos 9
+minutos). El cambio está en el núcleo compartido, así que también le llega a AETHER. El log anota dónde quedó el jet y
+el carro, en metros, y cada toma.
 
 **V2.48:** la huida de Franklin, con cinemáticas y su canción («Run Through the Ruins», `Music\LSZ-Franklin-Huida.pcm`,
 suena una sola vez). A los 5 minutos de brote con Franklin, la ruta marca su Buffalo (si ya no está, aparece uno en la

@@ -269,7 +269,7 @@ static void game_frame(uint32_t time)
             LSZ_STEP("corto: gasolina");
             lsz_fuel_update(time, player);
             LSZ_STEP("corto: huida");
-            lsz_escape_update(time, player, &chop);
+            lsz_escape_update(time, player, &chop, family);
         }
         return;
     }
@@ -387,7 +387,7 @@ static void game_frame(uint32_t time)
         LSZ_STEP("brote: gasolina");
         lsz_fuel_update(time, player);
         LSZ_STEP("brote: huida");
-        lsz_escape_update(time, player, &chop);
+        lsz_escape_update(time, player, &chop, family);
         LSZ_STEP("brote: fin del fotograma");
 #else
         find_first_infected(time);
@@ -688,14 +688,14 @@ void plugin_main(HANDLE module)
 #ifdef LSZ_PHASE_ONE
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.48: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.48: aviso de arranque en cola.");
+            xsdk_plugin_log("V2.49: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) xsdk_plugin_log("V2.49: aviso de arranque en cola.");
             if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
             lsz_travel_audio_report("al arrancar");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.48: aviso de arranque en cola.");
+            if (boot_queued) xsdk_plugin_log("V2.49: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -731,7 +731,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.48: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    xsdk_plugin_log("V2.49: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;
