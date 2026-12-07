@@ -39,6 +39,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
+import com.bdfiles.core.FolderSize
+import com.bdfiles.core.FolderTally
+import com.bdfiles.core.formatSizeExact
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.StorageVolumes
 import com.bdfiles.ui.AppPermissionsScreen
@@ -402,7 +409,26 @@ private fun AppRoot(vm: AppViewModel) {
                 }
             }
         }
-        InfoDialog(item, extra) { vm.infoItem = null }
+        // El tamaño de una carpeta se suma entero (subcarpetas incluidas) en segundo plano; se para al cerrar la ficha.
+        var folderSize by remember(item.key) { mutableStateOf<String?>(null) }
+        if (item.isDir) {
+            LaunchedEffect(item.key) {
+                val source = vm.source(item.sourceId)
+                fun describe(t: FolderTally): String = buildString {
+                    append(formatSizeExact(t.bytes))
+                    append(if (t.done) "\n" else "\ncalculando… ")
+                    append("${t.files} archivos en ${t.folders} carpetas")
+                    if (t.unreadable > 0) append("\n${t.unreadable} carpetas no se pudieron leer (no sumadas)")
+                }
+                val total = withContext(Dispatchers.IO) {
+                    FolderSize.measure(source, item.path, isActive = { isActive }) { t ->
+                        folderSize = describe(t)
+                    }
+                }
+                if (total.done) folderSize = describe(total)
+            }
+        }
+        InfoDialog(item, extra, folderSize) { vm.infoItem = null }
     }
 
     if (vm.treePickMode) {

@@ -69,14 +69,44 @@ object FileSorting {
     }
 }
 
-/** Tamaños legibles: 1.4 MB, 820 KB... */
+/**
+ * Tamaños legibles con precisión: 1.42 MB, 820.25 KB, 7.208 GB. Se corta (no se redondea), así nunca dice que
+ * un archivo pesa más de lo que pesa: 1023.999 KB sale «1023.99 KB», no «1024.00 KB». Unidades de 1024, como
+ * Windows y la Xbox 360.
+ */
 fun formatSize(bytes: Long): String = when {
     bytes < 0 -> "—"
     bytes < 1024 -> "$bytes B"
-    bytes < 1024L * 1024 -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
-    bytes < 1024L * 1024 * 1024 -> String.format(Locale.US, "%.1f MB", bytes / 1048576.0)
-    else -> String.format(Locale.US, "%.2f GB", bytes / 1073741824.0)
+    bytes < 1L shl 20 -> fixedUnits(bytes, 1L shl 10, 2) + " KB"
+    bytes < 1L shl 30 -> fixedUnits(bytes, 1L shl 20, 2) + " MB"
+    bytes < 1L shl 40 -> fixedUnits(bytes, 1L shl 30, 3) + " GB"
+    else -> fixedUnits(bytes, 1L shl 40, 3) + " TB"
 }
+
+/** bytes / unit con [decimals] decimales cortados, solo con enteros (sin errores de coma flotante). */
+private fun fixedUnits(bytes: Long, unit: Long, decimals: Int): String {
+    var scale = 1L
+    repeat(decimals) { scale *= 10 }
+    val whole = bytes / unit
+    val fraction = (bytes % unit) * scale / unit  // resto < 2^40 y escala <= 1000: no se desborda
+    return "$whole." + fraction.toString().padStart(decimals, '0')
+}
+
+/** Los bytes exactos con separador de miles: «1 499 136 bytes». */
+fun formatBytes(bytes: Long): String {
+    if (bytes < 0) return "—"
+    val digits = bytes.toString()
+    val grouped = StringBuilder()
+    digits.forEachIndexed { i, c ->
+        if (i > 0 && (digits.length - i) % 3 == 0) grouped.append(' ')
+        grouped.append(c)
+    }
+    return "$grouped ${if (bytes == 1L) "byte" else "bytes"}"
+}
+
+/** Tamaño legible más los bytes exactos: «1.42 MB (1 499 136 bytes)». */
+fun formatSizeExact(bytes: Long): String =
+    if (bytes in 0 until 1024) formatBytes(bytes) else "${formatSize(bytes)} (${formatBytes(bytes)})"
 
 fun formatSpeed(bytesPerSecond: Double): String = when {
     bytesPerSecond <= 0 -> "—"

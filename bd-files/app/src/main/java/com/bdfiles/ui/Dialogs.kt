@@ -58,6 +58,7 @@ import com.bdfiles.core.OpResult
 import com.bdfiles.core.formatDate
 import com.bdfiles.core.formatDuration
 import com.bdfiles.core.formatSize
+import com.bdfiles.core.formatSizeExact
 import com.bdfiles.core.formatSpeed
 import com.bdfiles.ui.theme.BD
 
@@ -294,7 +295,7 @@ fun DeleteDialog(
 
 /** Ficha con todos los datos del archivo. */
 @Composable
-fun InfoDialog(item: FileItem, extra: Map<String, String>, onDismiss: () -> Unit) {
+fun InfoDialog(item: FileItem, extra: Map<String, String>, folderSize: String? = null, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(24.dp),
@@ -308,12 +309,11 @@ fun InfoDialog(item: FileItem, extra: Map<String, String>, onDismiss: () -> Unit
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 InfoLine("Tipo", if (item.isDir) "Carpeta" else "Archivo ${item.extension.uppercase().ifEmpty { "sin extensión" }}")
-                InfoLine("Tamaño", if (item.isDir) extra["Contenido"] ?: "calculando…" else formatSize(item.size))
-                if (!item.isDir) InfoLine("Bytes exactos", "${item.size}")
+                InfoLine("Tamaño", if (item.isDir) folderSize ?: "calculando…" else formatSizeExact(item.size))
                 InfoLine("Modificado", formatDate(item.lastModified).ifEmpty { "desconocido" })
                 InfoLine("Solo lectura", if (item.readOnly) "Sí" else "No")
                 InfoLine("Oculto", if (item.isHidden) "Sí" else "No")
-                extra.forEach { (k, v) -> if (k != "Contenido") InfoLine(k, v) }
+                extra.forEach { (k, v) -> InfoLine(k, v) }
                 Spacer(Modifier.height(10.dp))
                 Text("Ruta", style = MaterialTheme.typography.bodySmall, color = BD.Violet)
                 Text(

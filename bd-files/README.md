@@ -10,6 +10,9 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Vista en lista, con miniaturas de fotos, vídeos y PDF, icono de los APK y el icono
   de dentro de los `.jar` (los mods de Minecraft suelen llevar `pack.png`).
 - Pestañas (hasta 14, se pueden apagar en los ajustes).
+- Tamaños precisos: 2 decimales en KB y MB, 3 en GB, cortados sin redondear hacia arriba.
+  En la ficha (Info) salen también los bytes exactos, y en las carpetas se suma todo
+  su contenido, subcarpetas incluidas.
 - Búsqueda en todo el dispositivo, no solo en la carpeta actual.
 - Barra de ruta con migas para saltar a cualquier carpeta de arriba.
 - Anclar carpetas (salen las primeras de la lista) y favoritos.
