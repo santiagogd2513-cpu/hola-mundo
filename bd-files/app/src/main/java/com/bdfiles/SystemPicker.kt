@@ -22,19 +22,3 @@ object SystemPicker {
         return intent
     }
 }
-
-/** Ofrecer o no BD Files cuando otra app pide una carpeta (apagado de fábrica: es experimental). */
-object FolderPickerRole {
-    private fun alias(c: Context) = ComponentName(c, "com.bdfiles.FolderPickerAlias")
-
-    fun isEnabled(c: Context): Boolean =
-        c.packageManager.getComponentEnabledSetting(alias(c)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-
-    fun set(c: Context, on: Boolean) {
-        c.packageManager.setComponentEnabledSetting(
-            alias(c),
-            if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-            PackageManager.DONT_KILL_APP,
-        )
-    }
-}

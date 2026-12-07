@@ -264,17 +264,11 @@ fun SettingsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 Text("›", fontSize = 22.sp, color = BD.TextLow)
             }
             val settingsContext = androidx.compose.ui.platform.LocalContext.current
-            var folderRole by remember { mutableStateOf(com.bdfiles.FolderPickerRole.isEnabled(settingsContext)) }
             SettingRow(
-                "Ofrecer BD Files cuando una app pide una carpeta",
-                "Experimental. Si un emulador o una app pide una carpeta, BD Files se ofrece junto al selector de Android " +
-                    "y le da una de las carpetas con permiso. Si la app se queda pidiéndola una y otra vez, apágalo.",
-            ) {
-                Switch(
-                    checked = folderRole,
-                    onCheckedChange = { com.bdfiles.FolderPickerRole.set(settingsContext, it); folderRole = it },
-                )
-            }
+                "BD Files en el selector de carpetas",
+                "Cuando una app pide elegir una carpeta o un archivo, abre el menú lateral (☰) del selector de Android " +
+                    "y elige «BD Files»: verás todo el almacenamiento, también la raíz y Download.",
+            ) {}
             SettingRow(
                 "BD Files como gestor de archivos",
                 "BD Files se ofrece al abrir carpetas, comprimidos y al elegir archivos. Para que lo use siempre, " +

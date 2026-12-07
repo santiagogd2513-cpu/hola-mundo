@@ -18,6 +18,14 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Anclar carpetas (salen las primeras de la lista) y favoritos.
 - Atajos a carpetas, con los habituales ya puestos.
 
+**En el selector de Android**
+- BD Files sale como ubicación en el selector del sistema (menú lateral ☰ → «BD Files»), igual que Drive o
+  Dropbox. Sirve cuando otra app pide **elegir una carpeta** («Usar esta carpeta») o un archivo: se ve todo el
+  almacenamiento interno, también la raíz y Download (que el selector de Android no deja elegir), y las memorias
+  en Android 11 o más. Funciona aunque el «Almacenamiento interno» del sistema salga vacío. Necesita el permiso de
+  todos los archivos. Android no deja que otra app sustituya a su selector de carpetas, así que se quitó la
+  opción experimental que lo intentaba.
+
 **Operaciones**
 - Copiar, mover, renombrar, borrar, crear carpetas y archivos.
 - **Verificación**: al copiar o mover se calcula la huella (CRC32) de lo leído y se
