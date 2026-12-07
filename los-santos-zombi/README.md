@@ -1,4 +1,17 @@
-# Los Santos Zombi V2.47
+# Los Santos Zombi V2.48
+
+**V2.48:** la huida de Franklin, con cinemáticas y su canción («Run Through the Ruins», `Music\LSZ-Franklin-Huida.pcm`,
+suena una sola vez). A los 5 minutos de brote con Franklin, la ruta marca su Buffalo (si ya no está, aparece uno en la
+carretera). Chop tiene que estar: si no, aparece a su lado. Chop es invencible durante la misión. Al llegar:
+cinemática de entrada de 20 s (plano aéreo, Chop le ladra al horizonte, la horda, «Chop, vamonos», suben y arrancan),
+con la canción desde su primer segundo; B la salta. Hacia el norte por Grapeseed hay que ir a fondo: los zombis salen
+al camino por delante, y a menos de 40 km/h más de 2 s la horda alcanza el Buffalo (daño y ventanas rotas). Si el
+Buffalo no aguanta, a los 20 s hay otro intento. En Grapeseed, dos camiones en llamas cortan la calle con un hueco en
+medio: cámara lenta (la habilidad de Franklin) mientras se pasa por el hueco. Pasada la barricada y con la canción en
+su pausa (1:41), cinemática: el Buffalo frena y Chop salta detrás de un zombi. «Vuelve por Chop!»: hay zombis
+alrededor de él. Al llegar, cinemática: Chop vuelve a subir y Franklin dice «Tu me vas a matar, perro». Después, el
+aviso de emergencia y la ruta a Paleto Bay, con los zombis todavía saliendo al camino. Si no se pasa por la barricada
+(otra calle), Chop salta igual a los 2:11 de canción. El log anota en metros el punto de la barricada y cada toma.
 
 **V2.47:** la huida de Trevor con cinemáticas y su canción («The Concrete Turn», `Music\LSZ-Trevor-Huida.pcm`,
 suena una sola vez). El camión cisterna ahora espera en un punto fijo de la Route 68, al este de Harmony, y la ruta

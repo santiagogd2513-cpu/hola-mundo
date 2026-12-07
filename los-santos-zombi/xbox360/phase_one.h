@@ -68,6 +68,7 @@ bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t));
 void lsz_escape_reset(void);
 void lsz_escape_pause(void);
 bool lsz_escape_prompting(void);
-void lsz_escape_update(uint32_t time, uint32_t player);
+/* V2.48: también la de Franklin; [chop] es el Chop de la ruta (puede cambiar si la misión crea uno). */
+void lsz_escape_update(uint32_t time, uint32_t player, uint32_t *chop);
 
 #endif

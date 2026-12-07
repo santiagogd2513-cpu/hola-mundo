@@ -1,4 +1,4 @@
-/* Prueba en el PC de la «Huida de Sandy Shores» de Trevor (escape.c) con los natives simulados. */
+/* Prueba en el PC de la «Huida de Sandy Shores» de Trevor y de Franklin (escape.c) con los natives simulados. */
 #include <assert.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -33,14 +33,16 @@ static void lsz_trace_event(const char *format, ...)
 }
 #include "../escape.c"
 
-enum { PLAYER = 10, OWN_CAR = 20, TRUCK = 500, TRAILER = 501 };
+enum { PLAYER = 10, OWN_CAR = 20, CHOP = 30, TRUCK = 500, TRAILER = 501, BUFFALO = 502, MULE = 503, BENSON = 504 };
 static struct {
-    uint32_t model, created, blip_seq, last_velocity_target, speed_bits, next_cam, song;
-    int32_t trailer_health;
+    uint32_t model, created, blip_seq, last_velocity_target, speed_bits, next_cam, song, vehicle, chop, last_vehicle;
+    int32_t trailer_health, car_health;
     bool in_truck, in_own_car, attached, near_canyon, near_paleto, near_point, near_truck, near_trailer;
+    bool chop_in, blockade_close, in_blockade, invincible, said_line;
     bool music, rendering, slow;
     int live_cams;
     unsigned chasers, explosions, detaches, attaches, routes, fuel, interps, leaves, aims, drives;
+    unsigned barks, smashed, halts, left_group, joined_group, chop_spawns, exploded_cars, fires, mules;
     char text[256], objective[256], help[256];
 } game;
 
@@ -50,9 +52,20 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
 {
     (void)count;
     switch (entry) {
-    case LSZ_PED_MODEL: return game.model;
+    case LSZ_PED_MODEL: return args[0] == BUFFALO ? BUFFALO_MODEL : game.model;
     case LSZ_EXISTS: return args[0] != 0;
-    case LSZ_DEAD: return args[0] == TRAILER ? game.trailer_health <= 0 : 0;
+    case LSZ_DEAD: return args[0] == TRAILER ? game.trailer_health <= 0 : args[0] == BUFFALO ? game.car_health <= 0 : 0;
+    case LAST_VEHICLE: return game.last_vehicle;
+    case STORY_PED: ++game.chop_spawns; assert(args[1] == CHOP_MODEL); return CHOP;
+    case INVINCIBLE: assert(args[0] == CHOP); game.invincible = args[1] != 0; return 0;
+    case PLAY_ANIM: ++game.barks; return 0;
+    case SMASH_WINDOW: ++game.smashed; return 0;
+    case HALT_CAR: ++game.halts; return 0;
+    case LEAVE_GROUP: ++game.left_group; return 0;
+    case JOIN_GROUP: ++game.joined_group; return 0;
+    case EXPLODE_VEHICLE: if (args[0] == MULE || args[0] == BENSON) ++game.exploded_cars; return 0;
+    case ENTITY_FIRE: ++game.fires; return 0;
+    case ENTITY_COORDS_SET: if (args[0] == CHOP) game.chop_in = false; return 0;
     case LSZ_MODEL_LOADED: return 1;
     case ROAD_NODE: {
         LszVector *node = PTR(args[3]);
@@ -62,18 +75,35 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     }
     case CREATE_CAR:
         ++game.created;
-        return args[0] == PHANTOM_MODEL ? TRUCK : TRAILER;
+        if (args[0] == MULE_MODEL) ++game.mules;
+        return args[0] == PHANTOM_MODEL ? TRUCK : args[0] == TANKER_MODEL ? TRAILER : args[0] == BUFFALO_MODEL ? BUFFALO
+             : args[0] == MULE_MODEL ? MULE : BENSON;
     case ATTACH_TO_TRAILER: ++game.attaches; game.attached = true; return 0;
     case DETACH_TRAILER: ++game.detaches; game.attached = false; return 0;
     case TRAILER_ATTACHED: return game.attached;
-    case PED_IN_CAR: return game.in_truck && args[1] == TRUCK;
-    case CAR_OF_PED: return game.in_truck ? TRUCK : game.in_own_car ? OWN_CAR : 0;
-    case PUT_IN_CAR: assert(args[1] == TRUCK); game.in_truck = true; game.in_own_car = false; return 0;
-    case LEAVE_CAR: ++game.leaves; game.in_own_car = false; return 0;
+    case PED_IN_CAR: return (args[0] == CHOP ? game.chop_in : game.in_truck) && args[1] == game.vehicle;
+    case LSZ_PED_IN_VEHICLE: return args[0] == CHOP ? game.chop_in : game.in_truck || game.in_own_car;
+    case CAR_OF_PED:
+        if (args[0] == CHOP) return game.chop_in ? game.vehicle : 0;
+        return game.in_truck ? game.vehicle : game.in_own_car ? OWN_CAR : 0;
+    case PUT_IN_CAR:
+        assert(args[1] == game.vehicle);
+        if (args[0] == CHOP) { assert(args[2] == 0); game.chop_in = true; return 0; }
+        game.in_truck = true; game.in_own_car = false; return 0;
+    case ENTER_CAR: return 0;  // en la prueba nadie sube solo: lo mete la toma siguiente
+    case LEAVE_CAR:
+        ++game.leaves;
+        if (args[0] == CHOP) game.chop_in = false;
+        else if (args[1] == game.vehicle) game.in_truck = false;
+        else game.in_own_car = false;
+        return 0;
     case AIM_AT: ++game.aims; return 0;
     case DRIVE_TO: ++game.drives; return 0;
-    case ENTITY_HEALTH: return (uint32_t)game.trailer_health;
-    case SET_HEALTH: game.trailer_health = (int32_t)args[1]; return 0;
+    case ENTITY_HEALTH: return (uint32_t)(args[0] == BUFFALO ? game.car_health : game.trailer_health);
+    case SET_HEALTH:
+        if (args[0] == BUFFALO) game.car_health = (int32_t)args[1];
+        else game.trailer_health = (int32_t)args[1];
+        return 0;
     case ENTITY_SPEED: return game.speed_bits;
     case SET_VELOCITY: game.last_velocity_target = args[0]; return 0;
     case ADD_EXPLOSION: ++game.explosions; return 0;
@@ -90,8 +120,14 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         if (args[1] == escape.paleto.x && args[2] == escape.paleto.y) return game.near_paleto;
         if (args[1] == escape.canyon.x && args[2] == escape.canyon.y) return game.near_canyon;
         if (args[1] == escape.truck_point.x && args[2] == escape.truck_point.y) return game.near_point;
+        if (args[1] == escape.blockade.x && args[2] == escape.blockade.y)
+            return args[4] == bits((float)BLOCKADE_SPAWN_RANGE) ? game.blockade_close : game.in_blockade;
+        if (args[0] == CHOP) return 1;  // Chop está junto al Buffalo
         return args[0] == PLAYER ? game.near_truck : game.near_trailer;
-    case TEXT_ADD: strncpy(game.text, (const char *)PTR(args[0]), sizeof game.text - 1); return 0;
+    case TEXT_ADD:
+        strncpy(game.text, (const char *)PTR(args[0]), sizeof game.text - 1);
+        if (strstr(game.text, "Tu me vas a matar, perro")) game.said_line = true;
+        return 0;
     case TEXT_END: memcpy(game.objective, game.text, sizeof game.objective); return 0;
     case HELP_FINISH: memcpy(game.help, game.text, sizeof game.help); return 0;
     default: return 0;
@@ -107,18 +143,18 @@ LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count
 bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back)
 {
     (void)time; (void)side; (void)back;
-    assert(anchor == TRUCK && player == PLAYER);
+    assert(anchor && player == PLAYER);
     ++game.chasers;
     return true;
 }
 
-void lsz_fuel_set(uint32_t car, unsigned percent) { assert(car == TRUCK); game.fuel = percent; }
+void lsz_fuel_set(uint32_t car, unsigned percent) { assert(car == TRUCK || car == BUFFALO); game.fuel = percent; }
 void lsz_travel_audio_set(bool playing) { game.music = playing; }
 void lsz_travel_audio_song(unsigned song) { game.song = song; }
 
 static void run_input(uint32_t *time, uint32_t until, uint16_t buttons, int stick_x, int stick_y, bool trigger)
 {
-    for (; *time < until; *time += 33) escape_frame(*time, PLAYER, buttons, stick_x, stick_y, trigger);
+    for (; *time < until; *time += 33) escape_frame(*time, PLAYER, &game.chop, buttons, stick_x, stick_y, trigger);
 }
 static void run(uint32_t *time, uint32_t until, uint16_t buttons) { run_input(time, until, buttons, 0, 0, false); }
 
@@ -130,6 +166,39 @@ static void setup(void)
     game.trailer_health = 1000;
     game.speed_bits = bits(25.0f);
     game.in_own_car = true;
+    game.vehicle = TRUCK;
+    game.car_health = 1000;
+}
+
+static void setup_franklin(void)
+{
+    setup();
+    game.model = FRANKLIN_MODEL;
+    game.vehicle = BUFFALO;
+    game.chop = CHOP;
+}
+
+/* Franklin: del aviso hasta el volante con Chop. */
+static void reach_fr_drive(uint32_t *time, bool skip)
+{
+    run(time, *time + ESCAPE_DELAY_MS + 1000, 0);
+    assert(escape.stage == ESCAPE_FR_GOTO && strstr(game.objective, "Sube al Buffalo con Chop"));
+    assert(escape.truck == BUFFALO && game.invincible && !game.music);
+    game.near_truck = true;
+    run(time, *time + 100, 0);
+    assert(escape.stage == ESCAPE_FR_INTRO && game.music && game.song == LSZ_SONG_FRANKLIN_ESCAPE);
+    assert(game.rendering && !game.in_own_car);  // primera toma: se baja de lo que lleve
+    if (skip) {
+        run(time, *time + 3000, 0);
+        run(time, *time + 100, BUTTON_B);
+    } else {
+        run(time, *time + 20500, 0);
+        assert(game.interps == 6 && game.chasers == 4 && game.barks == 1);  // 6 tomas, Chop ladra, la horda
+        assert(game.drives == 1);  // arranca solo en la última toma
+    }
+    assert(escape.stage == ESCAPE_FR_DRIVE && game.in_truck && game.chop_in && !game.rendering && game.live_cams == 0);
+    assert(strstr(game.objective, "A fondo hacia el norte"));
+    game.near_truck = false;
 }
 
 /* Del aviso hasta Trevor al volante, sin saltar la cinemática. */
@@ -242,12 +311,120 @@ int main(void)
     run(&time, time + ESCAPE_RETRY_MS + 2000, 0);
     assert(escape.attempts == 2 && escape.stage == ESCAPE_GOTO && game.explosions == BLAST_COUNT);
 
-    /* Con otro personaje no aparece. */
+    /* Con Michael no aparece ninguna. */
     setup();
-    game.model = 0x9B22DBAF;  // Franklin
+    game.model = 0x0D7114C9;  // Michael
     time = 1000;
     run(&time, time + ESCAPE_DELAY_MS + 5000, 0);
     assert(escape.stage == ESCAPE_IDLE && game.created == 0);
+
+    /* ---------------- Franklin: huida completa. Su Buffalo ya no existe: aparece uno. */
+    setup_franklin();
+    time = 1000;
+    reach_fr_drive(&time, false);
+    assert(game.created == 1 && game.fuel == 90);
+    const uint32_t song_start = escape.song_start;
+    before = game.chasers;
+    run(&time, time + 3000 + 4 * AHEAD_EVERY_MS, 0);
+    assert(game.chasers >= before + 4);  // zombis al camino, por delante
+
+    /* Frenar: la horda alcanza el Buffalo (daño y ventanas). */
+    game.speed_bits = bits(5.0f);
+    run(&time, time + 3500, 0);
+    assert(game.car_health < 1000 && game.smashed > 0 && strstr(game.help, "La horda alcanza el Buffalo"));
+    game.speed_bits = bits(25.0f);
+
+    /* La barricada en llamas y la cámara lenta mientras pasa por el hueco. */
+    game.blockade_close = true;
+    run(&time, time + 100, 0);
+    assert(game.mules == 1 && game.exploded_cars == 2 && game.fires == 2 && escape.blockade_b == BENSON);
+    game.in_blockade = true;
+    run(&time, time + 1500, 0);
+    assert(game.slow && escape.fr_slow && strstr(game.help, "Habilidad de Franklin") && escape.stage == ESCAPE_FR_DRIVE);
+    game.in_blockade = false;
+    run(&time, time + 100, 0);
+    assert(!game.slow && escape.passed && strstr(game.objective, "Sigue hacia Paleto"));
+
+    /* Chop no salta antes de la pausa de la canción (1:41). */
+    run(&time, song_start + CHOP_JUMP_SONG_MS - 100, 0);
+    assert(escape.stage == ESCAPE_FR_DRIVE && game.chop_in);
+    run(&time, time + 300, 0);
+    assert(escape.stage == ESCAPE_FR_CHOP_OUT && game.rendering && game.halts == 1);
+    run(&time, time + 7000, 0);
+    assert(escape.stage == ESCAPE_FR_FETCH && !game.chop_in && game.left_group == 1 && !game.rendering);
+    assert(strstr(game.objective, "Vuelve por Chop") && game.invincible);
+    run(&time, time + 4 * FETCH_EVERY_MS, 0);
+    assert(escape.fetch_chased >= 3);  // zombis alrededor de Chop
+
+    /* Llega a Chop: sube otra vez y la frase de Franklin. */
+    game.near_truck = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_FR_CHOP_BACK && escape.board_car == BUFFALO);
+    run(&time, time + 6500, 0);
+    assert(escape.stage == ESCAPE_FLEE && game.said_line && game.chop_in && game.live_cams == 0);
+    assert(strstr(game.objective, "Evacuacion: Paleto Bay"));
+    before = game.chasers;
+    run(&time, time + 3 * AHEAD_EVERY_MS, 0);
+    assert(game.chasers > before);  // hasta Paleto siguen saliendo
+    game.near_paleto = true;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_DONE && escape.done_franklin && !game.music && !game.invincible);
+    assert(strstr(game.objective, "con Chop") && escape.truck == 0);
+    run(&time, time + 5000, 0);
+    assert(escape.stage == ESCAPE_DONE);  // no se repite
+
+    /* Sin Chop: aparece al lado de Franklin. Su propio Buffalo se usa y no se crea otro. */
+    setup_franklin();
+    game.chop = 0;
+    game.last_vehicle = BUFFALO;
+    time = 1000;
+    quiet = true;
+    reach_fr_drive(&time, true);
+    quiet = false;
+    assert(game.chop == CHOP && game.chop_spawns == 1 && game.created == 0);
+
+    /* No pasa por la barricada (otra calle): a 2:11 Chop salta igual. Pausa a mitad: al volver, a buscarlo. */
+    run(&time, escape.song_start + CHOP_JUMP_SONG_MS + 5000, 0);
+    assert(escape.stage == ESCAPE_FR_DRIVE);
+    quiet = true;
+    run(&time, escape.song_start + CHOP_JUMP_SONG_MS + BLOCKADE_GIVE_UP_MS + 100, 0);
+    quiet = false;
+    assert(escape.stage == ESCAPE_FR_CHOP_OUT);
+    lsz_escape_pause();
+    assert(!game.rendering && game.live_cams == 0);
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_FR_FETCH && !game.chop_in);
+
+    /* El Buffalo no aguanta: a los 20 s, otro intento. */
+    setup_franklin();
+    time = 1000;
+    quiet = true;
+    reach_fr_drive(&time, true);
+    quiet = false;
+    game.car_health = CAR_FRAGILE - 1;
+    run(&time, time + 100, 0);
+    assert(escape.stage == ESCAPE_FAILED && strstr(game.objective, "El Buffalo no aguanto") && !game.music);
+    assert(game.explosions == 0);  // con Franklin dentro no explota nada
+    game.car_health = 1000;
+    game.near_truck = false;
+    run(&time, time + ESCAPE_RETRY_MS + 2000, 0);
+    assert(escape.attempts == 2 && escape.stage == ESCAPE_FR_GOTO && strstr(game.objective, "otro Buffalo"));
+
+    /* Pausa con la cámara lenta de la barricada: se devuelve la velocidad y cuenta como pasada. */
+    setup_franklin();
+    time = 1000;
+    quiet = true;
+    reach_fr_drive(&time, true);
+    quiet = false;
+    game.blockade_close = game.in_blockade = true;
+    run(&time, time + 200, 0);
+    assert(game.slow);
+    lsz_escape_pause();
+    assert(!game.slow);
+    run(&time, time + 100, 0);
+    assert(escape.passed && !escape.fr_slow && !game.slow);
+
+    assert(heading_plus(bits(90.0f), 100) == bits(190.0f) && heading_plus(bits(300.0f), 75) == bits(15.0f));
 
     /* Conversión de enteros a bits de float para la mira. */
     assert(sixteenths_bits(16) == bits(1.0f) && sixteenths_bits(-24) == bits(-1.5f) && sixteenths_bits(11) == bits(0.6875f));
@@ -255,5 +432,7 @@ int main(void)
 
     printf("Huida de Sandy Shores: ruta al camion, cinematica de entrada con la cancion, persecucion, frenar, "
            "soltar en el canon, disparo apuntado, explosion, partida, pausa, fallo y reintento: OK\n");
+    printf("Huida de Franklin: Buffalo, Chop invencible, entrada con la cancion, zombis al camino, frenar, barricada "
+           "en camara lenta, Chop salta en la pausa de la cancion, vuelve, frase, Paleto, pausas y reintento: OK\n");
     return 0;
 }

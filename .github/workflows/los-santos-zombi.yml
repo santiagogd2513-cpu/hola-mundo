@@ -58,6 +58,8 @@ jobs:
           python3 audio/build_travel_pcm.py audio/LSZ-Michael-Last-Train-from-4th-Street.mp3 'release/LSZ Music and Sounds/Music/LSZ-Michael.pcm'
           # V2.47: la huida de Trevor («The Concrete Turn»)
           python3 audio/build_travel_pcm.py audio/LSZ-Trevor-Huida-The-Concrete-Turn.mp3 'release/LSZ Music and Sounds/Music/LSZ-Trevor-Huida.pcm'
+          # V2.48: la huida de Franklin («Run Through the Ruins»)
+          python3 audio/build_travel_pcm.py audio/LSZ-Franklin-Huida-Run-Through-the-Ruins.mp3 'release/LSZ Music and Sounds/Music/LSZ-Franklin-Huida.pcm'
           echo 'Aqui iran los sonidos del juego que use el mod (zombis, etc.).' > 'release/LSZ Music and Sounds/Sounds/LEEME.txt'
           echo 'Aqui iran los efectos de sonido.' > 'release/LSZ Music and Sounds/Effects/LEEME.txt'
           cp xbox360/build/LosSantosZombi-TU0.xex release/

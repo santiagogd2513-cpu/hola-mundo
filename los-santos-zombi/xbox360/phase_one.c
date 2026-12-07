@@ -1566,7 +1566,7 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
     const uint32_t ped = spawn_at(position, false);
     if (!ped) return false;
     add_infection(ped, time, player, true, true, false);
-    lsz_trace_event("huida: zombi %08X sale detras del camion", (unsigned)ped);
+    lsz_trace_event("huida: zombi %08X sale al camino", (unsigned)ped);
     return true;
 }
 

@@ -215,23 +215,29 @@ static bool open_song(void)
 #define TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Rumbo-al-desierto.pcm",
 #define OLD_TRACK(root) root SOUND_FOLDER "\\LSZ-Rumbo-al-desierto.pcm",
 #define ESCAPE_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Trevor-Huida.pcm",
+#define FRANKLIN_ESCAPE_TRACK(root) root SOUND_FOLDER "\\Music\\LSZ-Franklin-Huida.pcm",
     static const char *const trevor_first[] = { SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
     static const char *const franklin_first[] = { SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
     static const char *const michael_first[] = { SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(TRACK) SOUND_ROOTS(OLD_TRACK) };
     /* V2.47: la huida de Trevor; si falta su canción, la del viaje de Trevor. */
     static const char *const escape_first[] = { SOUND_ROOTS(ESCAPE_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) };
+    /* V2.48: la huida de Franklin; si falta su canción, la del viaje de Franklin. */
+    static const char *const franklin_escape_first[] = { SOUND_ROOTS(FRANKLIN_ESCAPE_TRACK) SOUND_ROOTS(FRANKLIN_TRACK) SOUND_ROOTS(TREVOR_TRACK) SOUND_ROOTS(MICHAEL_TRACK) SOUND_ROOTS(TRACK) };
 #undef TREVOR_TRACK
 #undef FRANKLIN_TRACK
 #undef MICHAEL_TRACK
 #undef TRACK
 #undef OLD_TRACK
 #undef ESCAPE_TRACK
+#undef FRANKLIN_ESCAPE_TRACK
     enum { COUNT = sizeof trevor_first / sizeof trevor_first[0], ROOTS = COUNT / 5 };
     const unsigned choice = __atomic_load_n(&song_choice, __ATOMIC_ACQUIRE);
     const char *const *paths = choice == LSZ_SONG_FRANKLIN ? franklin_first : choice == LSZ_SONG_MICHAEL ? michael_first
-                             : choice == LSZ_SONG_TREVOR_ESCAPE ? escape_first : trevor_first;
+                             : choice == LSZ_SONG_TREVOR_ESCAPE ? escape_first
+                             : choice == LSZ_SONG_FRANKLIN_ESCAPE ? franklin_escape_first : trevor_first;
     _Static_assert(sizeof escape_first == sizeof trevor_first, "misma cantidad de rutas");
-    song_once = choice == LSZ_SONG_TREVOR_ESCAPE;
+    _Static_assert(sizeof franklin_escape_first == sizeof trevor_first, "misma cantidad de rutas");
+    song_once = choice == LSZ_SONG_TREVOR_ESCAPE || choice == LSZ_SONG_FRANKLIN_ESCAPE;
     for (unsigned i = 0; i < COUNT; ++i) {
         HANDLE file = 0;
         if (!open_sound_path(paths[i], &file, FILE_OPEN, FILE_NON_DIRECTORY_FILE)) continue;
