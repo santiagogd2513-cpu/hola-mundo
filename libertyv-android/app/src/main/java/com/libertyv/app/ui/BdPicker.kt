@@ -23,18 +23,38 @@ object BdPicker {
 
     private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
-    /** true si BD Files tiene una pantalla que atienda esta petición (la de carpetas puede estar desactivada en sus Ajustes). */
+    /** true si BD Files tiene una pantalla que atienda esta petición (una versión vieja puede no tenerla). */
     fun canHandle(c: Context, intent: Intent): Boolean =
-        runCatching { intent.setPackage(PKG).resolveActivity(c.packageManager) != null }.getOrDefault(false)
+        runCatching { Intent(intent).setPackage(PKG).resolveActivity(c.packageManager) != null }.getOrDefault(false)
+
+    private fun systemCanHandle(c: Context, intent: Intent): Boolean =
+        runCatching { Intent(intent).setPackage(null).resolveActivity(c.packageManager) != null }.getOrDefault(false)
+
+    /**
+     * Decide quién atiende [intent]: BD Files si está activado en Ajustes y lo sabe hacer; si no, el selector de
+     * Android; y si el de Android está desactivado en el móvil (pasa al desactivar la app «Archivos»), BD Files
+     * aunque el interruptor esté apagado, antes que dejar al usuario sin poder guardar.
+     */
+    fun route(c: Context, intent: Intent): Intent {
+        val viaBd = canHandle(c, intent)
+        return when {
+            enabled(c) && viaBd -> intent.setPackage(PKG)
+            systemCanHandle(c, intent) -> intent
+            viaBd -> intent.setPackage(PKG)
+            else -> intent
+        }
+    }
 
     fun fileIntent(c: Context, mimes: Array<String>): Intent {
         val bd = Intent(Intent.ACTION_GET_CONTENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE)
             .setPackage(PKG).putExtra(Intent.EXTRA_MIME_TYPES, mimes).addFlags(RW)
-        return if (enabled(c) && canHandle(c, bd)) {
-            bd
-        } else {
-            Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-                .putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+        val system = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, mimes)
+        return when {
+            enabled(c) && canHandle(c, bd) -> bd
+            systemCanHandle(c, system) -> system
+            canHandle(c, bd) -> bd
+            else -> system
         }
     }
 }
@@ -51,7 +71,7 @@ fun <I> androidx.activity.result.ActivityResultLauncher<I>.safe(input: I) {
     } catch (e: android.content.ActivityNotFoundException) {
         LaunchErrors.report?.invoke(
             "No hay ningún gestor de archivos que pueda abrir esto (${e.message?.substringAfter("intent=")?.take(60) ?: "sin detalles"}). " +
-                "Prueba a activar o desactivar «Usar BD Files» en Ajustes, o revisa que el gestor de archivos de Android esté activado.",
+                "Instala o actualiza BD Files, o activa la app «Archivos» de Android (Ajustes → Aplicaciones → mostrar las del sistema).",
         )
     } catch (e: SecurityException) {
         LaunchErrors.report?.invoke("Android no dejó abrir el selector: ${e.message}")
@@ -80,17 +100,29 @@ class PickDocuments : ActivityResultContract<Array<String>, List<Uri>>() {
     }
 }
 
-/** Elegir una carpeta. Con BD Files se pide una de las que ya tiene con permiso (experimental). */
+/** Elegir una carpeta: con BD Files (su propio explorador) o con el selector de Android. */
 class PickTree : ActivityResultContract<Uri?, Uri?>() {
     override fun createIntent(context: Context, input: Uri?): Intent {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
         )
-        // BD Files solo si está activado y tiene la pantalla de carpetas encendida; si no, el selector de Android.
-        if (BdPicker.enabled(context) && BdPicker.canHandle(context, Intent(i))) i.setPackage(BdPicker.PKG)
-        else if (input != null && android.os.Build.VERSION.SDK_INT >= 26) i.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, input)
-        return i
+        val routed = BdPicker.route(context, i)
+        if (routed.`package` == null && input != null && android.os.Build.VERSION.SDK_INT >= 26) {
+            routed.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, input)
+        }
+        return routed
     }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data else null
+}
+
+/** «Guardar como»: el nombre propuesto entra y sale el archivo nuevo. Con BD Files o con el selector de Android. */
+class SaveDocument(private val mime: String) : ActivityResultContract<String, Uri?>() {
+    override fun createIntent(context: Context, input: String): Intent = BdPicker.route(
+        context,
+        Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime)
+            .putExtra(Intent.EXTRA_TITLE, input),
+    )
 
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data else null
 }

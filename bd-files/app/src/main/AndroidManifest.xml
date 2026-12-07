@@ -91,6 +91,21 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
+            <!-- Elegir una carpeta para otra app (LibertyV la pide directamente a BD Files). La carpeta se devuelve
+                 como árbol de BdDocumentsProvider, con permiso de lectura y escritura. -->
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT_TREE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+
+            <!-- Guardar un archivo nuevo para otra app (LibertyV lo pide directamente a BD Files) -->
+            <intent-filter>
+                <action android:name="android.intent.action.CREATE_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+
             <!-- "Abrir esta carpeta" desde otras apps (Android 11 en adelante) -->
             <intent-filter>
                 <action android:name="android.provider.action.BROWSE" />

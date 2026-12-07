@@ -96,7 +96,7 @@ fun AppRoot(vm: AppViewModel) {
     val openKey = rememberLauncherForActivityResult(PickDocument()) { uri ->
         if (uri != null) vm.loadKey(uri)
     }
-    val createFile = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val createFile = rememberLauncherForActivityResult(SaveDocument("application/octet-stream")) { uri ->
         val e = vm.pendingExport
         vm.pendingExport = null
         if (uri != null && e is RpfFileEntry) vm.exportFileTo(e, uri)
@@ -137,9 +137,9 @@ fun AppRoot(vm: AppViewModel) {
     val pickAwcFile = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri) }
     val pickAwcParts = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.startAwcCreate(uris) }
     val pickGroup = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.openGroup(uris) }
-    val createXma = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
-    val createListing = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri -> vm.writeListing(uri) }
-    val saveAs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+    val createXma = rememberLauncherForActivityResult(SaveDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
+    val createListing = rememberLauncherForActivityResult(SaveDocument("text/plain")) { uri -> vm.writeListing(uri) }
+    val saveAs = rememberLauncherForActivityResult(SaveDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.saveAs(uri)
     }
 
@@ -226,8 +226,8 @@ fun AppRoot(vm: AppViewModel) {
 
     vm.model3d?.let { mv -> ModelDialog(mv) { vm.model3d = null } }
     val pickTextureImage = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.replaceTexture(uri) }
-    val pickTextureFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> vm.exportAllTextures(uri) }
-    val createTexturePng = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("image/png")) { uri -> vm.exportTexturePng(uri) }
+    val pickTextureFolder = rememberLauncherForActivityResult(PickTree()) { uri -> vm.exportAllTextures(uri) }
+    val createTexturePng = rememberLauncherForActivityResult(SaveDocument("image/png")) { uri -> vm.exportTexturePng(uri) }
     vm.textures?.let { (name, file) ->
         TextureDialog(
             name, file, vm.textureVersion,
@@ -450,8 +450,8 @@ private fun HomeScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Elegir archivos con BD Files", style = MaterialTheme.typography.titleMedium)
                         Text(
-                            if (bdInstalled) "Si el selector de archivos de Android se cuelga o se cae, LibertyV se lo pide a BD Files. " +
-                                "Para elegir carpetas usa las que BD Files ya tenga con permiso."
+                            if (bdInstalled) "Abrir, guardar y elegir carpetas con BD Files en vez del selector de Android. " +
+                                "Aunque esté apagado, se usa BD Files si el selector de Android está desactivado en el móvil."
                             else "BD Files no está instalado en este móvil.",
                             style = MaterialTheme.typography.bodySmall,
                         )

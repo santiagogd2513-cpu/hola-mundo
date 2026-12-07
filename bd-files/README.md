@@ -23,8 +23,11 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
   Dropbox. Sirve cuando otra app pide **elegir una carpeta** («Usar esta carpeta») o un archivo: se ve todo el
   almacenamiento interno, también la raíz y Download (que el selector de Android no deja elegir), y las memorias
   en Android 11 o más. Funciona aunque el «Almacenamiento interno» del sistema salga vacío. Necesita el permiso de
-  todos los archivos. Android no deja que otra app sustituya a su selector de carpetas, así que se quitó la
-  opción experimental que lo intentaba.
+  todos los archivos.
+- Las apps que se lo piden directamente a BD Files (LibertyV) reciben su propio explorador para **elegir carpeta**
+  o **guardar un archivo**, con botón de carpeta nueva. La carpeta o el archivo se entregan desde esa misma
+  ubicación, con permiso de lectura y escritura, así que funciona aunque el selector de Android esté desactivado.
+  Al guardar nunca se pisa un archivo: si ya existe, se guarda como «nombre (1)».
 
 **Operaciones**
 - Copiar, mover, renombrar, borrar, crear carpetas y archivos.

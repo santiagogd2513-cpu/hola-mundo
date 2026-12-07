@@ -147,7 +147,28 @@ class MainActivity : ComponentActivity() {
                     finish()
                 }
             }
+            Intent.ACTION_CREATE_DOCUMENT -> {
+                // Otra app quiere guardar un archivo: se elige la carpeta y BD Files crea el archivo vacío en ella.
+                vm.treePickSaveName = intent.getStringExtra(Intent.EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "archivo"
+                vm.treePickMode = true
+                vm.treePickHandler = { uri ->
+                    setResult(
+                        RESULT_OK,
+                        Intent().setData(uri).addFlags(
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        ),
+                    )
+                    finish()
+                }
+                vm.pickCancel = {
+                    vm.treePickMode = false
+                    vm.treePickSaveName = null
+                    setResult(RESULT_CANCELED)
+                    finish()
+                }
+            }
             Intent.ACTION_OPEN_DOCUMENT_TREE -> {
+                vm.treePickSaveName = null
                 // Una app (un emulador, por ejemplo) pide una carpeta: se le ofrece una de las que BD Files ya tiene
                 vm.treePickMode = true
                 vm.treePickHandler = { treeUri ->
@@ -434,6 +455,7 @@ private fun AppRoot(vm: AppViewModel) {
     if (vm.treePickMode) {
         com.bdfiles.ui.TreePickDialog(
             vm,
+            saveName = vm.treePickSaveName,
             onPick = { vm.treePickHandler?.invoke(it) },
             onCancel = { vm.pickCancel?.invoke() },
         )

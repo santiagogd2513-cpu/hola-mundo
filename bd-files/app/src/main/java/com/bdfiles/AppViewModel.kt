@@ -280,6 +280,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var pickMode by mutableStateOf(false)
     var treePickMode by mutableStateOf(false)
     var treePickHandler: ((Uri) -> Unit)? = null
+    /** Con nombre: otra app quiere GUARDAR un archivo nuevo (CREATE_DOCUMENT) y se elige dónde. */
+    var treePickSaveName by mutableStateOf<String?>(null)
     var pickHandler: ((File) -> Unit)? = null
     var pickCancel: (() -> Unit)? = null
 

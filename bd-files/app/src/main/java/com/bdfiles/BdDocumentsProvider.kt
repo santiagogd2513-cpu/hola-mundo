@@ -44,21 +44,48 @@ class BdDocumentsProvider : DocumentsProvider() {
     private fun hasAccess(): Boolean =
         Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
 
-    /** Raíces: el almacenamiento interno y, en Android 11 o más, cada memoria montada con carpeta. */
-    private fun roots(): Map<String, Pair<String, File>> {
-        val out = LinkedHashMap<String, Pair<String, File>>()
-        out[DocumentIds.PRIMARY] = "Almacenamiento interno" to Environment.getExternalStorageDirectory()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val manager = ctx.getSystemService(StorageManager::class.java)
-            manager?.storageVolumes?.forEach { volume ->
-                val dir = volume.directory ?: return@forEach
-                val uuid = volume.uuid ?: return@forEach
-                if (!volume.isPrimary && volume.state == Environment.MEDIA_MOUNTED) {
-                    out[uuid] = volume.getDescription(ctx) to dir
+    private fun roots(): Map<String, Pair<String, File>> = roots(ctx)
+
+    companion object {
+        fun authority(context: Context) = context.packageName + ".documents"
+
+        /** Raíces: el almacenamiento interno y, en Android 11 o más, cada memoria montada con carpeta. */
+        fun roots(context: Context): Map<String, Pair<String, File>> {
+            val out = LinkedHashMap<String, Pair<String, File>>()
+            out[DocumentIds.PRIMARY] = "Almacenamiento interno" to Environment.getExternalStorageDirectory()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val manager = context.getSystemService(StorageManager::class.java)
+                manager?.storageVolumes?.forEach { volume ->
+                    val dir = volume.directory ?: return@forEach
+                    val uuid = volume.uuid ?: return@forEach
+                    if (!volume.isPrimary && volume.state == Environment.MEDIA_MOUNTED) {
+                        out[uuid] = volume.getDescription(context) to dir
+                    }
                 }
             }
+            return out
         }
-        return out
+
+        /**
+         * La carpeta [dir] como «árbol» de este provider: lo que devuelve el selector de carpetas de Android.
+         * La app que lo recibe puede leer, crear y escribir dentro, y guardar el permiso para siempre.
+         */
+        fun treeUriFor(context: Context, dir: File): android.net.Uri? {
+            for ((root, entry) in roots(context)) {
+                val relative = DocumentIds.relative(entry.second, dir) ?: continue
+                return DocumentsContract.buildTreeDocumentUri(authority(context), DocumentIds.join(root, relative))
+            }
+            return null
+        }
+
+        /** El archivo [file] como documento suelto de este provider (lo que devuelve «Guardar como»). */
+        fun documentUriFor(context: Context, file: File): android.net.Uri? {
+            for ((root, entry) in roots(context)) {
+                val relative = DocumentIds.relative(entry.second, file) ?: continue
+                return DocumentsContract.buildDocumentUri(authority(context), DocumentIds.join(root, relative))
+            }
+            return null
+        }
     }
 
     private fun fileFor(documentId: String): File {
@@ -197,5 +224,5 @@ class BdDocumentsProvider : DocumentsProvider() {
         DocumentIds.parent(documentId)?.let { notifyChildren(it) }
     }
 
-    private val authority: String get() = ctx.packageName + ".documents"
+    private val authority: String get() = authority(ctx)
 }
