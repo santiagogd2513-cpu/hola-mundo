@@ -1,4 +1,8 @@
-# Los Santos Zombi V2.44
+# Los Santos Zombi V2.45
+
+**V2.45:** ¡la música del viaje suena! (confirmado en la consola con la V2.44). El paquete ya trae un solo plugin,
+`LosSantosZombi-TU0.xex`: se quitó la versión SinAudio, que se hizo en la V2.28 para aislar el cuelgue de Trevor y
+ya solo confundía.
 
 **V2.44:** segundo arreglo de la música del viaje. Con la V2.43 el reproductor ya seguía vivo dentro de GTA V, pero no
 se enteraba del pedido: el aviso era un evento creado del lado del sistema y el script de GTA V lo tocaba desde el lado
