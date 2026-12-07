@@ -71,6 +71,8 @@ jobs:
           echo 'Aqui iran los sonidos del juego que use el mod (zombis, etc.).' > 'release/LSZ Music and Sounds/Sounds/LEEME.txt'
           echo 'Aqui iran los efectos de sonido.' > 'release/LSZ Music and Sounds/Effects/LEEME.txt'
           cp xbox360/build/LosSantosZombi-TU0.xex release/
+          # V2.55: guía de instalación (español e inglés), con saltos de línea de Windows para el Bloc de notas.
+          sed 's/$/\r/' install.txt > release/install.txt
           # V2.54: paquete DLC propio (CON, tipo 2). Va en Content\0000000000000000\545408A7\00000002\ del disco duro.
           python3 tools/make_dlc_package.py build dlc/lszombi 'release/Content/0000000000000000/545408A7/00000002'
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,8 @@
-# Los Santos Zombi V2.54
+# Los Santos Zombi V2.55
+
+**V2.55:** el zip trae `install.txt`, la guía de instalación en español e inglés: requisitos, dónde va el plugin y
+cómo ponerlo en Dash Launch, dónde va la carpeta `LSZ Music and Sounds` (raíz del disco duro o de la USB), dónde va
+el paquete DLC (`Content`), cómo empezar y qué registros mandar si algo falla.
 
 **V2.54:** prueba del **paquete DLC propio**. El zip trae `Content/0000000000000000/545408A7/00000002/` con un paquete
 CON nuestro (tipo 2, contenido descargable de GTA V) armado por `tools/make_dlc_package.py` desde `dlc/lszombi`: solo
