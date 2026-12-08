@@ -1,7 +1,7 @@
 # Los Santos Zombi: la historia completa (plan)
 
 Este archivo guarda el plan de la historia y las decisiones del autor, para no perder el hilo entre versiones.
-Estado: **Parte 1 hecha** (V2.42–V2.53), **Partes 2–4 planeadas** (sin código todavía).
+Estado: **Parte 1 hecha** (V2.42–V2.53), **Partes 2–4 planeadas y aprobadas** (sin código todavía).
 
 ## Decisiones tomadas
 
@@ -43,11 +43,70 @@ decisión de Tracey), encuentro en la gasolinera de Paleto Bay y presentación �
 
 ## Parte 3 · «El golpe a Zancudo» (la más larga)
 
-Ver la propuesta detallada en el chat del 2026-12-08; se copia aquí cuando el autor la apruebe.
+Reparto: el autor hace la música (una canción por cinemática grande; los resultados del generador no se pueden
+retocar, así que las cinemáticas se ajustan a la canción). Claude hace las cinemáticas y la acción.
+
+**El tablero:** en la estación del sheriff de Paleto, Ron pone el mapa y las fotos; cada protagonista propone su
+plan y el jugador elige uno. Los tres terminan igual (archivos, transmisor, bombardeo, despegue), cambia cómo se
+entra y cómo se sale. Los zombis están en los tres.
+
+### Plan de Michael · «El apagón» (sigilo)
+- Preparativos: fotos de la base desde el cerro (patrullas, generador, torre, hangar); el barco (si llegaron Amanda
+  y Jimmy) o un bote robado en el río; Franklin consigue un rifle con mira para Trevor.
+- El golpe: de noche, por el río y el pantano. Trevor en la colina como francotirador («¿Yo, quieto? ¿En serio?»).
+  Michael vuela el generador: la base queda a oscuras, la reja se cae y los zombis del pantano empiezan a colarse.
+  Los soldados pelean contra lo que no ven. Michael llega a la torre entre las sombras. Si suena la alarma antes de
+  tiempo, se pasa a tiros.
+- Salida: el avión de carga del hangar, con Franklin al volante del remolcador.
+
+### Plan de Franklin · «El convoy» (manejo)
+- Preparativos: robar un camión del convoy militar que todavía va y viene de Zancudo; Chop rastrea la ruta;
+  descubrir qué tanque (Rhino) está en el patio.
+- El golpe: Franklin entra por la puerta principal en el convoy, Michael y Trevor escondidos atrás. En el patio, un
+  soldado mordido del convoy se convierte dentro de la base: el brote empieza desde adentro.
+- Salida: no en avión al principio. Franklin roba el tanque y sale atravesando la horda por la autopista, con los
+  cazas detrás; el avión se toma en la pista del otro extremo.
+
+### Plan de Trevor · «El flautista» (el caótico)
+- Preparativos: el camión con parlantes y la grabación del cebo en bucle; una cisterna de combustible (como en su
+  huida) para usarla de ariete; Ron consigue «fuegos artificiales» (explosivos de su búnker).
+- El golpe: Trevor arrastra la horda entera de Grapeseed por la Ruta 1 con los parlantes a todo volumen. Lanza la
+  cisterna en llamas contra la puerta principal: explosión en cadena, la puerta cae y miles de zombis entran detrás.
+  Trevor se sube al techo del camión disparando. Mientras los soldados pelean contra la horda, Michael y Franklin
+  van a la torre.
+- Salida: Trevor se roba un caza Lazer «para cubrirlos». El avión de carga despega con Michael y Franklin, y Trevor
+  vuela de escolta derribando a los cazas que los persiguen, con Ron gritando por la radio.
+
+### Escenas comunes
+1. **El tablero** (60 s): cada uno explica su plan; cierra con la elección.
+2. **La entrada** (40 s): distinta para cada plan (el apagón, el convoy en la puerta, la cisterna contra la reja).
+3. **Los archivos** (45 s, la escena clave): en la torre, los documentos en pantalla: «Humane Labs», «Paciente
+   cero», «Muestra original: nivel -3», «Protocolo de contención: Paleto Bay».
+4. **Silencio** (20 s): Michael apaga el transmisor; en Paleto la radio se calla a mitad de frase; Ron sonríe.
+5. **Protocolo** (20 s): «Base comprometida. Esterilización en 10 minutos.» Cuenta regresiva.
+6. **La salida** (40 s): distinta para cada plan; las bombas caen sobre Zancudo detrás.
+
+El giro: al apagar el cebo, el ejército bombardea Zancudo en vez de Paleto. Los archivos dicen que la salida de
+verdad está en Humane Labs.
 
 ## Parte 4 · Humane Labs (el final)
 
-Ver la propuesta detallada en el chat del 2026-12-08; se copia aquí cuando el autor la apruebe.
+1. **En el avión** (cinemática): Ron lee los archivos. El brote salió del nivel -3 de Humane Labs: ahí está la
+   muestra original y una vacuna sin terminar (no cura a los convertidos, protege a los vivos).
+2. **La misión final, los tres a la vez:** Michael por el túnel submarino hasta el nivel -3; Trevor y Ron sostienen
+   el ascensor con explosivos contra los primeros infectados (científicos y guardias con traje); Franklin y Chop
+   cuidan el perímetro y la salida. Al fondo, el **paciente cero**, un zombi más duro: el jefe final.
+3. **Dos finales:**
+   - **A, «Esperanza»:** se llevan la vacuna; los sobrevivientes de Paleto salen por mar al amanecer.
+   - **B, «Borrón»:** vuelan Humane Labs entero con la muestra adentro; nadie sabe si sirvió.
+   - Varían: Amanda y Jimmy si siguen vivos; si se dejó a Tracey, Michael habla de ella en el final A; Ron y
+     Lamar solo si se rescataron.
+4. **Créditos** con canción y juego libre después. Con eso sale la V3.0.
+
+### Riesgos técnicos a probar primero
+- El interior de Humane Labs: existe en el juego, pero quizá hay que pedir que se cargue.
+- Muchos soldados y zombis a la vez en Zancudo: ajustar cantidades en la consola.
+- El caza Lazer de Trevor y los cazas enemigos: probar que la 360 aguante el combate aéreo.
 
 ## Lo que hay que guardar en la partida (antes de la Parte 2)
 
