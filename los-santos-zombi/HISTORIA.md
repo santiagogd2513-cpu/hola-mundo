@@ -103,6 +103,33 @@ verdad está en Humane Labs.
      Lamar solo si se rescataron.
 4. **Créditos** con canción y juego libre después. Con eso sale la V3.0.
 
+### Cinemática del final B, «Borrón» («Slow Waltz for No One», 2:56)
+Se hace igual que las cinemáticas de las llegadas: tomas fijas, música sincronizada y subtítulos de colores.
+- 0:00–0:25 Nivel -3: Michael pone la última carga junto a la muestra; el paciente cero muerto en el piso; mira el
+  frasco y lo deja.
+- 0:25–0:50 El ascensor: Trevor y Ron lo esperan entre cuerpos con traje; nadie habla. Franklin y Chop en la puerta;
+  se van en el carro.
+- 0:50–1:15 Desde un cerro, Ron le pasa el detonador a Michael. Humane Labs vuela en cámara lenta, sin sonido del
+  juego: solo el piano.
+- 1:15–1:40 Las caras con la luz del fuego. Michael: «¿Y si eso era la cura?» Trevor: «Entonces ahora es humo.»
+  Franklin acaricia a Chop.
+- 1:40–1:54 La cámara sube: zombis en la carretera caminando hacia el incendio. Corte a negro en 1:54.
+- 1:58–2:56 Créditos sobre negro.
+- Después: estática de radio, «¿Hay alguien… escuchando?», sin respuesta. Juego libre de noche, brote igual.
+
+### Cinemática del final A, «Esperanza» (canción del autor, pendiente, ~4:30)
+Los tiempos se ajustan a la canción cuando llegue (entrada de la guitarra, clímax y bajada).
+- Piano triste: salida de noche, heridos; Michael abraza la hielera con la vacuna. Manejan por la costa a oscuras
+  sin hablar; **Chop duerme sobre las piernas de Franklin** (la escena favorita del autor).
+- Entra la guitarra: Paleto al amanecer azul; los sobrevivientes salen del refugio; Michael vacuna a Amanda y Jimmy
+  (si viven). Si se dejó a Tracey: mira el último frasco, «Esta era para Tracey».
+- Subida: el muelle; Trevor ayuda a una viejita quejándose; Lamar (si se rescató) hace un chiste; Franklin carga a
+  Chop. Ron por radio: «Aquí Paleto Bay, tenemos una vacuna»; por primera vez alguien contesta.
+- Clímax: el sol sale sobre el mar; los tres en la proa con Chop adelante. La costa: los zombis se quedan en la
+  orilla; humo de Los Santos a lo lejos.
+- Bajada: créditos sobre el mar y los barcos alejándose.
+- Después: juego libre en Paleto, de día, **vacunado** (una mordida duele pero ya no convierte).
+
 ### Créditos
 - «Creado por» con **Santiago** en grande y `github.com/santiagogd2513-cpu` debajo, en pequeño.
 - Historia, música y pruebas en Xbox 360: Santiago. Música: Santiago (las condiciones de la página con la que la
