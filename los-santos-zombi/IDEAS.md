@@ -1,0 +1,28 @@
+# Ideas aprobadas (sin código todavía)
+
+Se hacen después de la radio. Las marcadas «compartida» van en `shared/`, como la gasolina, y las heredan
+Los Santos Zombi y Aether 360.
+
+## Daño por piezas (LSZ, compartida)
+- Durabilidad propia para: motor (con la vida del juego), radiador/entradas de aire, cada rueda, puertas, capó,
+  baúl, ventanas y tanque de gasolina.
+- Radiador bajo: el motor tose, echa humo y se recalienta. Tanque dañado: gotea gasolina (sistema de gasolina).
+- Rueda sin vida: revienta. Soltar la rueda entera: comprobar si TU0 tiene esa función; si no, se queda en el rin.
+- Zombis pegados al auto (capó, puertas, techo, ruedas): bajan la vida de la pieza donde están. Se quitan rozando
+  muros, frenando en seco o zigzagueando.
+- **Mantener X dentro del vehículo**: dibujo 2D visto desde arriba, cada pieza en verde (sanas y felices), amarillo
+  (aún dan guerra) o rojo (piden clemencia). Camiones: dibujo más largo con más ruedas y el remolque aparte.
+- Reparar con las piezas del sistema de refugios: llevar una rueda, puerta o capó y mantener X junto a la pieza
+  mala; el motor se arregla a medias con chatarra.
+
+## La niñera (LSZ y Aether, compartida)
+- A pie detrás del remolque de autos, mantener X: baja una rampa (objeto pegado al remolque, animado por el mod).
+- Los autos que suben se amarran al primer espacio libre del piso de abajo; lleno, mantener X pasa la rampa al
+  de arriba; otra vez, la sube. Los autos viajan con el remolque y se sueltan al bajarlos.
+- En LSZ sirve para llevar varios autos a Paleto para las barricadas.
+
+## Estructuras (Aether 360, Mundo)
+- Rampas normales y grandes (comprobar que las de GTA Online estén en TU0).
+- Rampa catapulta: zona invisible que lanza el vehículo hacia el cielo.
+- Looping armado con rampas en círculo y una fuerza que pega el auto a la pista (el último: el más difícil).
+- Ideas de Claude: constructor libre (poner, mover y girar objetos), guardar lo construido en la USB, modo foto.
