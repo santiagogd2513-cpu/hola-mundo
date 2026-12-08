@@ -17,10 +17,17 @@ Los Santos Zombi y Aether 360.
 - Reparar con las piezas del sistema de refugios: llevar una rueda, puerta o capó y mantener X junto a la pieza
   mala; el motor se arregla a medias con chatarra.
 - **Minijuego del mecánico (solo al reparar; quitar piezas sigue como hoy, a la fuerza):**
-  - Rueda: 5 tuercas; aflojar girando el stick derecho en círculos, quitar la mala con X, poner la que se trae
-    cargada, apretar girando al revés. Círculo con las tuercas que pasan a verde.
-  - Puertas y capó: encajar con el stick izquierdo hasta que la marca esté verde y 2-3 tornillos en las bisagras.
-  - Motor: parche con una barra en ritmo; si se falla, queda menos reparado.
+  - Uno distinto por pieza (aprobado):
+    - Rueda: 5 tuercas en estrella, girando el stick derecho; fuera de orden, queda floja (amarilla).
+    - Puerta: alinear con el stick izquierdo hasta que las bisagras estén verdes y 2 tornillos.
+    - Capó y baúl: alinear y cerrar de un golpe en el momento justo (barra que va y viene, A en el centro).
+    - Luces: bombillo con un cuarto de vuelta y conectar el cable del color correcto (3 opciones); si no, chispazo.
+    - Ventanas: quitar los vidrios rotos con toques de X, poner y alinear el nuevo.
+    - Motor: parche con una barra en ritmo; si se falla, queda menos reparado.
+    - Tanque: mantener RT y soltar con la aguja en la zona verde; si se pasa, sigue goteando.
+  - Limitación de TU0: hay funciones para arreglar ruedas, ventanas y motor por separado, no puertas ni luces.
+    Truco: arreglar el auto entero y en el mismo instante volver a romper lo que no se reparó. Las luces son lo
+    más incierto (hay que golpear su punto exacto).
   - El ruido atrae a los zombis cercanos; si llegan, se suelta la llave y lo apretado se queda apretado.
   - Franklin (mecánico): menos vueltas. Michael: normal, quejándose. Trevor: rapidísimo, pero a veces pasa de
     rosca una tuerca y la pieza queda en amarillo.
