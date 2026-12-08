@@ -241,7 +241,24 @@ blender -b animations/zombie_motions.blend --python-use-system-env --python-exit
 
 Para exportar los ocho clips, omite `--clip`. Para adaptar el movimiento al esqueleto definitivo, abre un `.blend` que contenga el esqueleto importado de TU0 y pasa su nombre con `--armature`. El exportador toma en cuenta la pose de reposo y el padre inmediato de cada hueso. La coincidencia de nombres por sí sola deja pendiente la revisión visual en el modelo real.
 
-Extrae un `.xcd` original de caminata como recurso con cabecera y conserva su ruta dentro del RPF. `python3 tools/inspect_animation_resource.py muestra.xcd` informa qué cabecera trae y lista los clips en diccionarios de Xbox 360 versión 45 exportados sin compresión. Se verificó el índice con muestras de Franklin y Trevor. La escritura de las pistas nativas y el montaje en TU0 siguen pendientes.
+Extrae un `.xcd` original de caminata como recurso con cabecera y conserva su ruta dentro del RPF. `python3 tools/inspect_animation_resource.py muestra.xcd` informa qué cabecera trae y lista los clips en diccionarios de Xbox 360 versión 45 exportados sin compresión. Se verificó el índice con muestras de Franklin y Trevor.
+
+#### Caminar zombi de Franklin en formato nativo (360)
+
+`tools/ycd360.py` lee y escribe las secuencias de animación de la 360. Usa el formato de CodeWalker con los campos en big endian. Al releer un archivo escrito, el error es de 0,03 grados.
+
+`animations/make_zombie_walk.py` arma el caminar zombi sobre el caminar original de Franklin, `pack:/walk.clip` de `move_p_m_one.xcd`, con el esqueleto estándar de un modelo de peatón extraído por el autor (por ejemplo `ig_abigail.xdd`):
+- Son los mismos 4 pasos, 1,5 veces más lentos: 6,3 s y unos 0,86 m/s.
+- La zancada es más corta y la pierna derecha va casi rígida.
+- La espalda va encorvada e inclinada, la cabeza ladeada y los brazos al frente con las manos caídas.
+
+La animación nueva se agrega en páginas de 8 KB al final del recurso y el clip `walk` apunta a ella. Los demás clips no cambian.
+
+```sh
+python3 animations/make_zombie_walk.py move_p_m_one.xcd ig_abigail.xdd move_p_m_one_zombi.xcd vista.png
+```
+
+Las pistas viejas de `lsz_zombie_motions.ycd.xml` (Blender) no sirven para el juego. Sus ejes no coinciden con los huesos de GTA: las rodillas giran en X en vez de Z. Además, el hueso 43810 es `RB_R_ForeArmRoll`, no el antebrazo. Los otros clips zombis se van a rehacer con el mismo método que el caminar. La prueba en la consola sigue pendiente.
 
 La prueba de integración requiere un `.xcd` generado con las pistas originales dentro de un RPF que TU0 lea. Comprueba que el plugin detecte el diccionario y que Franklin reproduzca la caminata dentro del juego antes de empaquetar la versión jugable.
 

@@ -215,6 +215,194 @@ class Dictionary:
         return {'frames': frames, 'duration': duration, 'bones': bones, 'sequences': seqs}
 
 
+# ---------------------------------------------------------------- escritura
+
+class BitWriter:
+    """Flujo de bits en palabras de 32 bits; bit 0 = el menos significativo de cada palabra."""
+
+    def __init__(self):
+        self.words = []
+        self.pos = 0
+
+    def put(self, value, n):
+        for k in range(n):
+            b = self.pos + k
+            while b // 32 >= len(self.words):
+                self.words.append(0)
+            if (value >> k) & 1:
+                self.words[b // 32] |= 1 << (b % 32)
+        self.pos += n
+
+    def data(self, nwords=None):
+        w = self.words + [0] * ((nwords or len(self.words)) - len(self.words))
+        return b''.join(struct.pack('>I', x) for x in w)
+
+
+def quantize_channel(values, tolerance):
+    lo, hi = min(values), max(values)
+    if hi - lo <= tolerance:
+        return ('sf', (lo + hi) / 2)
+    bits = 1
+    while (hi - lo) / ((1 << bits) - 1) > 2 * tolerance and bits < 24:
+        bits += 1
+    q = (hi - lo) / ((1 << bits) - 1)
+    return ('qf', [min((1 << bits) - 1, max(0, round((v - lo) / q))) for v in values], bits, q, lo)
+
+
+def quat_track(quats, tolerance=2e-4):
+    """Lista de cuaterniones (x, y, z, w) por cuadro -> canales: estático o cacheado (3 canales + reconstruido)."""
+    first = quats[0]
+    if all(max(abs(a - b) for a, b in zip(q, first)) <= tolerance for q in quats):
+        x, y, z, w = first if first[3] >= 0 else [-v for v in first]
+        return [('sq', (x, y, z))]
+    # el componente reconstruido es el que nunca se acerca a cero
+    qi = max(range(4), key=lambda i: min(abs(q[i]) for q in quats))
+    fixed = [q if q[qi] >= 0 else [-v for v in q] for q in quats]
+    rest = [i for i in range(4) if i != qi]
+    return [quantize_channel([q[i] for q in fixed], tolerance) for i in rest] + [('cq1', qi)]
+
+
+def float_tracks(rows, tolerance=2e-4):
+    """rows: valores por cuadro (cada uno, una lista de componentes)."""
+    n = len(rows[0])
+    if n == 3 and all(max(abs(a - b) for a, b in zip(r, rows[0])) <= tolerance for r in rows):
+        return [('sv', tuple(rows[0]))]
+    return [quantize_channel([r[i] for r in rows], tolerance) for i in range(n)]
+
+
+def build_sequence(tracks, bone_ids, frame0, nframes, seq_hash):
+    """tracks[i] = lista de canales del hueso i; los canales 'qf' guardan todos los cuadros y aquí se toman
+    los cuadros frame0 .. frame0+nframes-1. Devuelve el bloque completo (cabecera de 0x20 + datos)."""
+    order = []  # (tipo, secuencia, índice, canal)
+    names = {'sq': STATIC_QUAT, 'sv': STATIC_VEC3, 'sf': STATIC_FLOAT, 'qf': QUANT_FLOAT, 'cq1': CACHED_Q1}
+    for s, chans in enumerate(tracks):
+        for c, ch in enumerate(chans):
+            idx = ch[1] if ch[0] == 'cq1' else c
+            order.append((names[ch[0]], s, idx, ch))
+    order.sort(key=lambda o: (o[0], o[1]))
+    main = bytearray()
+    counts = [0] * 9
+    items = []
+    by_type = [[o for o in order if o[0] == t] for t in range(9)]
+    meta = {}
+    bit = 0
+    for t in range(9):
+        lst = by_type[t]
+        counts[t] = len(lst)
+        for (_, s, idx, ch) in lst:
+            items.append((s << 2) | idx)
+            data_int = len(main) // 4
+            if ch[0] == 'sq' or ch[0] == 'sv':
+                main += struct.pack('>3f', *ch[1])
+            elif ch[0] == 'sf':
+                main += struct.pack('>f', ch[1])
+            elif ch[0] == 'qf':
+                main += struct.pack('>iff', ch[2], ch[3], ch[4])
+            meta[(s, t, idx)] = (data_int, bit)
+            if ch[0] == 'qf':
+                bit += ch[2]
+        if len(lst) % 4:
+            items += [len(tracks) << 2] * (4 - len(lst) % 4)
+    frames = []
+    for f in range(nframes):
+        bw = BitWriter()
+        for t in range(9):
+            for (_, s, idx, ch) in by_type[t]:
+                if ch[0] == 'qf':
+                    bw.put(ch[1][frame0 + f], ch[2])
+        frames.append(bw)
+    frame_words = max(1, max(len(b.words) for b in frames)) if bit else 0
+    frame_data = b''.join(b.data(frame_words) for b in frames) if bit else b''
+    clist = b''.join(struct.pack('>H', c) for c in counts)
+    citems = b''.join(struct.pack('>H', i) for i in items)
+    pos_refs, rot_refs = [], []
+    for s, chans in enumerate(tracks):
+        track_id = bone_ids[s][2]
+        if track_id not in (5, 6):
+            continue
+        for c, ch in enumerate(chans):
+            t = names[ch[0]]
+            idx = ch[1] if ch[0] == 'cq1' else c
+            data_int, fbit = meta[(s, t, idx)]
+            (pos_refs if track_id == 5 else rot_refs).append((t, idx, data_int, fbit))
+    refs = b''.join(struct.pack('>BBHH', *r) for r in sorted(pos_refs) + sorted(rot_refs))
+    data = bytes(main) + frame_data + clist + citems + refs
+    qbits = sum(o[3][2] for o in order if o[3][0] == 'qf')
+    header = struct.pack('>IIIIIHHHHHBB', seq_hash, len(data), 0, len(main), 0x20 + len(data) - len(refs), 0,
+                         nframes, frame_words * 4, 0, qbits, 255, (len(pos_refs) << 4) | len(rot_refs))
+    return header + data
+
+
+PAGE = 0x2000  # tamaño de las páginas que se agregan al final (las más pequeñas del archivo)
+
+
+def append_animation(raw, template_anim, bone_ids, tracks, nframes, duration, limit):
+    """Agrega una animación nueva en páginas de 8 KB al final del recurso. Devuelve (archivo, puntero)."""
+    d = bytearray(raw[16:])
+    sysflags, gfxflags = struct.unpack_from('>II', raw, 8)
+    if (sysflags & 15) != 0 or len(d) % PAGE:
+        raise ValueError('diseño de páginas no esperado')
+    tmpl = bytes(d[template_anim - BASE:template_anim - BASE + 0x40])
+    seq_hash = struct.unpack_from('>I', d, struct.unpack_from('>I', d, struct.unpack_from(
+        '>I', tmpl, 0x2C)[0] - BASE)[0] - BASE)[0]
+    blocks = []
+    f0 = 0
+    while True:
+        n = min(limit + 1, nframes - f0)
+        blocks.append(build_sequence(tracks, bone_ids, f0, n, seq_hash))
+        if f0 + n >= nframes:
+            break
+        f0 += limit
+    head = bytearray(0x40)
+    nseq = len(blocks)
+    list_size = (4 * nseq + 15) // 16 * 16
+    bones = b''.join(struct.pack('>HBB', *b) for b in bone_ids)
+    bones += b'\0' * ((-len(bones)) % 16)
+    objs = [('anim', 0x40), ('list', list_size), ('bones', len(bones))] + [('seq%d' % i, len(b))
+                                                                           for i, b in enumerate(blocks)]
+    addr = {}
+    cur = len(d)
+    for name, size in objs:
+        if size > PAGE:
+            raise ValueError(f'{name} ocupa {size} bytes, más que una página')
+        if cur // PAGE != (cur + size - 1) // PAGE:
+            cur = (cur // PAGE + 1) * PAGE
+        addr[name] = cur
+        cur = (cur + size + 15) // 16 * 16
+    end = (cur + PAGE - 1) // PAGE * PAGE
+    d += b'\0' * (end - len(d))
+    struct.pack_into('>I', head, 0, struct.unpack_from('>I', tmpl, 0)[0])
+    head[8:0x0C] = tmpl[8:0x0C]
+    struct.pack_into('>HHf', head, 0x0C, nframes, limit, duration)
+    head[0x14:0x18] = tmpl[0x14:0x18]
+    struct.pack_into('>IIIHHIHH', head, 0x24, max(len(b) for b in blocks), 1, BASE + addr['list'], nseq, nseq,
+                     BASE + addr['bones'], len(bone_ids), len(bone_ids))
+    d[addr['anim']:addr['anim'] + 0x40] = head
+    for i in range(nseq):
+        struct.pack_into('>I', d, addr['list'] + 4 * i, BASE + addr['seq%d' % i])
+    d[addr['bones']:addr['bones'] + len(bones)] = bones
+    for i, b in enumerate(blocks):
+        d[addr['seq%d' % i]:addr['seq%d' % i] + len(b)] = b
+    new_pages = (end - len(raw[16:])) // PAGE
+    count = (sysflags >> 17) & 0x7F
+    if count + new_pages > 0x7F:
+        raise ValueError('demasiadas páginas de 8 KB')
+    sysflags = (sysflags & ~(0x7F << 17)) | ((count + new_pages) << 17)
+    return raw[:8] + struct.pack('>II', sysflags, gfxflags) + bytes(d), BASE + addr['anim']
+
+
+def set_clip_animations(raw, clip, entries, duration):
+    """Cambia las animaciones (inicio, fin, velocidad, puntero) de un clip de lista y su duración."""
+    d = bytearray(raw[16:])
+    arr, n = struct.unpack_from('>I', d, clip - BASE + 0x28)[0], struct.unpack_from('>H', d, clip - BASE + 0x2C)[0]
+    if struct.unpack_from('>I', d, clip - BASE + 8)[0] != 2 or n != len(entries):
+        raise ValueError('el clip no es una lista con ese número de animaciones')
+    for i, e in enumerate(entries):
+        struct.pack_into('>fffI', d, arr - BASE + 16 * i, *e)
+    struct.pack_into('>f', d, clip - BASE + 0x30, duration)
+    return raw[:16] + bytes(d)
+
+
 def main():
     path = Path(sys.argv[1])
     dic = Dictionary(path.read_bytes())
