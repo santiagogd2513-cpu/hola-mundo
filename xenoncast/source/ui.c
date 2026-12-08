@@ -20,7 +20,7 @@
 #define GAP     24
 
 static const char *const menu_items[SEC_COUNT] = {
-	"Inicio", "Buscar", "Suscripciones", "Historial", "Ajustes",
+	"Inicio", "Buscar", "Música", "Suscripciones", "Historial", "Ajustes",
 };
 
 /* Con los videos en foco el menu se encoge a una franja de iconos (rail),
@@ -90,6 +90,13 @@ static void draw_menu_icon(int idx, int x, int y, color_t c, color_t bg)
 	case SEC_SEARCH:
 		gfx_round_rect_outline(x, y, 14, 14, 7, 2, c);
 		gfx_rect(x + 12, y + 12, 6, 3, c);
+		break;
+	case SEC_MUSIC:   /* nota musical */
+		gfx_circle(x + 4, y + 14, 4, c);
+		gfx_circle(x + 14, y + 12, 4, c);
+		gfx_rect(x + 6, y + 2, 2, 12, c);
+		gfx_rect(x + 16, y, 2, 12, c);
+		gfx_rect(x + 6, y, 12, 3, c);
 		break;
 	case SEC_SUBS:
 		gfx_round_rect(x, y + 10, 18, 8, 2, c);
@@ -199,7 +206,7 @@ static void draw_message(int y, const char *title, const char *body)
 
 static int grid_top(const app_t *a)
 {
-	return TOP_H + 92 + (a->section == SEC_SEARCH && !a->chan_open ? 64 : 0);
+	return TOP_H + 92 + ((a->section == SEC_SEARCH || a->section == SEC_MUSIC) && !a->chan_open ? 64 : 0);
 }
 
 static int card_w_for(int cols)  { return (grid_w() - GAP * (cols - 1)) / cols; }
@@ -297,6 +304,7 @@ static void draw_results(const app_t *a, const results_t *r)
 {
 	int focus = a->chan_open ||
 		    (a->zone == ZONE_CONTENT && !(a->section == SEC_SEARCH && a->search_box_focus) &&
+		     !(a->section == SEC_MUSIC && a->music_box_focus) &&
 		     !(subs_layout(a) && a->subs_focus == 0));
 	if (r->error[0])
 		draw_message(grid_top(a), "No se pudo cargar", r->error);
@@ -403,6 +411,20 @@ static void draw_subs_list(const app_t *a)
 static void draw_search_box(const app_t *a)
 {
 	int x = content_x(), y = TOP_H + 92, w = content_w();
+	if (a->section == SEC_MUSIC) {
+		int focus = a->zone == ZONE_CONTENT && a->music_box_focus;
+		gfx_round_rect(x, y, w, 44, 22, COL_CARD);
+		if (focus) gfx_round_rect_outline(x, y, w, 44, 22, 2, COL_FOCUS);
+		/* nota musical pequeña en vez de lupa */
+		gfx_circle(x + 24, y + 28, 4, COL_ACCENT);
+		gfx_rect(x + 26, y + 12, 2, 16, COL_ACCENT);
+		gfx_rect(x + 26, y + 12, 8, 3, COL_ACCENT);
+		if (a->music_query[0] && a->music.loaded)
+			gfx_text_fit(x + 50, y + 14, a->music_query, 1, COL_TEXT, w - 70);
+		else
+			gfx_text(x + 50, y + 14, "Buscar canciones o artistas", 1, COL_TEXT_FAINT);
+		return;
+	}
 	int focus = a->zone == ZONE_CONTENT && a->search_box_focus;
 	gfx_round_rect(x, y, w, 44, 22, COL_CARD);
 	if (focus)
@@ -647,6 +669,9 @@ void ui_draw(const app_t *a)
 		hints = !subs_count() ? "B  Volver"
 			: a->subs_focus == 0 ? "A  Ver sus videos    RB  Abrir canal    X  Actualizar    B  Volver"
 			: "A  Ver video    RB  Canal    X  Actualizar    B  Lista de canales";
+	else if (a->section == SEC_MUSIC)
+		hints = a->music_box_focus || !a->music.count ? "A  Buscar música    B  Volver"
+			: "A  Escuchar    Y  Buscar    X  Recargar    B  Volver";
 	else if (a->section == SEC_HOME || a->section == SEC_SEARCH)
 		hints = "A  Ver video    RB  Canal    Y  Buscar    X  Recargar    B  Volver";
 	else
@@ -667,6 +692,19 @@ void ui_draw(const app_t *a)
 		} else {
 			draw_search_box(a);
 			if (a->search.loaded) draw_results(a, &a->search);
+		}
+		break;
+	case SEC_MUSIC:
+		draw_header("Música", a->music.loaded && !a->music.error[0] && a->music.count ? a->music.subtitle
+			    : "Solo música · suena solo el audio, así gasta muy poco internet");
+		if (a->kb_open) {
+			keyboard_draw(&a->kb, content_x(), TOP_H + 92, content_w());
+		} else {
+			draw_search_box(a);
+			if (a->music.loaded) draw_results(a, &a->music);
+			else draw_message(grid_top(a), "Busca tu música",
+					  "Pulsa A y escribe una canción o un artista. Al escucharla suena solo el "
+					  "audio con la portada en pantalla: carga rápido aunque el internet esté lento.");
 		}
 		break;
 	case SEC_SUBS:
@@ -931,6 +969,33 @@ center:;
 		gfx_round_rect(mx - w / 2, my - 26, w, 52, 26, COL_SURFACE);
 		gfx_circle(mx - w / 2 + 28, my, 6, COL_ACCENT);
 		gfx_text(mx - w / 2 + 46, my - 8, m, 1, COL_TEXT);
+	}
+}
+
+/* --- Musica: fondo de "sonando ahora" ----------------------------------------- */
+
+void ui_draw_music_screen(const thumb_t *thumb)
+{
+	int W = gfx_width(), H = gfx_height();
+	if (thumb && thumb->state == 1) {
+		/* la portada en grande y oscurecida de fondo, y nitida al centro */
+		gfx_image(0, 0, W, H, 0, thumb->rgb, thumb->w, thumb->h);
+		vid_darken(0, 0, W, H);
+		vid_darken(0, 0, W, H);
+		vid_darken(0, 0, W, H);
+		int cw = W * 44 / 100, ch = cw * 9 / 16;
+		gfx_image((W - cw) / 2, 120, cw, ch, 18, thumb->rgb, thumb->w, thumb->h);
+	} else {
+		gfx_clear(COL_BG);
+		int d = 200;
+		gfx_round_rect((W - d) / 2, 140, d, d, 30, COL_ACCENT_DARK);
+		/* nota musical grande */
+		int x = (W - d) / 2 + 60, y = 190;
+		gfx_circle(x + 14, y + 86, 16, COL_ACCENT);
+		gfx_circle(x + 70, y + 76, 16, COL_ACCENT);
+		gfx_rect(x + 24, y + 10, 7, 76, COL_ACCENT);
+		gfx_rect(x + 80, y, 7, 76, COL_ACCENT);
+		gfx_rect(x + 24, y, 63, 14, COL_ACCENT);
 	}
 }
 

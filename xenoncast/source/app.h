@@ -6,7 +6,7 @@
 #include "keyboard.h"
 #include "subs.h"
 
-#define APP_VERSION "0.13.2"
+#define APP_VERSION "0.14.0"
 #define APP_AUTHOR  "Santiago"
 
 #define MAX_RESULTS 100
@@ -23,7 +23,7 @@ typedef struct {
 	int loaded;
 } results_t;
 
-enum { SEC_HOME, SEC_SEARCH, SEC_SUBS, SEC_HISTORY, SEC_SETTINGS, SEC_COUNT };
+enum { SEC_HOME, SEC_SEARCH, SEC_MUSIC, SEC_SUBS, SEC_HISTORY, SEC_SETTINGS, SEC_COUNT };
 enum { ZONE_MENU, ZONE_CONTENT };
 
 enum {
@@ -34,6 +34,13 @@ enum {
 typedef struct {
 	int section, zone;
 	results_t home, search, history, subs, channel;
+
+	/* Musica: buscador propio, solo canciones; suena solo el audio */
+	results_t music;
+	char music_query[128];
+	int music_box_focus;
+	int music_songs;               /* 1 = canciones, 0 = videos musicales */
+	int kb_section;                /* para que seccion es el teclado */
 
 	/* Suscripciones: a la izquierda la lista de canales ("Todos" arriba),
 	 * a la derecha los videos del que este elegido. */
@@ -101,6 +108,8 @@ typedef struct {
 
 /* ui.c */
 void ui_draw_player_overlay(const player_ui *u);
+/* Fondo de "sonando ahora" (musica: no hay video que mostrar). */
+void ui_draw_music_screen(const thumb_t *thumb);
 /* Pantalla de carga al abrir un video (step 0-2, frame para animar). */
 void ui_draw_video_loading(const char *title, const char *channel, const thumb_t *thumb,
 			   const char *step_text, int step, int frame);

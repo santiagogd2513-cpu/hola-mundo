@@ -249,6 +249,189 @@ int yt_related(const char *video_id, const char *hl, const char *gl,
 }
 
 /* ------------------------------------------------------------------ */
+/* Musica (YouTube Music)                                              */
+/* ------------------------------------------------------------------ */
+
+#define MUSIC_VERSION      "1.20250101.01.00"
+#define MUSIC_SONGS_PARAM  "EgWKAQIIAWoMEAUQBBAVEBAQChAR"   /* filtro "Canciones" */
+#define MUSIC_VIDEOS_PARAM "EgWKAQIQAWoMEAUQBBAVEBAQChAR"   /* filtro "Videos" (musicales) */
+
+static int is_duration(const char *t)
+{
+	int digits = 0, colons = 0;
+	for (; *t; t++) {
+		if (*t >= '0' && *t <= '9') digits++;
+		else if (*t == ':') colons++;
+		else return 0;
+	}
+	return digits >= 2 && colons >= 1 && colons <= 2;
+}
+
+/* Una fila de YouTube Music: titulo en la 1a columna; en la 2a, separado
+ * por " • ": [tipo •] artista [• album / visualizaciones] [• 3:45]. */
+static void parse_music_item(const cJSON *r, yt_video *v)
+{
+	memset(v, 0, sizeof(*v));
+	const cJSON *pid = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(r, "playlistItemData"), "videoId");
+	if (cJSON_IsString(pid)) snprintf(v->id, sizeof(v->id), "%s", pid->valuestring);
+
+	const cJSON *cols = cJSON_GetObjectItemCaseSensitive(r, "flexColumns");
+	for (int c = 0; c < 2; c++) {
+		const cJSON *col = cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(cols, c),
+								    "musicResponsiveListItemFlexColumnRenderer");
+		const cJSON *runs = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(col, "text"), "runs");
+		if (c == 0) {
+			get_text(cJSON_GetObjectItemCaseSensitive(col, "text"), v->title, sizeof(v->title));
+			if (!v->id[0]) {
+				const cJSON *we = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(
+					cJSON_GetArrayItem(runs, 0), "navigationEndpoint"), "watchEndpoint");
+				const cJSON *id = cJSON_GetObjectItemCaseSensitive(we, "videoId");
+				if (cJSON_IsString(id)) snprintf(v->id, sizeof(v->id), "%s", id->valuestring);
+			}
+			continue;
+		}
+		/* Partes separadas por " • " (cada parte puede tener varios runs:
+		 * "Shakira", " y ", "Carlos Vives"). */
+		char part[200] = "";
+		int part_no = 0, plen = 0;
+		const cJSON *run;
+		int n = cJSON_GetArraySize(runs);
+		for (int k = 0; k <= n; k++) {
+			run = k < n ? cJSON_GetArrayItem(runs, k) : NULL;
+			const cJSON *t = run ? cJSON_GetObjectItemCaseSensitive(run, "text") : NULL;
+			const char *txt = cJSON_IsString(t) ? t->valuestring : "";
+			if (run && strcmp(txt, " • ") != 0) {
+				if (plen < (int)sizeof(part) - 1) plen += snprintf(part + plen, sizeof(part) - plen, "%s", txt);
+				/* id del artista (para abrir su canal con RB) */
+				const cJSON *be = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(run,
+					"navigationEndpoint"), "browseEndpoint");
+				const cJSON *bid = cJSON_GetObjectItemCaseSensitive(be, "browseId");
+				if (!v->channel_id[0] && cJSON_IsString(bid) && !strncmp(bid->valuestring, "UC", 2))
+					snprintf(v->channel_id, sizeof(v->channel_id), "%s", bid->valuestring);
+				continue;
+			}
+			/* fin de una parte */
+			if (plen) {
+				if (is_duration(part))
+					snprintf(v->length, sizeof(v->length), "%s", part);
+				else if (part_no == 0 && (!strcmp(part, "Canción") || !strcmp(part, "Vídeo") ||
+							  !strcmp(part, "Video") || !strcmp(part, "Song")))
+					;   /* el tipo: no sirve mostrarlo */
+				else if (!v->channel[0])
+					snprintf(v->channel, sizeof(v->channel), "%.95s", part);
+				else if (!v->views[0])
+					snprintf(v->views, sizeof(v->views), "%.47s", part);   /* album o visualizaciones */
+				part_no++;
+			}
+			part[0] = 0;
+			plen = 0;
+		}
+	}
+}
+
+static void walk_music(const cJSON *node, yt_video *out, int max, int *count)
+{
+	if (*count >= max || !node) return;
+	const cJSON *child;
+	if (cJSON_IsObject(node)) {
+		cJSON_ArrayForEach(child, node) {
+			if (*count >= max) return;
+			if (child->string && !strcmp(child->string, "musicResponsiveListItemRenderer")) {
+				parse_music_item(child, &out[*count]);
+				if (out[*count].id[0] && out[*count].title[0]) (*count)++;
+			} else {
+				walk_music(child, out, max, count);
+			}
+		}
+	} else if (cJSON_IsArray(node)) {
+		cJSON_ArrayForEach(child, node) walk_music(child, out, max, count);
+	}
+}
+
+/* "nextContinuationData": {"continuation": "..."} */
+static const char *find_music_token(const cJSON *node)
+{
+	if (!node) return NULL;
+	if (cJSON_IsObject(node)) {
+		const cJSON *nc = cJSON_GetObjectItemCaseSensitive(node, "nextContinuationData");
+		const cJSON *t = cJSON_GetObjectItemCaseSensitive(nc, "continuation");
+		if (cJSON_IsString(t)) return t->valuestring;
+	}
+	const cJSON *child;
+	cJSON_ArrayForEach(child, node) {
+		const char *t = find_music_token(child);
+		if (t) return t;
+	}
+	return NULL;
+}
+
+static int music_call(const char *query, const char *params, const char *token, const char *hl,
+		      const char *gl, yt_video *out, int max, char *next, int nextlen, char *err, int errlen)
+{
+	cJSON *req = cJSON_CreateObject();
+	cJSON *ctx = cJSON_AddObjectToObject(req, "context");
+	cJSON *client = cJSON_AddObjectToObject(ctx, "client");
+	cJSON_AddStringToObject(client, "clientName", "WEB_REMIX");
+	cJSON_AddStringToObject(client, "clientVersion", MUSIC_VERSION);
+	cJSON_AddStringToObject(client, "hl", hl);
+	cJSON_AddStringToObject(client, "gl", gl);
+	if (visitor_data[0]) cJSON_AddStringToObject(client, "visitorData", visitor_data);
+	if (token) {
+		cJSON_AddStringToObject(req, "continuation", token);
+	} else {
+		cJSON_AddStringToObject(req, "query", query);
+		cJSON_AddStringToObject(req, "params", params);
+	}
+	char *body = cJSON_PrintUnformatted(req);
+	cJSON_Delete(req);
+	if (!body) { snprintf(err, errlen, "Sin memoria"); return -1; }
+
+	http_response res;
+	int r = http_request("POST", "https://music.youtube.com/youtubei/v1/search?prettyPrint=false",
+		"Content-Type: application/json\r\n"
+		"Origin: https://music.youtube.com\r\n"
+		"X-YouTube-Client-Name: 67\r\n"
+		"X-YouTube-Client-Version: " MUSIC_VERSION "\r\n",
+		body, strlen(body), &res, err, errlen);
+	free(body);
+	if (r != 0) return -1;
+	if (res.status != 200) {
+		snprintf(err, errlen, "YouTube Music respondió %d", res.status);
+		http_response_free(&res);
+		return -1;
+	}
+	cJSON *json = cJSON_ParseWithLength(res.body, res.len);
+	http_response_free(&res);
+	if (!json) { snprintf(err, errlen, "No se entendió la respuesta"); return -1; }
+	if (next && nextlen > 0) {
+		const char *t = find_music_token(json);
+		if (t && strlen(t) < (size_t)nextlen) snprintf(next, nextlen, "%s", t);
+		else next[0] = 0;
+	}
+	int count = 0;
+	walk_music(json, out, max, &count);
+	cJSON_Delete(json);
+	return count;
+}
+
+int yt_music_search(const char *query, const char *hl, const char *gl, yt_video *out, int max,
+		    char *next, int nextlen, int *songs, char *err, int errlen)
+{
+	/* Primero solo canciones; si YouTube Music no las da (sin cuenta o en
+	 * algunos paises no aparecen), videos musicales. */
+	int n = music_call(query, MUSIC_SONGS_PARAM, NULL, hl, gl, out, max, next, nextlen, err, errlen);
+	if (songs) *songs = n > 0;
+	if (n > 0) return n;
+	return music_call(query, MUSIC_VIDEOS_PARAM, NULL, hl, gl, out, max, next, nextlen, err, errlen);
+}
+
+int yt_music_more(const char *token, const char *hl, const char *gl, yt_video *out, int max,
+		  char *next, int nextlen, char *err, int errlen)
+{
+	return music_call(NULL, NULL, token, hl, gl, out, max, next, nextlen, err, errlen);
+}
+
+/* ------------------------------------------------------------------ */
 /* Canales                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -627,6 +810,19 @@ int yt_get_stream(const char *video_id, int max_height, yt_stream *out, char *er
 		const cJSON *sd = cJSON_GetObjectItemCaseSensitive(json, "streamingData");
 		const cJSON *muxed_list = cJSON_GetObjectItemCaseSensitive(sd, "formats");
 		const cJSON *adaptive = cJSON_GetObjectItemCaseSensitive(sd, "adaptiveFormats");
+		if (max_height < 0) {   /* musica: solo el audio (unos 16 KB/s) */
+			const cJSON *a = pick_audio(adaptive);
+			if (!a) {
+				if (!why[0]) snprintf(why, sizeof(why), "%s: sin audio AAC", c->label);
+				cJSON_Delete(json);
+				continue;
+			}
+			out->url = strdup(str_of(a, "url"));
+			out->itag = int_of(a, "itag");
+			out->height = 0;
+			out->fps = 0;
+			goto found;
+		}
 		const cJSON *muxed = pick_video(muxed_list, max_height);
 		const cJSON *vid = NULL, *aud = NULL;
 		if (max_height > 360 || !muxed) {
@@ -653,6 +849,7 @@ int yt_get_stream(const char *video_id, int max_height, yt_stream *out, char *er
 			out->height = int_of(muxed, "height");
 			out->fps = int_of(muxed, "fps");
 		}
+found:
 		out->client = i;
 		snprintf(out->client_name, sizeof(out->client_name), "%s", c->label);
 		if (c->user_agent)

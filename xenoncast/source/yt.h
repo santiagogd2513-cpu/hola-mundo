@@ -34,6 +34,13 @@ int yt_channel_more(const char *token, const char *hl, const char *gl, yt_video 
 /* "hace 3 dias" -> segundos aproximados (para ordenar); muy grande si no se entiende. */
 long yt_age_seconds(const char *published);
 
+/* Musica: busca en YouTube Music solo canciones (o, si no las da, videos
+ * musicales). songs: 1 si son canciones. next: pagina siguiente. */
+int yt_music_search(const char *query, const char *hl, const char *gl, yt_video *out, int max,
+		    char *next, int nextlen, int *songs, char *err, int errlen);
+int yt_music_more(const char *token, const char *hl, const char *gl, yt_video *out, int max,
+		  char *next, int nextlen, char *err, int errlen);
+
 /* Videos relacionados con video_id ("que ver despues"). Devuelve cuantos o -1. */
 int yt_related(const char *video_id, const char *hl, const char *gl,
 	       yt_video *out, int max, char *err, int errlen);
@@ -67,7 +74,8 @@ typedef struct {
 } yt_stream;
 
 /*
- * Consigue los enlaces para reproducir con calidad maxima max_height:
+ * Consigue los enlaces para reproducir con calidad maxima max_height
+ * (max_height < 0: solo el audio, para la seccion de musica):
  * hasta 360p usa el MP4 con video y audio juntos; por encima, video H.264
  * y audio AAC por separado. Prueba los clientes en orden.
  */

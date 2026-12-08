@@ -24,6 +24,16 @@ v0.10.0 - Canales y suscripciones
 [ ] Suscripciones muestra lo nuevo de los canales seguidos (X actualiza).
 [ ] Derecha al final de una fila pasa a la fila de abajo.
 
+v0.14.0 - Musica
+[ ] En el menu aparece Musica (con la nota), debajo de Buscar.
+[ ] A abre el teclado; al buscar salen solo canciones o videos musicales.
+[ ] Abajo dice si son "canciones" o "resultados de musica".
+[ ] Al elegir una suena solo el audio, con la portada, y abajo dice
+    "Solo audio" y la velocidad.
+[ ] Pausa, adelantar/atrasar y la barra funcionan.
+[ ] Al terminar pasa a la siguiente de la lista.
+[ ] Y desde Musica busca musica; Y desde otras secciones busca videos.
+
 v0.13.2 - Videos congelados (segundo intento)
 [ ] El video de Geometry Dash de Im Fernando UwU arranca y avanza.
 [ ] La burbuja "Cargando..." muestra la velocidad (KB/s).

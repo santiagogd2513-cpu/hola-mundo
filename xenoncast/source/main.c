@@ -89,6 +89,35 @@ static void load_home(void)
 	load_results(&app.home, q);
 }
 
+/* Musica: busqueda propia en YouTube Music. */
+static void do_music_search(const char *q)
+{
+	char err[160];
+	results_t *r = &app.music;
+	snprintf(app.music_query, sizeof(app.music_query), "%s", q);
+	hist_add(q);
+	hist_save();
+	results_clear(r);
+	r->loaded = 1;
+	if (!net_is_up()) {
+		snprintf(r->error, sizeof(r->error), "Sin red: revisa la conexión de la consola.");
+		return;
+	}
+	ui_draw_loading(&app, "Buscando música...");
+	int songs = 0;
+	int n = yt_music_search(q, "es", config_region_code(), r->items, 40, r->cont, sizeof(r->cont),
+				&songs, err, sizeof(err));
+	if (n < 0) {
+		snprintf(r->error, sizeof(r->error), "%s", err);
+		return;
+	}
+	r->count = n;
+	app.music_songs = songs;
+	snprintf(r->subtitle, sizeof(r->subtitle), "%d %s para \"%.50s\"", n,
+		 songs ? "canciones" : "resultados de música", q);
+	app.music_box_focus = n == 0;
+}
+
 static void do_search(const char *q)
 {
 	snprintf(cfg.last_query, sizeof(cfg.last_query), "%s", q);
@@ -108,7 +137,9 @@ static void load_more(results_t *r)
 	static yt_video page[40];
 	if (!r->cont[0] || r->count >= MAX_RESULTS || !net_is_up()) return;
 	ui_draw_loading(&app, "Cargando más videos...");
-	int n = (r == &app.channel || r == &app.subs_one)
+	int n = r == &app.music
+		? yt_music_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err))
+		: (r == &app.channel || r == &app.subs_one)
 		? yt_channel_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err))
 		: yt_search_more(r->cont, "es", config_region_code(), page, 30, r->cont, sizeof(r->cont), err, sizeof(err));
 	if (n < 0) {
@@ -129,6 +160,9 @@ static void load_more(results_t *r)
 		added++;
 	}
 	if (r->count >= MAX_RESULTS || added == 0) r->cont[0] = 0;   /* tope, o ya no da nada nuevo */
+	if (r == &app.music)
+		snprintf(app.music.subtitle, sizeof(app.music.subtitle), "%d %s para \"%.60s\"", r->count,
+			 app.music_songs ? "canciones" : "resultados de música", app.music_query);
 	if (r == &app.search)
 		snprintf(app.search.subtitle, sizeof(app.search.subtitle),
 			 "%d resultados para \"%.60s\"", r->count, cfg.last_query);
@@ -301,6 +335,7 @@ static int load_next_thumb(void)
 	if (app.diag_open) return 0;
 	if (app.section == SEC_HOME) r = &app.home;
 	else if (app.section == SEC_SEARCH && !app.kb_open) r = &app.search;
+	else if (app.section == SEC_MUSIC && !app.kb_open) r = &app.music;
 	else if (app.section == SEC_HISTORY) r = &app.history;
 	else if (app.section == SEC_SUBS) {
 		/* primero las fotos de la lista de canales */
@@ -528,6 +563,9 @@ static void related_stop(struct related_job *j)
 
 /* Reproduce un video. next: el que sigue en la lista (o NULL). Si se elige un
  * recomendado, queda en out_pick/out_thumb y devuelve PLAY_PICK. */
+/* 1 mientras suena algo de la seccion Musica: se baja solo el audio. */
+static int music_mode;
+
 static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *next,
 		      yt_video *out_pick, thumb_t *out_thumb)
 {
@@ -538,7 +576,7 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 	struct open_job *job = calloc(1, sizeof(*job));
 	if (!job) return PLAY_BACK;
 	job->v = v;
-	job->quality = config_quality_height();
+	job->quality = music_mode ? -1 : config_quality_height();
 
 	pthread_t th;
 	if (pthread_create(&th, NULL, open_worker, job) != 0) {
@@ -746,9 +784,13 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 		u.ended = stt == PL_ENDED;
 		u.buffering = player_buffering(pl) && !u.ended;
 		/* 25 s sin ningun cuadro: avisar en vez de cargar para siempre */
-		u.stalled = !got_frame && stt != PL_ERROR && plat_ms() - opened_at > 25000;
+		u.stalled = (music_mode ? stt == PL_LOADING : !got_frame) && stt != PL_ERROR &&
+			    plat_ms() - opened_at > 25000;
 		u.error = stt == PL_ERROR ? player_error(pl) : NULL;
-		snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(sv));
+		if (music_mode)
+			snprintf(info, sizeof(info), "Solo audio · %d KB/s", stream_speed_kbs(sv));
+		else
+			snprintf(info, sizeof(info), "%dp · %d KB/s", ys.height, stream_speed_kbs(sv));
 
 		/* Reproduccion automatica: 5 segundos y al siguiente. */
 		u.next_title = NULL;
@@ -762,14 +804,15 @@ static int play_video(const yt_video *v, const thumb_t *thumb, const yt_video *n
 			ended_at = 0;
 		}
 
-		int full = plat_ms() < overlay_until || stt == PL_PAUSED || stt == PL_ENDED || stt == PL_ERROR ||
+		int full = music_mode || plat_ms() < overlay_until || stt == PL_PAUSED || stt == PL_ENDED || stt == PL_ERROR ||
 			   u.panel_open || u.scrubbing;
 		int show = full || u.buffering;
 		u.minimal = !full;          /* cargando sin tocar nada: solo la burbuja */
 		show = show ? (full ? 1 : 2) : 0;   /* 2: cambia el dibujo aunque siga visible */
 		uint64_t t = plat_ms();
 		if (drew || show != overlay_was || (show && t - last_overlay > 200)) {
-			if (!drew) player_redraw(pl, 0, 0, W, H);
+			if (music_mode) ui_draw_music_screen(thumb);   /* no hay video: la portada */
+			else if (!drew) player_redraw(pl, 0, 0, W, H);
 			if (show) {
 				pthread_mutex_lock(&rel->lock);
 				u.related = rel->items;
@@ -824,6 +867,7 @@ static void play_from_list(results_t *r, int idx)
 	int slot = 0, in_list = 1;
 	const yt_video *cur = &r->items[idx];
 	const thumb_t *cur_thumb = &r->thumbs[idx];
+	music_mode = r == &app.music;   /* desde Musica: solo audio, tambien lo que siga */
 
 	for (;;) {
 		const yt_video *next = in_list && idx + 1 < r->count ? &r->items[idx + 1] : NULL;
@@ -933,20 +977,26 @@ static void change_setting(int dir)
 
 /* --- Entrada por seccion ---------------------------------------------- */
 
+/* El teclado: en Musica busca musica; desde cualquier otra parte, videos. */
 static void open_keyboard(void)
 {
-	app.section = SEC_SEARCH;
+	if (app.section != SEC_MUSIC) app.section = SEC_SEARCH;
+	app.kb_section = app.section;
 	app.zone = ZONE_CONTENT;
 	app.kb_open = 1;
-	keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
+	if (app.section == SEC_MUSIC)
+		keyboard_open(&app.kb, app.music.loaded ? app.music_query : "");
+	else
+		keyboard_open(&app.kb, app.search.loaded ? cfg.last_query : "");
 }
 
-enum { GRID_HOME, GRID_SEARCH, GRID_HISTORY, GRID_SUBS, GRID_SUBS_ONE, GRID_CHANNEL };
+enum { GRID_HOME, GRID_SEARCH, GRID_MUSIC, GRID_HISTORY, GRID_SUBS, GRID_SUBS_ONE, GRID_CHANNEL };
 
 static int grid_input(results_t *r, int pressed, int mode)
 {
 	int cols = ui_grid_cols(&app), rows = ui_grid_rows(&app);
-	int is_search = mode == GRID_SEARCH;
+	int is_search = mode == GRID_SEARCH || mode == GRID_MUSIC;
+	int *box_focus = mode == GRID_MUSIC ? &app.music_box_focus : &app.search_box_focus;
 
 	if (mode == GRID_CHANNEL) {
 		if (pressed & (BTN_B | BTN_BACK)) { close_channel(); return 1; }
@@ -972,6 +1022,8 @@ static int grid_input(results_t *r, int pressed, int mode)
 				if (r->sel < 0) r->sel = 0;
 				snprintf(app.toast, sizeof(app.toast), "Quitado del historial");
 			}
+		} else if (mode == GRID_MUSIC) {
+			if (app.music_query[0]) do_music_search(app.music_query);
 		} else if (is_search) {
 			if (cfg.last_query[0]) do_search(cfg.last_query);
 		} else {
@@ -996,7 +1048,7 @@ static int grid_input(results_t *r, int pressed, int mode)
 			else app.zone = ZONE_MENU;
 			return 1;
 		}
-		if (is_search && (pressed & BTN_UP)) { app.search_box_focus = 1; return 1; }
+		if (is_search && (pressed & BTN_UP)) { *box_focus = 1; return 1; }
 		return 0;
 	}
 
@@ -1018,7 +1070,7 @@ static int grid_input(results_t *r, int pressed, int mode)
 		if (r->sel + 1 < r->count) { r->sel++; moved = 1; }
 	} else if (pressed & BTN_UP) {
 		if (row > 0) { r->sel -= cols; moved = 1; }
-		else if (is_search) { app.search_box_focus = 1; return 1; }
+		else if (is_search) { *box_focus = 1; return 1; }
 	} else if (pressed & BTN_DOWN) {
 		if (r->sel + cols < r->count) { r->sel += cols; moved = 1; }
 		else if ((r->count - 1) / cols > row) { r->sel = r->count - 1; moved = 1; }
@@ -1087,12 +1139,13 @@ static int handle_input(int pressed)
 		int r = keyboard_handle(&app.kb, pressed);
 		if (r == KB_SUBMIT) {
 			app.kb_open = 0;
-			do_search(app.kb.text);
+			if (app.kb_section == SEC_MUSIC) do_music_search(app.kb.text);
+			else do_search(app.kb.text);
 			return 1;
 		}
 		if (r == KB_CANCEL) {
 			app.kb_open = 0;
-			if (!app.search.loaded) app.zone = ZONE_MENU;
+			if (!(app.kb_section == SEC_MUSIC ? app.music.loaded : app.search.loaded)) app.zone = ZONE_MENU;
 			return 1;
 		}
 		return r == KB_CHANGED;
@@ -1115,6 +1168,10 @@ static int handle_input(int pressed)
 				open_keyboard();
 			} else if (app.section == SEC_SEARCH) {
 				app.search_box_focus = app.search.count == 0;
+			} else if (app.section == SEC_MUSIC && !app.music.loaded) {
+				open_keyboard();
+			} else if (app.section == SEC_MUSIC) {
+				app.music_box_focus = app.music.count == 0;
 			}
 			return 1;
 		}
@@ -1139,6 +1196,14 @@ static int handle_input(int pressed)
 			return 0;
 		}
 		return grid_input(&app.search, pressed, GRID_SEARCH);
+	case SEC_MUSIC:
+		if (app.music_box_focus || !app.music.loaded) {
+			if (pressed & (BTN_A | BTN_Y)) { open_keyboard(); return 1; }
+			if ((pressed & BTN_DOWN) && app.music.count) { app.music_box_focus = 0; return 1; }
+			if (pressed & (BTN_B | BTN_LEFT)) { app.zone = ZONE_MENU; return 1; }
+			return 0;
+		}
+		return grid_input(&app.music, pressed, GRID_MUSIC);
 	case SEC_SETTINGS:
 		if ((pressed & BTN_UP) && app.set_sel > 0) { app.set_sel--; return 1; }
 		if ((pressed & BTN_DOWN) && app.set_sel < SET_COUNT - 1) { app.set_sel++; return 1; }

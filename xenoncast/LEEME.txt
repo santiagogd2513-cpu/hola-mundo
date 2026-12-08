@@ -1,9 +1,15 @@
-XenonCast - v0.13.2 (antes NocheTV 360)
+XenonCast - v0.14.0 (antes NocheTV 360)
 Autor: Santiago
 ======================================
 
 Que hay en esta version
 -----------------------
+- NUEVO (0.14): SECCION MUSICA.
+  En el menu, debajo de Buscar. Tiene su propio buscador: busca en
+  YouTube Music solo canciones (o videos musicales si no da canciones).
+  Al escuchar baja SOLO EL AUDIO (unos 16 KB/s en vez de 200 o mas) y
+  muestra la portada en grande con los controles. Al terminar sigue con
+  la siguiente de la lista.
 - ARREGLADO (0.13.2): la 0.13.1 bajaba los videos de 60 fps a 480p y en la
   consola esa version nunca arrancaba. Vuelve a usar la misma calidad de
   antes, con el arreglo del congelamiento. "Cargando..." ahora muestra la
@@ -124,7 +130,7 @@ Que reportar
 - ¿Carga Inicio con videos y miniaturas?
 - ¿Funciona la busqueda?
 - Ajustes > Probar conexion: ¿que mensaje sale?
-- Fijate que abajo a la izquierda (con el menu abierto) diga v0.13.2.
+- Fijate que abajo a la izquierda (con el menu abierto) diga v0.14.0.
 - ¿Al pulsar A en un video, se reproduce? ¿Se oye? ¿Va fluido o a saltos?
 - Prueba 360p, 480p y 720p (Ajustes > Calidad de video): ¿cual va fluido?
 - Si no se reproduce: foto del aviso y de Ajustes > Probar reproduccion.

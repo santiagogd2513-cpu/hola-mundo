@@ -375,15 +375,17 @@ player_t *player_open(pl_source video, const pl_source *audio, char *err, int er
 
 	p->vidx = av_find_best_stream(p->dv.fmt, AVMEDIA_TYPE_VIDEO, -1, -1, NULL, 0);
 	p->aidx = av_find_best_stream(p->adm->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, NULL, 0);
-	if (p->vidx < 0) {
-		snprintf(err, errlen, "El archivo no trae video");
+	if (p->vidx < 0 && p->aidx < 0) {
+		snprintf(err, errlen, "El archivo no trae ni video ni audio");
 		player_close(p);
 		return NULL;
 	}
-	p->vdec = open_decoder(p->dv.fmt->streams[p->vidx], err, errlen);
-	if (!p->vdec) { player_close(p); return NULL; }
-	p->vw = p->vdec->width;
-	p->vh = p->vdec->height;
+	if (p->vidx >= 0) {   /* sin video = musica: solo suena */
+		p->vdec = open_decoder(p->dv.fmt->streams[p->vidx], err, errlen);
+		if (!p->vdec) { player_close(p); return NULL; }
+		p->vw = p->vdec->width;
+		p->vh = p->vdec->height;
+	}
 
 	if (p->aidx >= 0) {
 		char aerr[96];
@@ -404,6 +406,11 @@ player_t *player_open(pl_source video, const pl_source *audio, char *err, int er
 			avcodec_free_context(&p->adec);
 			swr_free(&p->swr);
 		}
+	}
+	if (!p->vdec && !p->has_audio) {
+		snprintf(err, errlen, "No se pudo abrir el audio");
+		player_close(p);
+		return NULL;
 	}
 
 	p->state = PL_LOADING;
@@ -462,6 +469,8 @@ int player_tick(player_t *p, int x, int y, int w, int h)
 		int ready;
 		if (!p->has_audio)
 			ready = p->vq_len > 0 || p->eof;
+		else if (!p->vdec)   /* solo audio */
+			ready = p->eof || queued >= AUDIO_START;
 		else   /* con audio: algo de colchon, y video o bastante audio (por si el video viene atrasado) */
 			ready = p->eof || (queued >= AUDIO_START && (p->vq_len > 0 || queued >= PLAT_AUDIO_RATE)) ||
 				/* cola de video llena: el decodificador ya no puede seguir
@@ -490,6 +499,10 @@ int player_tick(player_t *p, int x, int y, int w, int h)
 			if (p->state == PL_LOADING) break;
 		}
 	}
+
+	/* Solo audio: el tiempo lo da el reloj del sonido. */
+	if (!p->vdec && (p->state == PL_PLAYING || p->state == PL_PAUSED) && !p->seek_pending)
+		p->cur_pts = clock_now(p);
 
 	/* Fin: no quedan cuadros, no hay mas que leer y el audio ya sono. */
 	if (p->state == PL_PLAYING && p->eof && p->vq_len == 0 &&
@@ -579,7 +592,7 @@ int player_buffering(player_t *p)
 {
 	pthread_mutex_lock(&p->lock);
 	int b = p->state == PL_LOADING || p->seek_pending ||
-		(p->state == PL_PLAYING && p->vq_len == 0 && !p->eof);
+		(p->vdec && p->state == PL_PLAYING && p->vq_len == 0 && !p->eof);
 	pthread_mutex_unlock(&p->lock);
 	return b;
 }
