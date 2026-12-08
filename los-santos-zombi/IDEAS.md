@@ -56,7 +56,7 @@ Los Santos Zombi y Aether 360.
 - Aviso de colores (verde, amarillo, rojo) como el de los autos.
 - Comprobar qué edificios de Paleto tienen interior en TU0 (quizá el sheriff no). Ventanas y techo, después.
 
-## Variantes de zombis (LSZ)
+## Variantes de zombis (LSZ) — hechas en V2.61 (falta probarlas en la consola)
 La mayoría siguen normales; las variantes salen de vez en cuando.
 - **Kamikaze:** desde un monte, puente o techo se lanza hacia el jugador; si sobrevive a la caída se levanta y
   sigue. Desde un puente, sobre el auto (le baja la vida al motor). Lo más delicado: cómo trata el juego la caída.

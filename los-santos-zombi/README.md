@@ -1,4 +1,29 @@
-# Los Santos Zombi V2.60
+# Los Santos Zombi V2.61
+
+**V2.61:** **variantes de zombis** (`xbox360/zombie_variants.h`). La mayoría siguen normales:
+- **Gordito:** 1 de cada 6 zombis nuevos sale con un modelo gordo del juego (también los gordos que se contagian).
+  Camina más lento, aguanta el doble, no se cae al empujarlo y golpea las ventanas y puertas con más fuerza.
+- **Velocista:** corre hacia ti y aguanta la mitad. 1 de cada 20 de día y 1 de cada 8 de noche (de 20:00 a 6:00).
+- **Acorazado:** 1 de cada 12 zombis nuevos es un policía (sheriff en el campo) con chaleco. Los tiros al cuerpo
+  no cuentan: hay que darle en la cabeza (o un golpe enorme: explosión o atropello).
+- **Al volante:** de vez en cuando (cada 50-90 s, mientras la horda te persigue y vas en carro) un conductor del
+  tráfico se infecta y te embiste. Con el carro parado junto a ti se baja a morder.
+- **Gritón:** cuando te ve grita (de momento un grito del juego; luego el sonido del autor) y durante 6 s todos
+  los zombis a 90 m lo oyen.
+- **Pepito el kamikaze:** el mod busca solo los sitios altos mientras juegas, sin lista de lugares:
+  - en carro (a más de 32 km/h) mira 85-100 m adelante: puentes, pasos elevados, vías del tren y cerros junto a la
+    carretera, al menos 6 m por encima de la vía y planos (no postes ni letreros). Pepito espera en el borde;
+  - a pie, en la ciudad, mira los techos a unos 22 m alrededor (al menos 8 m de alto);
+  - salta cuando al carro le falta justo lo que él tarda en caer; si cae sobre el carro golpea el capó y el motor,
+    o el techo y los vidrios;
+  - hasta 20 m sobrevive y se levanta; más alto se revienta, salvo 1 de cada 10 («Camila Spider-Man»), que se
+    levanta con más vida y viene corriendo.
+  - Uno a la vez, y el siguiente tarda de 35 a 75 s.
+- Probado en la simulación de Linux (`make test`): ritmo de gorditos y velocistas, carrera del velocista, el policía
+  (cuerpo y cabeza), el gritón y Pepito desde un paso elevado de 13 m (salto a tiempo, cae sobre el carro y vive)
+  y de 30 m (muere o «Spider-Man»). **Falta probarlo en la consola**: el embestir del conductor no tiene prueba en
+  Linux, y la caída de Pepito depende de cómo el juego trate al zombi al soltarlo en el aire.
+
 
 **V2.60:** **el mecánico**: el sistema de reparación completo, con un minijuego por trabajo
 (`shared/mechanic_core.h`, encima del daño por piezas). A pie, junto a un auto quieto y vacío:

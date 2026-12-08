@@ -96,6 +96,21 @@
 #define SET_ENTITY_HEADING UINT32_C(0x82D783F8)
 #define SET_VEHICLE_ENGINE UINT32_C(0x82DF5820)
 #define SET_VEHICLE_LOCKS UINT32_C(0x82DF4178)
+/* V2.61: variantes de zombis */
+#define SET_PED_MAX_HEALTH UINT32_C(0x82DD32D8)
+#define SET_ENTITY_HEALTH UINT32_C(0x82D78408)
+#define GET_ENTITY_HEALTH UINT32_C(0x82D77520)
+#define SET_PED_ARMOUR UINT32_C(0x82DD1750)
+#define SET_PED_CRITICAL_HITS UINT32_C(0x82DD1A40)
+#define SET_PED_RAGDOLL_FROM_PLAYER UINT32_C(0x82DD5320)
+#define SET_PED_TO_RAGDOLL UINT32_C(0x82DD4150)
+#define GET_CLOCK_HOURS UINT32_C(0x82D5A6D8)
+#define TASK_VEHICLE_MISSION_PED_TARGET UINT32_C(0x82DE6610)
+#define SET_ENTITY_INVINCIBLE UINT32_C(0x82D78418)
+#define PLAY_PAIN UINT32_C(0x82D83168)
+#define SET_ENTITY_COORDS UINT32_C(0x82D78380)
+#define GET_PED_LAST_DAMAGE_BONE UINT32_C(0x82DD1DC8)
+#define CLEAR_PED_LAST_DAMAGE_BONE UINT32_C(0x82DD1E10)
 
 enum {
     MAX_INFECTED = 700, RURAL_LIMIT = 56, URBAN_LIMIT = 116, URBAN_GROUP_MAX = 100,
@@ -107,7 +122,9 @@ typedef struct {
     LszVector last_position;
     bool active, styled, owned, task_assigned, pursuit, story, original_motion, recovering;
     bool loner;  // V2.34: zombi solitario del campo; camina hacia el jugador y solo ataca de cerca
+    bool variant_ready, screamed;  // V2.61
     uint8_t transform_stage;
+    uint8_t variant;  // V2.61: ZV_* de zombie_variants.h
 } Infection;
 static Infection infected[MAX_INFECTED];
 typedef struct {
@@ -493,12 +510,19 @@ static void release_pursuer(Infection *entry, uint32_t time, bool live)
     entry->left_at = time;
 }
 
+static void prepare_variant(Infection *entry);
+static void note_paced(const Infection *entry);
+static unsigned paced_count;
+static uint32_t entry_player;
+
 static void resolve_infected(uint32_t time, uint32_t player)
 {
     const uint32_t walk = string_argument(unsteady_walk);
     const bool style_ready = CALL(ANIM_SET_LOADED, walk);
     unsigned active = 0;
     physical_count = 0;
+    paced_count = 0;
+    entry_player = player;
     unsigned i = 0;
     while (i < infection_count) {
         Infection *entry = &infected[i];
@@ -549,6 +573,8 @@ static void resolve_infected(uint32_t time, uint32_t player)
         ++physical_count;
         if (due(time, entry->ready)) entry->active = true;
         active += entry->active;
+        if (entry->active && !entry->variant_ready) prepare_variant(entry);
+        if (entry->active) note_paced(entry);
         if (entry->active) {
             if (CALL(PED_RAGDOLL_STATE, entry->id)) {
                 entry->task_assigned = entry->styled = false;
@@ -602,6 +628,8 @@ static void add_infection(uint32_t id, uint32_t ready, uint32_t target,
     entry->active = active;
     entry->transform_stage = 0;
     entry->styled = entry->pursuit = entry->original_motion = entry->recovering = entry->loner = false;
+    entry->variant_ready = entry->screamed = false;
+    entry->variant = 0;
     entry->task_assigned = target != 0;
     entry->owned = owned;
     entry->story = story;
@@ -667,34 +695,46 @@ static void update_transformations(uint32_t time, uint32_t player)
     }
 }
 
-static void walk_toward(uint32_t ped, uint32_t target)
+static void walk_toward(uint32_t ped, uint32_t target, uint32_t speed)
 {
     if (target) {
-        (void)CALL(TASK_GO_TO_ENTITY, ped, target, UINT32_MAX, lsz_float(1.1f),
-                   lsz_float(2.0f), 0, 0);
+        (void)CALL(TASK_GO_TO_ENTITY, ped, target, UINT32_MAX, lsz_float(1.1f), speed, 0, 0);
     } else {
         (void)CALL(TASK_WANDER_STANDARD, ped, lsz_float(10.0f), 10);
     }
     (void)CALL(KEEP_TASK, ped, 1);
 }
 
-static uint32_t spawn_at(LszVector position, bool unseen)
+static uint32_t spawn_at(LszVector position, bool unseen, uint32_t model)
 {
     uint32_t ground = 0;
     if (!CALL(GROUND_HEIGHT, position.x, position.y, position.z,
               (uint32_t)(uintptr_t)&ground, 0)) return 0;
     if (unseen && CALL(IS_SPHERE_VISIBLE, position.x, position.y, ground, lsz_float(2.0f))) return 0;
-    return CALL(CREATE_PED, 4, CIVILIAN_MODEL, position.x, position.y, ground, 0, 0, 0);
+    return CALL(CREATE_PED, 4, model, position.x, position.y, ground, 0, 0, 0);
 }
 
-static uint32_t spawn_civilian(uint32_t anchor, unsigned slot, bool unseen)
+static uint32_t spawn_place(uint32_t anchor, unsigned slot, bool unseen, uint32_t model)
 {
     const float side = (slot & 1u) ? 9.0f : -9.0f;
     static const float wave_offsets[] = {-34.0f, -41.0f, -48.0f, -55.0f};
     const float back = unseen ? wave_offsets[slot / 2u] : -16.0f;
     const LszVector position = VECTOR(LSZ_WAYPOINT_OFFSET, anchor, lsz_float(side),
                                       lsz_float(back), lsz_float(2.0f));
-    return spawn_at(position, unseen);
+    return spawn_at(position, unseen, model);
+}
+
+static uint32_t spawn_civilian(uint32_t anchor, unsigned slot, bool unseen)
+{
+    return spawn_place(anchor, slot, unseen, CIVILIAN_MODEL);
+}
+
+static uint32_t horde_model(bool city);
+
+/* V2.61: un zombi nuevo de la horda: puede salir gordito o policía (ver horde_model). */
+static uint32_t spawn_zombie(uint32_t anchor, unsigned slot)
+{
+    return spawn_place(anchor, slot, true, horde_model(local_limit == URBAN_LIMIT));
 }
 
 static bool load_civilians(void)
@@ -716,8 +756,8 @@ static void release_civilian_model(void)
 bool lsz_scene_cast(uint32_t *attacker, uint32_t *civilian)
 {
     if (!load_civilians()) return false;
-    if (!*attacker) *attacker = spawn_at((LszVector){lsz_float(1700),lsz_float(3260),lsz_float(48)}, false);
-    if (!*civilian) *civilian = spawn_at((LszVector){lsz_float(1681),lsz_float(3256),lsz_float(48)}, false);
+    if (!*attacker) *attacker = spawn_at((LszVector){lsz_float(1700),lsz_float(3260),lsz_float(48)}, false, CIVILIAN_MODEL);
+    if (!*civilian) *civilian = spawn_at((LszVector){lsz_float(1681),lsz_float(3256),lsz_float(48)}, false, CIVILIAN_MODEL);
     if (*attacker) (void)CALL(BLOCK_PED_EVENTS, *attacker, 1);
     if (*civilian) (void)CALL(BLOCK_PED_EVENTS, *civilian, 1);
     if (!*attacker || !*civilian) return false;
@@ -813,7 +853,7 @@ static void seed_pair(uint32_t time, uint32_t player)
     }
     if (!pair[0] || !pair[1]) return;
     add_infection(pair[0], time, pair[1], true, take_ownership(pair[0]), false);
-    walk_toward(pair[0], pair[1]);
+    walk_toward(pair[0], pair[1], lsz_float(2.0f));
     if (!seeded) {
         seeded = true;
         first_case_at = time;
@@ -838,13 +878,14 @@ static uint32_t find_civilian(uint32_t ped, uint32_t player, uint32_t preferred)
     return 0;
 }
 
-static void hit_window(uint32_t time, uint32_t ped, uint32_t vehicle)
+static void hit_window(uint32_t time, uint32_t ped, uint32_t vehicle, bool heavy)
 {
     if ((window_hit_started && !due(time, next_window_hit)) || !close_to(ped, vehicle, 2.8f)) return;
     for (unsigned window = 0; window < 4; ++window) {
         if (!CALL(IS_VEHICLE_WINDOW_INTACT, vehicle, window)) continue;
         (void)CALL(SMASH_VEHICLE_WINDOW, vehicle, window);
-        lsz_damage_hit(vehicle, 9 + window, 120);  // V2.57: el golpe también abolla esa puerta (DP_DOOR_FL + ventana)
+        // V2.57: el golpe también abolla esa puerta (DP_DOOR_FL + ventana). V2.61: el gordito pega más fuerte.
+        lsz_damage_hit(vehicle, 9 + window, heavy ? 300 : 120);
         next_window_hit = time + 1500;
         window_hit_started = true;
         break;
@@ -881,7 +922,7 @@ static void follow_across_map(uint32_t time, uint32_t player)
             if (!close_to(ped, player, 90.0f)) continue;
         } else {
             if (!load_civilians()) return;
-            ped = spawn_civilian(player, wave_spawn_slot++ % 8u, true);
+            ped = spawn_zombie(player, wave_spawn_slot++ % 8u);
             release_civilian_model();
             if (!ped) continue;
             entry->owned = true;
@@ -996,7 +1037,7 @@ static void spawn_urban_wave(uint32_t time, uint32_t player)
                 urban_wave.origin.z,
             };
             if (at_origin(player, position, 24.0f)) continue;
-            const uint32_t ped = spawn_at(position, true);
+            const uint32_t ped = spawn_at(position, true, horde_model(true));
             if (!ped) continue;
             urban_wave.used_cells[cell / 32u] |= mask;
             add_infection(ped, time, 0, true, true, false);
@@ -1035,7 +1076,7 @@ static void replenish_wave(uint32_t time, uint32_t player)
     }
     if (!wave_remaining || !infection_room() || !load_civilians()) return;
     for (unsigned spawned = 0; spawned < 2 && wave_remaining && infection_room(); ++spawned) {
-        const uint32_t ped = spawn_civilian(player, wave_spawn_slot++ % 8u, true);
+        const uint32_t ped = spawn_zombie(player, wave_spawn_slot++ % 8u);
         if (!ped) continue;
         add_infection(ped, time, 0, true, true, false);
         if (!--wave_remaining) next_stray = time + 11000;
@@ -1045,6 +1086,9 @@ static void replenish_wave(uint32_t time, uint32_t player)
 
 /* V2.60: el ruido del mecánico: durante 1,5 s los zombis oyen desde más lejos. */
 static uint32_t noise_until;
+
+#include "zombie_variants.h"
+
 void lsz_phase_noise(uint32_t time) { noise_until = time + 1500u; }
 
 /* V2.60: ¿hay un zombi encima del jugador (a menos de 4 m)? */
@@ -1082,7 +1126,8 @@ static void spread(uint32_t time, uint32_t player)
 
     const bool immune = infected_player == player;
     const uint32_t vehicle = hunting_player && !immune ? CALL(PED_VEHICLE, player, 0) : 0;
-    const float alert_range = !due(time, noise_until) ? 70.0f :  // V2.60: reparando hace ruido
+    const float alert_range = !due(time, scream_until) ? 90.0f :  // V2.61: grito del gritón
+                              !due(time, noise_until) ? 70.0f :  // V2.60: reparando hace ruido
                               local_limit == URBAN_LIMIT && vehicle &&
                               CALL(ENTITY_SPEED, vehicle) > lsz_float(12.0f) ? 64.0f : 33.0f;
     const unsigned existing = infection_count;
@@ -1097,6 +1142,8 @@ static void spread(uint32_t time, uint32_t player)
         if (!entry->active || !entry->id || entry->id == player ||
             entry->recovering || bite_in_progress(entry->id)) continue;
         const uint32_t ped = entry->id;
+        if (pepito_holding(ped)) continue;  // V2.61: Pepito espera en su borde
+        if (entry->variant == ZV_VOLANTE && volante_busy(ped, player)) continue;
         const bool city_group = entry->group != 0;
         const bool current_group = city_group && entry->group == urban_wave.id;
         if (!immune && current_group && !urban_wave.alerted && close_to(ped, player, alert_range)) {
@@ -1119,6 +1166,7 @@ static void spread(uint32_t time, uint32_t player)
                            close_to(ped, player, alert_range);
         const bool pursue_player = !immune && (entry->pursuit ||
                                   (hunting_player && alert && (!civilian || ped % 3u != 0)));
+        if (!immune && hunting_player && alert) griton_scream(time, entry, player);
         if (pursue_player && ped % 3u != 0 && !entry->pursuit && !entry->story && pursuit_count < PURSUERS) {
             entry->pursuit = true;
             entry->last_position = VECTOR(LSZ_GET_COORDS, ped, 1);
@@ -1131,14 +1179,15 @@ static void spread(uint32_t time, uint32_t player)
             entry->target = target;
             entry->task_assigned = true;
             entry->next_task = time + (city_group ? 8500u : 3500u);
-            if (pursue_player && !vehicle) {
+            if (pursue_player && !vehicle &&
+                (entry->variant != ZV_VELOCISTA || close_to(ped, player, 2.6f))) {
                 (void)CALL(TASK_COMBAT, ped, player, 0, 16);
                 (void)CALL(KEEP_TASK, ped, 1);
             } else {
-                walk_toward(ped, target);
+                walk_toward(ped, target, chase_speed(entry));  // V2.61: el velocista llega corriendo
             }
         }
-        if (pursue_player && vehicle) hit_window(time, ped, vehicle);
+        if (pursue_player && vehicle) hit_window(time, ped, vehicle, entry->variant == ZV_GORDITO);
     }
     scan_cursor = (scan_cursor + scan_limit) % existing;
     if (civilian_found || !anchor) {
@@ -1235,7 +1284,7 @@ static bool highway(uint32_t vehicle)
     return false;
 }
 
-static void manage_traffic(uint32_t player)
+static void manage_traffic(uint32_t time, uint32_t player)
 {
     for (unsigned i = 0; i < sizeof(leaving_drivers) / sizeof(*leaving_drivers); ++i) {
         const uint32_t driver = leaving_drivers[i];
@@ -1263,6 +1312,10 @@ static void manage_traffic(uint32_t player)
             continue;
         }
         const unsigned index = road_cursor++ % (sizeof(road_drivers) / sizeof(*road_drivers));
+        if (volante_driver(time, driver, car, player)) {  // V2.61: conductor infectado que embiste
+            road_drivers[index] = driver;
+            break;
+        }
         if (highway(car) && CALL(ENTITY_SPEED, car) < lsz_float(1.8f) && road_actions % 4 == 0) {
             (void)CALL(LEAVE_VEHICLE, driver, car, 0);
             leaving_drivers[index] = driver;
@@ -1574,9 +1627,9 @@ static void stray_zombie(uint32_t time, uint32_t player)
         const unsigned pick = wave_spawn_slot++ % 6u;
         const LszVector position = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(far_side[pick]),
                                           lsz_float(far_back[pick]), lsz_float(2.0f));
-        ped = spawn_at(position, true);
+        ped = spawn_at(position, true, horde_model(false));
     } else {
-        ped = spawn_civilian(player, wave_spawn_slot++ % 8u, true);
+        ped = spawn_zombie(player, wave_spawn_slot++ % 8u);
     }
     release_civilian_model();
     if (ped) {
@@ -1590,7 +1643,7 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
 {
     if (!infection_room() || !load_civilians()) return false;
     const LszVector position = VECTOR(LSZ_WAYPOINT_OFFSET, anchor, lsz_float(side), lsz_float(back), lsz_float(2.0f));
-    const uint32_t ped = spawn_at(position, false);
+    const uint32_t ped = spawn_at(position, false, CIVILIAN_MODEL);
     if (!ped) return false;
     add_infection(ped, time, player, true, true, false);
     lsz_trace_event("huida: zombi %08X sale al camino", (unsigned)ped);
@@ -1702,7 +1755,15 @@ bool lsz_phase_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(PLACE_VEHICLE, 0x3deec2d7) &&
            exact_code(RELEASE_VEHICLE, 0xf528a907) &&
            exact_code(SET_VEHICLE_ENGINE, 0x1c9f88fa) &&
-           exact_code(SET_VEHICLE_LOCKS, 0x0a46ee5e);
+           exact_code(SET_VEHICLE_LOCKS, 0x0a46ee5e) &&
+           exact_code(SET_PED_MAX_HEALTH, 0x02f07ac6) && exact_code(SET_ENTITY_HEALTH, 0x42c9c1d0) &&
+           exact_code(GET_ENTITY_HEALTH, 0x77717403) && exact_code(SET_PED_ARMOUR, 0x91a91291) &&
+           exact_code(SET_PED_CRITICAL_HITS, 0x762d158c) && exact_code(SET_PED_RAGDOLL_FROM_PLAYER, 0x7186a9b1) &&
+           exact_code(SET_PED_TO_RAGDOLL, 0x1d80ea59) && exact_code(GET_CLOCK_HOURS, 0x9b505a3f) &&
+           exact_code(TASK_VEHICLE_MISSION_PED_TARGET, 0x0cbd1134) &&
+           exact_code(SET_ENTITY_INVINCIBLE, 0xcb7cef18) && exact_code(PLAY_PAIN, 0x86ebe137) &&
+           exact_code(SET_ENTITY_COORDS, 0xa33a2dea) && exact_code(GET_PED_LAST_DAMAGE_BONE, 0x915915c0) &&
+           exact_code(CLEAR_PED_LAST_DAMAGE_BONE, 0x2f9c73df);
 }
 
 static void apply_world(void)
@@ -1736,6 +1797,7 @@ void lsz_phase_reset(void)
     urban_wave.remaining = urban_wave.id = 0;
     hunting_player = civilian_model_requested = window_hit_started = response_started = false;
     noise_until = 0;
+    variants_reset();
     seeded = false;
     radio_sound = -1;
     radio_vehicle = radio_retry = radio_candidate = radio_changed_at = 0;
@@ -1780,6 +1842,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     (void)CALL(SET_PARKED_DENSITY, lsz_float(0.08f));
     LSZ_STEP("fase: restringir jugador infectado");
     restrict_infected_player(time, player, full_tick);
+    if (player) pace_variants(player, hunting_player && infected_player != player);  // V2.61: cada fotograma
     if (!full_tick || !player) return;
     LSZ_STEP("fase: policia");
     suppress_police(player);
@@ -1808,6 +1871,8 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     if (!seeded) return;
     LSZ_STEP("fase: oleada urbana");
     spawn_urban_wave(time, player);
+    LSZ_STEP("fase: pepito");
+    update_pepito(time, player);
     LSZ_STEP("fase: refuerzos");
     if (work_due && !withdrew) {
         if (!response_started && time - first_case_at >= 45000u && active_target()) {
@@ -1823,7 +1888,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     if (work_due) {
         LSZ_STEP("fase: obreros, trafico, corredores");
         dismiss_construction_workers(player);
-        manage_traffic(player);
+        manage_traffic(time, player);
         if (hunting_player) civilian_runner(time, player);
         stray_zombie(time, player);
     }
@@ -1860,6 +1925,7 @@ void lsz_phase_pause(void)
         entry->styled = entry->original_motion = false;
     }
     release_civilian_model();
+    variants_pause();
     release_car_model();
     if (radio_vehicle && radio_on && CALL(LSZ_EXISTS, radio_vehicle)) {
         (void)CALL(RESTORE_RADIO_INDEX, last_radio_station);
