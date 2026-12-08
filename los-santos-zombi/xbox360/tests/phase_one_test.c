@@ -34,6 +34,7 @@
 #define SET_WANTED_MAX UINT32_C(0x82DB1140)
 #define CLEAR_WANTED UINT32_C(0x82DB0FE0)
 #define POLICE_IGNORE UINT32_C(0x82DB1178)
+#define ENABLE_DISPATCH UINT32_C(0x82D67FF0)
 #define GET_STATION UINT32_C(0x82D549A0)
 #define RESTORE_STATION UINT32_C(0x82D54B98)
 #define SET_VEHICLE_RADIO UINT32_C(0x82D6CEA8)
@@ -62,6 +63,7 @@ static bool city, urban_zone, fast_traffic, driving, contact, visible, civilian_
 static unsigned urban_alerts, urban_positions;
 static uint32_t urban_x[100], urban_y[100];
 static uint32_t station = 255, wanted_max = 5;
+static unsigned dispatch_state = 0x7FFEu, dispatch_bad; /* el juego empieza con los 14 servicios encendidos */
 static unsigned wanted_cleared, playing, stopped, released, cars, density_calls, traffic_calls;
 static bool road_ready;
 static unsigned wrecked_windows, dirt_calls, crash_damage;
@@ -105,6 +107,11 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
     case GET_WANTED_MAX: return wanted_max;
     case SET_WANTED_MAX: return wanted_max = args[0];
     case CLEAR_WANTED: return ++wanted_cleared;
+    case ENABLE_DISPATCH:
+        if (args[0] < 1 || args[0] > 14) ++dispatch_bad;
+        else if (args[1]) dispatch_state |= 1u << args[0];
+        else dispatch_state &= ~(1u << args[0]);
+        return 0;
     case POLICE_IGNORE: return ignore = args[1] != 0;
     case GET_STATION: return station;
     case RESTORE_STATION: return station = args[0];
@@ -306,6 +313,7 @@ static void *run(void *arg)
     lsz_phase_begin(1000);
     tick(1001);
     assert(cops_off == 1 && wanted_max == 0 && ignore && wanted_cleared >= 1);
+    assert(dispatch_state == 0 && !dispatch_bad);
     driving = true;
     station = 5;
     tick(2100);
@@ -376,6 +384,7 @@ static void *run(void *arg)
     assert(cars == 1);
     lsz_phase_pause();
     assert(wanted_max == 5 && !ignore);
+    assert(dispatch_state == 0x7FFEu && !dispatch_bad);
     assert(cops_on == 1 && scenario_on == 3);
     lsz_phase_pause();
     assert(cops_on == 1 && scenario_on == 3);

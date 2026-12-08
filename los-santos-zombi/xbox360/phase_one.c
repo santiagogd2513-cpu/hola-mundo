@@ -38,6 +38,7 @@
 #define CONSTRUCTION_SCENARIO_ON UINT32_C(0x82E0A380)
 #define PLAYER_ID UINT32_C(0x82DB1EA8)
 #define SET_PLAYER_DISPATCH UINT32_C(0x82DB0F20)
+#define ENABLE_DISPATCH_SERVICE UINT32_C(0x82D67FF0)
 #define SET_RANDOM_COPS UINT32_C(0x82DAEEF8)
 #define SET_SCENARIO_COPS UINT32_C(0x82DAEF58)
 #define SET_ROAD_COPS UINT32_C(0x82DAEF40)
@@ -1313,6 +1314,13 @@ static void update_radio(uint32_t time, uint32_t player)
     }
 }
 
+/* Servicios de emergencia del juego (1-14): patrullas, helicópteros, bomberos, SWAT, ambulancias, motos,
+ * bloqueos, pandillas, barcos y ejército. En el apocalipsis no viene nadie a recoger a los muertos. */
+static void set_emergency_dispatch(uint32_t enabled)
+{
+    for (uint32_t service = 1; service < 15; ++service) (void)CALL(ENABLE_DISPATCH_SERVICE, service, enabled);
+}
+
 static void suppress_police(uint32_t player)
 {
     const uint32_t index = CALL0(PLAYER_ID);
@@ -1322,6 +1330,7 @@ static void suppress_police(uint32_t player)
         (void)CALL(SET_RANDOM_COPS, 0);
         (void)CALL(SET_SCENARIO_COPS, 0);
         (void)CALL(SET_ROAD_COPS, 0);
+        set_emergency_dispatch(0);
         police_player = UINT32_MAX;
         police_suppressed = true;
     }
@@ -1656,6 +1665,8 @@ bool lsz_phase_signatures(bool (*exact_code)(uint32_t, uint32_t))
            exact_code(GET_WANTED_MAX, 0xa26a1164) &&
            exact_code(POLICE_IGNORE_PLAYER, 0x75ba11e6) &&
            exact_code(SET_PLAYER_DISPATCH, 0x2306cbb0) &&
+           exact_code(ENABLE_DISPATCH_SERVICE, 0x322203fa) &&
+           exact_code(ENABLE_DISPATCH_SERVICE + 0x20, 0x575c4936) &&
            exact_code(GET_SOUND_ID, 0x959122b9) &&
            exact_code(RELEASE_SOUND_ID, 0x6f48981e) &&
            exact_code(PLAY_FRONTEND_SOUND, 0x70a9d813) &&
@@ -1757,6 +1768,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     update_radio(time, player);
     if (time - next_police_scan >= 1500u) {
         next_police_scan = time;
+        set_emergency_dispatch(0); /* por si una misión del juego los vuelve a encender */
         disperse_cops(player);
     }
     if (!due(time, seed_at)) return;
@@ -1840,6 +1852,7 @@ void lsz_phase_pause(void)
         (void)CALL(SET_RANDOM_COPS, 1);
         (void)CALL(SET_SCENARIO_COPS, 1);
         (void)CALL(SET_ROAD_COPS, 1);
+        set_emergency_dispatch(1);
         const uint32_t index = CALL0(PLAYER_ID);
         (void)CALL(SET_PLAYER_DISPATCH, index, 1);
         (void)CALL(POLICE_IGNORE_PLAYER, index, 0);
