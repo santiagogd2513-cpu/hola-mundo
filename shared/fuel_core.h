@@ -261,6 +261,15 @@ FUEL_FN void fuel_set_percent(uint32_t car, unsigned percent)
 
 FUEL_FN void fuel_new_vehicle(uint32_t car) { fuel_set_percent(car, 100); }
 
+/* Fuga (tanque dañado, shared/damage_core.h): quita diezmilésimas del tanque si el vehículo ya tiene gasolina contada. */
+FUEL_FN void fuel_leak(uint32_t car, unsigned ten_thousandths)
+{
+    uint32_t *level = (fuel.configured && car) ? fuel_slot(car, false) : 0;
+    if (!level) return;
+    uint32_t amount = ten_thousandths * (FUEL_FULL / 10000u);
+    *level = *level > amount ? *level - amount : 0;
+}
+
 FUEL_FN void fuel_consume(uint32_t time, uint32_t ped)
 {
     uint32_t car = ped ? CALL(FN_VEHICLE_IN, ped, 0) : 0;

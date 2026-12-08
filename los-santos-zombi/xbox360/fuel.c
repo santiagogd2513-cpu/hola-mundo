@@ -35,6 +35,8 @@ void lsz_fuel_pause(void)
 
 void lsz_fuel_set(uint32_t car, unsigned percent) { fuel_set_percent(car, percent); }
 
+void lsz_fuel_leak(uint32_t car, unsigned ten_thousandths) { fuel_leak(car, ten_thousandths); }
+
 bool lsz_fuel_prompting(void) { return fuel.prompting; }
 
 void lsz_fuel_update(uint32_t time, uint32_t player)

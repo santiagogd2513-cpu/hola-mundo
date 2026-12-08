@@ -1,4 +1,23 @@
-# Los Santos Zombi V2.56
+# Los Santos Zombi V2.57
+
+**V2.57:** **daño por piezas** (`xbox360/damage.c`, con el núcleo compartido `shared/damage_core.h`, el mismo esquema
+que la gasolina). Cada auto lleva la vida de 16 piezas: motor, radiador, batería, transmisión, tanque, 4 ruedas,
+4 puertas, capó, baúl y ventanas. El daño sale de lo que hace el juego: lo hundido en el punto de cada pieza, puertas
+arrancadas, ruedas reventadas, ventanas rotas y la vida del motor y del tanque; los golpes al motor también dañan el
+radiador, la batería y la transmisión, y los zombis que rompen una ventana abollan esa puerta. Los autos que encuentras
+ya traen desgaste por dentro.
+- **Efectos** (en el auto que manejas): radiador malo, el motor se recalienta y pierde vida; motor en cero, el auto
+  muere; batería débil, cuesta arrancar y las luces parpadean (muerta: no arranca); transmisión mala, velocidad máxima
+  de 28, 15 o 6 m/s y tirones; tanque dañado, gotea gasolina; rueda sin vida, revienta y queda en el rin.
+- **Mantener X dentro del auto:** dibujo desde arriba con cada pieza en verde, amarillo o rojo (gris si no la tiene)
+  y la lista de las piezas internas en %.
+- **Cambiar piezas:** con una puerta, capó, baúl, llanta o rin en las manos, junto a esa pieza dañada de un auto
+  quieto y vacío, mantener X 1,5 s la pone (la pieza se gasta). No se ofrece en el auto del que la acabas de quitar.
+  TU0 no tiene cómo arreglar una sola puerta: se arregla el auto entero y en el mismo fotograma se vuelve a romper lo
+  demás (puertas, ruedas, ventanas, vida del motor y del tanque exactas; las abolladuras se vuelven a hacer con golpes
+  en los mismos puntos, así que la forma puede cambiar un poco). Las ruedas sí tienen arreglo propio.
+- Sin probar en la consola. Por ajustar con el registro: la fuerza de los golpes que rehacen las abolladuras, las
+  luces (SET_VEHICLE_LIGHTS) y si la batería deja el motor apagado de verdad.
 
 **V2.56:** durante el apocalipsis ya no llegan servicios de emergencia. El mod apaga los 14 del juego: patrullas,
 helicópteros, bomberos, SWAT, ambulancias, bloqueos, barcos, ejército y demás. Los vuelve a apagar cada 1,5 s y los

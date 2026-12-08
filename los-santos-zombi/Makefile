@@ -5,8 +5,9 @@ BUILD_DIR ?= build
 
 .PHONY: test test-sandy test-push
 
-test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test $(BUILD_DIR)/escape_test test-sandy
+test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test $(BUILD_DIR)/damage_test $(BUILD_DIR)/escape_test test-sandy
 	"$(abspath $(BUILD_DIR)/fuel_test)"
+	"$(abspath $(BUILD_DIR)/damage_test)"
 	"$(abspath $(BUILD_DIR)/escape_test)"
 	"$(abspath $(BUILD_DIR)/survival_test)"
 	"$(abspath $(BUILD_DIR)/pickup_hold_test)"
@@ -27,6 +28,10 @@ $(BUILD_DIR)/parkour_test: xbox360/tests/parkour_test.c xbox360/parkour.h xbox36
 $(BUILD_DIR)/fuel_test: xbox360/tests/fuel_test.c ../shared/fuel_core.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
+
+$(BUILD_DIR)/damage_test: xbox360/tests/damage_test.c ../shared/damage_core.h
+	mkdir -p $(BUILD_DIR)
+	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -lm -o $@
 
 $(BUILD_DIR)/escape_test: xbox360/tests/escape_test.c xbox360/escape.c xbox360/phase_one.h xbox360/travel_audio.h
 	mkdir -p $(BUILD_DIR)

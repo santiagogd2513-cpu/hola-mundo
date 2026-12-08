@@ -275,6 +275,7 @@ static void story_world_reset(void)
     lsz_phase_reset();
     lsz_refuge_reset();
     lsz_fuel_reset();
+    lsz_damage_reset();
     lsz_escape_reset();
     story_id = 0;
 }
@@ -385,6 +386,8 @@ static void game_frame(uint32_t time)
             lsz_refuge_update(time, player, false);
             LSZ_STEP("corto: gasolina");
             lsz_fuel_update(time, player);
+            LSZ_STEP("corto: danio por piezas");
+            lsz_damage_update(time, player);
             LSZ_STEP("corto: huida");
             lsz_escape_update(time, player, &chop, family);
         }
@@ -405,6 +408,7 @@ static void game_frame(uint32_t time)
             lsz_phase_pause();
             lsz_refuge_pause();
             lsz_fuel_pause();
+            lsz_damage_pause();
             lsz_escape_pause();
         }
         if (arrival_scene.camera || exploring) {
@@ -506,6 +510,8 @@ static void game_frame(uint32_t time)
         lsz_refuge_update(time, player, true);
         LSZ_STEP("brote: gasolina");
         lsz_fuel_update(time, player);
+        LSZ_STEP("brote: danio por piezas");
+        lsz_damage_update(time, player);
         LSZ_STEP("brote: huida");
         lsz_escape_update(time, player, &chop, family);
         LSZ_STEP("brote: fin del fotograma");
@@ -546,6 +552,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
         lsz_phase_reset();
         lsz_refuge_reset();
         lsz_fuel_reset();
+        lsz_damage_reset();
         lsz_escape_reset();
         story_known = story_id = story_ready_at = story_next = 0;
         dlc_reported = false;
@@ -605,7 +612,7 @@ static bool code_matches(void)
            exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) && exact_code(SCENE_CINEMATIC_MODE, 0xc44e23fe) &&
            exact_code(SCENE_CINEMATIC_RENDERING, 0x599cbfdf) &&
            exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
-           lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
+           lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_damage_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
            exact_code(STAT_SET_INT, 0xf663ad25) && exact_code(STAT_GET_INT, 0x915915c0) &&
            exact_code(IS_DLC_PRESENT, 0x52b0ba1c) && exact_code(DLC_VEHICLE_COUNT, 0x1a36487a) &&
            exact_code(GET_PLAYER_GROUP, 0x23a4076e) && exact_code(SET_PED_AS_GROUP_MEMBER, 0x8abe1935) &&

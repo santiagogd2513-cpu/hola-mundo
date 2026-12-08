@@ -59,6 +59,19 @@ void lsz_fuel_pause(void);
 void lsz_fuel_set(uint32_t car, unsigned percent);
 bool lsz_fuel_prompting(void);
 void lsz_fuel_update(uint32_t time, uint32_t player);
+/* V2.57: fuga del tanque dañado, en diezmilésimas del tanque. */
+void lsz_fuel_leak(uint32_t car, unsigned ten_thousandths);
+
+/* V2.57: daño por piezas (damage.c, con shared/damage_core.h). */
+bool lsz_damage_signatures(bool (*exact_code)(uint32_t, uint32_t));
+void lsz_damage_reset(void);
+void lsz_damage_pause(void);
+void lsz_damage_update(uint32_t time, uint32_t player);
+/* Con una pieza en las manos (kind: 1 puerta, 2 capó, 3 baúl, 4 rueda) junto a car: 0 nada que reparar,
+ * 1 reparando o avisando (X es del daño), 2 reparada (la pieza se gastó; wheel: rueda del juego cambiada o -1). */
+int lsz_damage_repair(uint32_t time, uint32_t player, uint32_t car, unsigned kind, bool x_down, int *wheel);
+/* Golpe a una pieza (enum DamagePart de shared/damage_core.h; 15: ventanas). */
+void lsz_damage_hit(uint32_t car, unsigned part, unsigned amount);
 
 /* V2.46: un zombi que persigue al jugador, a [side, back] metros del vehículo anchor (phase_one.c). */
 bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back);

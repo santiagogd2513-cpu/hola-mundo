@@ -284,6 +284,14 @@ LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count
     return (LszVector){0x44d5c666, 0x454b8000, 0x42246666};
 }
 
+static unsigned damage_hits;
+void lsz_damage_hit(uint32_t car, unsigned part, unsigned amount)
+{
+    (void)car;
+    assert(part >= 9 && part <= 12 && amount > 0);
+    ++damage_hits;
+}
+
 void lsz_show(const uint16_t *message)
 {
     assert(message);

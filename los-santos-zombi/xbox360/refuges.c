@@ -104,6 +104,9 @@ static uint32_t yard_objects[YARD_STOCK];
 static unsigned yard_request = YARD_STOCK;
 static bool exit_settling;
 static uint32_t carried, carrier, interaction_player, exit_settle_at;
+/* V2.57: el auto del que salió la pieza que cargas (no se ofrece volver a ponérsela) y el auto más cercano para
+ * cambiar piezas con daño (shared/damage_core.h). */
+static uint32_t spare_source, spare_car, next_spare_check;
 static Pickup focused;
 static LszPickupHold hold;
 static uint32_t nearby_truck;
@@ -853,6 +856,7 @@ static bool pick_up(uint32_t player, uint32_t object)
     }
     carried = object;
     carrier = player;
+    spare_source = 0;
     for (unsigned i = 0; i < DROPPED_MAX; ++i) if (dropped[i] == object) dropped[i] = 0;
     for (unsigned i = 0; i < YARD_STOCK; ++i) {
         if (yard_objects[i] == object) {
@@ -958,6 +962,46 @@ static void roll_vehicle(uint32_t car)
     (void)CALL(ROTATE_ENTITY, car, 0, 0, heading, 2, 1);
     (void)CALL(GROUND_VEHICLE, car);
     lsz_show(u"Los Santos Zombi: vehículo enderezado");
+}
+
+/* V2.57: qué arregla la pieza que cargas (1 puerta, 2 capó, 3 baúl, 4 rueda; 0 nada). */
+static unsigned spare_kind(uint32_t object)
+{
+    const uint32_t model = CALL(ENTITY_MODEL, object);
+    static const uint8_t kinds[][2] = {{4, 1}, {5, 2}, {6, 3}, {7, 4}, {8, 4}};
+    for (unsigned i = 0; i < sizeof kinds / sizeof *kinds; ++i)
+        if (model_hash(salvage_models[kinds[i][0]]) == model) return kinds[i][1];
+    return 0;
+}
+
+/* V2.57: con un repuesto en las manos junto a la pieza dañada de un auto, mantener X la cambia.
+ * Devuelve true si X es de la reparación en este fotograma. */
+static bool spare_tick(uint32_t time, uint32_t player, bool x_down)
+{
+    const unsigned kind = spare_kind(carried);
+    if (!kind) return false;
+    if (!next_spare_check || due(time, next_spare_check)) {
+        const LszVector here = VECTOR(LSZ_GET_COORDS, player, 1);
+        spare_car = CALL(CLOSEST_VEHICLE, here.x, here.y, here.z, lsz_float(4.5f), 0, 70);
+        if (spare_car == spare_source || !empty_car(spare_car, lsz_float(0.8f), true)) spare_car = 0;
+        next_spare_check = time + 200;
+    }
+    if (!spare_car) return false;
+    int wheel = -1;
+    const int result = lsz_damage_repair(time, player, spare_car, kind, x_down, &wheel);
+    if (result != 2) return result == 1;
+    if (wheel >= 0) {
+        StrippedVehicle *state = stripped_vehicle(spare_car, false);
+        if (state) state->removed_rims &= ~wheel_bit((unsigned)wheel);
+    }
+    lsz_trace_event("piezas: repuesto %08X puesto en %08X (tipo %u)", (unsigned)carried, (unsigned)spare_car, kind);
+    uint32_t object = carried;
+    carried = 0;
+    carry_stop_clip();
+    (void)CALL(DETACH, object, 1, 0);
+    (void)CALL(DELETE_OBJECT, (uintptr_t)&object);
+    next_spare_check = time + 600;
+    return true;
 }
 
 static bool same_pickup(Pickup a, Pickup b)
@@ -1107,6 +1151,7 @@ static bool take_panel(uint32_t player, Pickup target, LszVector at, const Remov
     }
     removal.object = carried = object;
     carrier = player;
+    spare_source = target.entity;
     lsz_show(take_text);
     return true;
 }
@@ -1330,6 +1375,11 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
             next_focus = time;
             return;
         }
+        if (spare_tick(time, player, x_down)) {
+            lsz_pickup_hold_reset(&hold);
+            next_focus = time;
+            return;
+        }
     }
     // V2.52: Y mantenida en el baul o el capo empuja. Como con X y las piezas, en esa zona se
     // desactiva la accion de subirse (23) para que Franklin no intente entrar al auto.
@@ -1474,6 +1524,7 @@ void lsz_refuge_reset(void)
     level = FLOOR;
     lsz_pickup_hold_reset(&hold);
     carried = 0;
+    spare_source = spare_car = next_spare_check = 0;
     last_buttons = 0;
     initialized = false;
     changed = false;

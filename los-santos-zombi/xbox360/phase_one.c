@@ -844,6 +844,7 @@ static void hit_window(uint32_t time, uint32_t ped, uint32_t vehicle)
     for (unsigned window = 0; window < 4; ++window) {
         if (!CALL(IS_VEHICLE_WINDOW_INTACT, vehicle, window)) continue;
         (void)CALL(SMASH_VEHICLE_WINDOW, vehicle, window);
+        lsz_damage_hit(vehicle, 9 + window, 120);  // V2.57: el golpe también abolla esa puerta (DP_DOOR_FL + ventana)
         next_window_hit = time + 1500;
         window_hit_started = true;
         break;
