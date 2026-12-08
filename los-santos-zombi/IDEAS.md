@@ -56,6 +56,19 @@ Los Santos Zombi y Aether 360.
 - Aviso de colores (verde, amarillo, rojo) como el de los autos.
 - Comprobar qué edificios de Paleto tienen interior en TU0 (quizá el sheriff no). Ventanas y techo, después.
 
+## Variantes de zombis (LSZ)
+La mayoría siguen normales; las variantes salen de vez en cuando.
+- **Kamikaze:** desde un monte, puente o techo se lanza hacia el jugador; si sobrevive a la caída se levanta y
+  sigue. Desde un puente, sobre el auto (le baja la vida al motor). Lo más delicado: cómo trata el juego la caída.
+- **Gordito:** modelos gordos del juego; lento, aguanta el doble, no se deja empujar y pega más fuerte a las
+  puertas. Algo comunes.
+- **Velocista** (Exterminio): mucho más rápido, aguanta menos; raros (1 de cada 15-20), sobre todo de noche.
+- **Al volante:** si el conductor se infecta y no se baja, embiste al jugador o a cualquier NPC, acelerando hasta
+  chocar; si sobrevive, se baja tambaleando.
+- **Gritón:** al ver al jugador grita y atrae a los zombis cercanos. Raro. Sonido hecho por el autor
+  (`Sounds\`); texto para el generador en el chat del 2026-12-08.
+- **Acorazado:** policías y soldados infectados con chaleco y casco; solo la cabeza les hace daño de verdad.
+
 ## La niñera (LSZ y Aether, compartida)
 - A pie detrás del remolque de autos, mantener X: baja una rampa (objeto pegado al remolque, animado por el mod).
 - Los autos que suben se amarran al primer espacio libre del piso de abajo; lleno, mantener X pasa la rampa al
