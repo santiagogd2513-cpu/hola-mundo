@@ -16,6 +16,21 @@ Los Santos Zombi y Aether 360.
   (aún dan guerra) o rojo (piden clemencia). Camiones: dibujo más largo con más ruedas y el remolque aparte.
 - Reparar con las piezas del sistema de refugios: llevar una rueda, puerta o capó y mantener X junto a la pieza
   mala; el motor se arregla a medias con chatarra.
+- **Piezas internas (bajo el capó), en una lista junto al dibujo:**
+  - Motor: pierde fuerza, tose y echa humo; en cero, el auto muere.
+  - Radiador (con mangueras): recalienta, humo blanco y el motor baja más rápido (los zombis del capó lo tapan).
+  - Batería (con la computadora): cuesta arrancar (varios intentos), luces que parpadean; en cero no arranca.
+  - Transmisión: no pasa de cierta velocidad y da tirones.
+  - Repuestos de autos abandonados: abrir el capó y mantener X (Trevor los arranca a la fuerza).
+  - Motor perdido: abandonar el auto, o trasplante de motor solo en un refugio (minijuego largo, motor traído en
+    la volqueta).
+- **Tanque de gasolina** (el juego ya le da vida propia):
+  - Amarillo: gotea aunque esté quieto. Rojo: gotea rápido y una chispa (choque fuerte, disparo, roce) lo prende:
+    aviso «¡Fuego en el tanque! ¡Bájate!» y unos segundos antes de explotar (el fuego lo hace el juego; medir el
+    tiempo en la consola para ajustar el aviso).
+  - Parche en la calle (aguja con RT): de rojo a amarillo, nunca a verde.
+  - Cambio: sacar el tanque de un auto abandonado (Franklin y Michael lo vacían primero; Trevor lo arranca y puede
+    saltar una chispa que prende ese auto), ponerlo con 2 correas y la manguera; llega vacío.
 - **Minijuego del mecánico (solo al reparar; quitar piezas sigue como hoy, a la fuerza):**
   - Uno distinto por pieza (aprobado):
     - Rueda: 5 tuercas en estrella, girando el stick derecho; fuera de orden, queda floja (amarilla).
