@@ -67,11 +67,19 @@ bool lsz_damage_signatures(bool (*exact_code)(uint32_t, uint32_t));
 void lsz_damage_reset(void);
 void lsz_damage_pause(void);
 void lsz_damage_update(uint32_t time, uint32_t player);
-/* Con una pieza en las manos (kind: 1 puerta, 2 capó, 3 baúl, 4 rueda) junto a car: 0 nada que reparar,
- * 1 reparando o avisando (X es del daño), 2 reparada (la pieza se gastó; wheel: rueda del juego cambiada o -1). */
+/* V2.60: el mecánico (shared/mechanic_core.h). Con una pieza en las manos (kind: 1 puerta, 2 capó, 3 baúl,
+ * 4 rueda) junto a car: 0 nada que reparar, 1 aviso o minijuego en marcha (los botones son del mecánico),
+ * 2 reparada (la pieza se gastó; wheel: rueda del juego cambiada o -1). */
 int lsz_damage_repair(uint32_t time, uint32_t player, uint32_t car, unsigned kind, bool x_down, int *wheel);
 /* Golpe a una pieza (enum DamagePart de shared/damage_core.h; 15: ventanas). */
 void lsz_damage_hit(uint32_t car, unsigned part, unsigned amount);
+/* true mientras el taller o un minijuego tienen el mando (refuges.c se aparta). */
+bool lsz_damage_busy(void);
+/* V2.60: para el mecánico. */
+bool lsz_refuge_carrying(void);
+bool lsz_refuge_home_near(uint32_t player);
+void lsz_phase_noise(uint32_t time);
+bool lsz_phase_zombie_near(uint32_t player);
 
 /* V2.46: un zombi que persigue al jugador, a [side, back] metros del vehículo anchor (phase_one.c). */
 bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float side, float back);

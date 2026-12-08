@@ -16,7 +16,7 @@
  *   - tanque dañado: gotea gasolina (DAMAGE_LEAK, si el que incluye tiene sistema de gasolina) y aviso de fuego;
  *   - rueda en cero: revienta y queda en el rin.
  * Mantener X dentro del vehículo: dibujo desde arriba con cada pieza en verde, amarillo o rojo, y la lista de las
- * piezas internas. A pie, con una pieza en las manos junto a la pieza mala: damage_repair_tick() (mantener X).
+ * piezas internas. Las reparaciones (minijuegos del mecánico) están en shared/mechanic_core.h.
  *
  * Reparación de puertas, capó y baúl: TU0 no tiene cómo arreglar una sola. Se arregla el auto entero y en el mismo
  * fotograma (no se llega a dibujar) se vuelve a romper lo demás: puertas, ventanas, ruedas, vida del motor y del
@@ -140,6 +140,7 @@ typedef struct {
     uint16_t health[DP_COUNT];
     DamageVec probe[DAMAGE_PROBES];
     uint16_t probe_ok;          // bit por punto con hueso
+    int16_t dent_base[DAMAGE_PROBES];  // abolladura que ya había al reparar esa pieza (no cuenta de nuevo)
     int32_t last_engine;        // vida del motor del juego en la última lectura
     uint8_t windows_total;
 } DamageCar;
@@ -154,10 +155,6 @@ static struct {
     bool cranking, crank_fails, lights_off, jerk_off;
     /* transmisión */
     uint32_t speed_capped;
-    /* reparación */
-    uint32_t repair_car, repair_since;
-    int repair_part;
-    uint32_t next_prompt;
 } damage;
 
 /* ---------------------------------------------------------------- utilidades sin coma flotante */
@@ -230,7 +227,6 @@ DAMAGE_FN void damage_reset(void)
     for (unsigned i = 0; i < sizeof damage; ++i) ((unsigned char *)&damage)[i] = 0;
     damage.configured = damage.enabled = true;
     damage.seed = UINT32_C(0x2545f491);
-    damage.repair_part = -1;
 }
 
 DAMAGE_FN bool damage_supported(uint32_t car)
@@ -252,6 +248,13 @@ DAMAGE_FN int32_t damage_dent(uint32_t car, const DamageVec *at)
 {
     DamageVec d = DVEC(DN_DEFORMATION, car, at->x, at->y, at->z);
     return damage_abs(damage_scaled(d.x, 10)) + damage_abs(damage_scaled(d.y, 10)) + damage_abs(damage_scaled(d.z, 10));
+}
+
+/* Abolladura nueva en un punto: lo que se hundió desde la última reparación de esa pieza. */
+DAMAGE_FN int32_t damage_dent_new(uint32_t car, const DamageCar *s, int probe)
+{
+    int32_t dent = damage_dent(car, &s->probe[probe]) - s->dent_base[probe];
+    return dent < 0 ? 0 : dent;
 }
 
 DAMAGE_FN unsigned damage_windows_intact(uint32_t car, unsigned *total)
@@ -332,10 +335,10 @@ DAMAGE_FN void damage_scan(DamageCar *s)
     for (unsigned p = 0; p < DP_COUNT; ++p) {
         int probe = damage_probe_of[p];
         if (probe < 0 || !(s->probe_ok & (1u << probe))) continue;
-        damage_lower(s, (int)p, DAMAGE_FULL - damage_dent(car, &s->probe[probe]) * 4);  // 25 cm: en cero
+        damage_lower(s, (int)p, DAMAGE_FULL - damage_dent_new(car, s, probe) * 4);  // 25 cm: en cero
     }
     // Capó: también los golpes en el parachoques (el hueso del capó está en la bisagra).
-    if (s->probe_ok & (1u << PR_BUMPER_F)) damage_lower(s, DP_HOOD, DAMAGE_FULL - damage_dent(car, &s->probe[PR_BUMPER_F]) * 3);
+    if (s->probe_ok & (1u << PR_BUMPER_F)) damage_lower(s, DP_HOOD, DAMAGE_FULL - damage_dent_new(car, s, PR_BUMPER_F) * 3);
     for (unsigned w = 0; w < 4; ++w) {
         if (s->health[DP_WHEEL_LF + w] == DAMAGE_MISSING) continue;
         if (CALL(DN_IS_TYRE_BURST, car, (uint32_t)damage_game_index[DP_WHEEL_LF + w], 0))
@@ -610,82 +613,20 @@ DAMAGE_FN void damage_fix_only(DamageCar *s, int part)
     DAMAGE_LOG("danio: arreglada solo la pieza %d (truco del arreglo completo)", part);
 }
 
-DAMAGE_FN void damage_repair(DamageCar *s, int part)
+/* Deja una pieza externa con la vida health (1000: como nueva; menos si el trabajo quedó flojo). */
+DAMAGE_FN void damage_repair(DamageCar *s, int part, unsigned health)
 {
     if (part >= DP_WHEEL_LF && part <= DP_WHEEL_RR) {
         CALL(DN_TYRE_FIXED, s->car, (uint32_t)damage_game_index[part]);  // la rueda sí tiene arreglo propio
     } else {
         damage_fix_only(s, part);
     }
-    s->health[part] = DAMAGE_FULL;
-}
-
-/*
- * A pie, con una pieza en las manos. kind: 1 puerta, 2 capó, 3 baúl, 4 rueda (0: nada que sirva).
- * at: posición del personaje (bits de float); car: el vehículo más cercano. Devuelve 0 si no hay a qué ponerle la
- * pieza (que el sistema de refugios siga con lo suyo), 1 si se está reparando o se muestra el aviso, 2 al terminar
- * (la pieza se gastó: el que llama la quita de las manos).
- */
-DAMAGE_FN int damage_repair_tick(uint32_t time, uint32_t car, DamageVec at, unsigned kind, bool x_down)
-{
-    damage.now = time;
-    if (!damage.enabled || !kind || !car || !CALL(DN_EXISTS, car)) { damage.repair_since = 0; return 0; }
-    DamageCar *s = damage_slot(car, true);
-    if (!s) return 0;
-    DamageVec local = DVEC(DN_WORLD_TO_LOCAL, car, at.x, at.y, at.z);
-    int32_t lx = damage_scaled(local.x, 4), ly = damage_scaled(local.y, 4);
-    int best = -1;
-    int32_t best_d = 26 * 26;  // 1,6 m, en dieciseisavos
-    for (int p = 0; p < DP_COUNT; ++p) {
-        int probe = damage_probe_of[p];
-        bool fits = (kind == 1 && p >= DP_DOOR_FL && p <= DP_DOOR_RR) || (kind == 2 && p == DP_HOOD) ||
-                    (kind == 3 && p == DP_TRUNK) || (kind == 4 && p >= DP_WHEEL_LF && p <= DP_WHEEL_RR);
-        if (!fits || probe < 0 || !(s->probe_ok & (1u << probe))) continue;
-        if (s->health[p] == DAMAGE_MISSING || s->health[p] >= DAMAGE_FULL) continue;
-        int32_t dx = damage_scaled(s->probe[probe].x, 4) - lx, dy = damage_scaled(s->probe[probe].y, 4) - ly;
-        int32_t d = dx * dx + dy * dy;
-        if (d < best_d) { best_d = d; best = p; }
-    }
-    if (best < 0) { damage.repair_since = 0; return 0; }
-    CALL(DN_DISABLE_CONTROL, 0, 22, 1);  // que X no salte
-    if (best != damage.repair_part || car != damage.repair_car) {
-        damage.repair_part = best;
-        damage.repair_car = car;
-        damage.repair_since = 0;
-    }
-    if (!x_down) {
-        damage.repair_since = 0;
-        if (damage_due(damage.next_prompt)) {
-            char text[96];
-            unsigned n = 0;
-            damage_append(text, &n, sizeof text, "Mantén ~INPUT_JUMP~ para cambiar: ");
-            damage_append(text, &n, sizeof text, damage_names[best]);
-            damage_help(text, false);
-            damage.next_prompt = time + 120;
-        }
-        return 1;
-    }
-    if (!damage.repair_since) damage.repair_since = time ? time : 1;
-    if (time - damage.repair_since < DAMAGE_REPAIR_MS) {
-        if (damage_due(damage.next_prompt)) {
-            char text[64];
-            unsigned n = 0;
-            damage_append(text, &n, sizeof text, "Cambiando: ");
-            damage_append_number(text, &n, sizeof text, (time - damage.repair_since) * 100u / DAMAGE_REPAIR_MS);
-            damage_append(text, &n, sizeof text, " %");
-            damage_help(text, false);
-            damage.next_prompt = time + 120;
-        }
-        return 1;
-    }
-    damage_repair(s, best);
-    damage.repair_since = 0;
-    char text[64];
-    unsigned n = 0;
-    damage_append(text, &n, sizeof text, damage_names[best]);
-    damage_append(text, &n, sizeof text, ": como nueva.");
-    damage_help(text, true);
-    return 2;
+    // Lo hundido que quede en su punto ya no cuenta (la rueda no endereza la carrocería; el arreglo completo sí).
+    int probe = damage_probe_of[part];
+    if (probe >= 0 && (s->probe_ok & (1u << probe))) s->dent_base[probe] = (int16_t)damage_dent(s->car, &s->probe[probe]);
+    if (part == DP_HOOD && (s->probe_ok & (1u << PR_BUMPER_F)))
+        s->dent_base[PR_BUMPER_F] = (int16_t)damage_dent(s->car, &s->probe[PR_BUMPER_F]);
+    s->health[part] = (uint16_t)(health > DAMAGE_FULL ? DAMAGE_FULL : health);
 }
 
 /* ---------------------------------------------------------------- cada fotograma */

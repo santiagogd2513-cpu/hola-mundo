@@ -1,4 +1,30 @@
-# Los Santos Zombi V2.59
+# Los Santos Zombi V2.60
+
+**V2.60:** **el mecánico**: el sistema de reparación completo, con un minijuego por trabajo
+(`shared/mechanic_core.h`, encima del daño por piezas). A pie, junto a un auto quieto y vacío:
+- **Con un repuesto en las manos** (puerta, capó, baúl, llanta o rin) junto a esa pieza dañada: mantén X.
+  - Rueda: aflojar las 5 tuercas (stick izquierdo elige la tuerca, stick derecho contra el reloj), X para cambiar la
+    rueda y apretarlas **en estrella** (saltando una) con el reloj. Fuera de orden queda floja (amarilla).
+  - Puerta: alinearla con el stick izquierdo (se mueve con el peso) y sostenerla en el cuadro; 2 tornillos.
+  - Capó y baúl: alinear, 2 tornillos y cerrar de un golpe con A en el centro de la barra (si no, mal cerrado).
+- **Sin nada en las manos, frente al auto: cruceta izquierda abre el taller** con lo que se le puede hacer:
+  - Parchar el motor: A en ritmo cuando la marca pasa por lo verde (6 aciertos; máximo 75 %). Muerto no se parcha.
+  - Parchar el tanque: mantener RT y soltar en lo verde (sube a 45 %, sigue goteando poquito; pasarse no sirve).
+  - Cambiar los vidrios: toques rápidos de X para quitar los rotos y alinear el nuevo.
+  - Sacar batería, radiador, transmisión o tanque de cualquier auto (te los llevas encima, hasta 3 de cada uno, con
+    la vida que tenían); Franklin y Michael desatornillan (el tanque, primero se vacía con RT); Trevor los arranca
+    manteniendo X, se maltratan un poco y al arrancar un tanque puede saltar la chispa y prender ese auto.
+  - Poner batería (tornillos y el cable rojo al +: si no, chispazo), radiador (tornillos y refrigerante con RT),
+    transmisión (4 tornillos) o tanque (alinear, 2 correas y la manguera con RT; llega vacío).
+  - Trasplante de motor: solo en un refugio y con otro auto quieto cerca como donante (motor de 40 % o más):
+    4 tornillos, levantar el motor (3 aciertos) y 4 tornillos. El donante queda sin motor.
+- Franklin necesita una vuelta por tornillo; Michael, vuelta y media (y se queja); Trevor, tres cuartos, pero a veces
+  pasa de rosca uno y la pieza queda amarilla.
+- **El ruido atrae a los zombis** (durante el trabajo te oyen desde 70 m). Si uno llega a 4 m o te golpean, sueltas la
+  llave; B también la suelta. Lo apretado se queda: al volver al mismo trabajo sigues donde ibas.
+- Se trabaja agachado con las animaciones del juego (las de los mecánicos de la calle).
+- Sin probar en la consola. Las luces no tienen minijuego: el juego no lleva su daño por separado. Los repuestos que
+  llevas encima no se guardan en la partida todavía.
 
 **V2.59:** fuera el **segundo Chop**. Al llegar a Sandy Shores el mod ya no crea otro Chop junto a Franklin ni
 teletransporta al original (eso era para cuando el piloto automático arrancaba sin él). Queda solo el Chop original:

@@ -29,7 +29,7 @@ $(BUILD_DIR)/fuel_test: xbox360/tests/fuel_test.c ../shared/fuel_core.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/damage_test: xbox360/tests/damage_test.c ../shared/damage_core.h
+$(BUILD_DIR)/damage_test: xbox360/tests/damage_test.c ../shared/damage_core.h ../shared/mechanic_core.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -lm -o $@
 

@@ -1043,6 +1043,22 @@ static void replenish_wave(uint32_t time, uint32_t player)
     release_civilian_model();
 }
 
+/* V2.60: el ruido del mecánico: durante 1,5 s los zombis oyen desde más lejos. */
+static uint32_t noise_until;
+void lsz_phase_noise(uint32_t time) { noise_until = time + 1500u; }
+
+/* V2.60: ¿hay un zombi encima del jugador (a menos de 4 m)? */
+bool lsz_phase_zombie_near(uint32_t player)
+{
+    for (unsigned i = 0; i < infection_count; ++i) {
+        const Infection *entry = &infected[i];
+        if (!entry->active || !entry->id || entry->id == player || entry->recovering) continue;
+        if (!CALL(LSZ_EXISTS, entry->id) || CALL(LSZ_DEAD, entry->id, 0)) continue;
+        if (close_to(entry->id, player, 4.0f)) return true;
+    }
+    return false;
+}
+
 static void spread(uint32_t time, uint32_t player)
 {
     next_spread = time + 3500;
@@ -1066,7 +1082,8 @@ static void spread(uint32_t time, uint32_t player)
 
     const bool immune = infected_player == player;
     const uint32_t vehicle = hunting_player && !immune ? CALL(PED_VEHICLE, player, 0) : 0;
-    const float alert_range = local_limit == URBAN_LIMIT && vehicle &&
+    const float alert_range = !due(time, noise_until) ? 70.0f :  // V2.60: reparando hace ruido
+                              local_limit == URBAN_LIMIT && vehicle &&
                               CALL(ENTITY_SPEED, vehicle) > lsz_float(12.0f) ? 64.0f : 33.0f;
     const unsigned existing = infection_count;
     unsigned pursuit_count = 0;
@@ -1718,6 +1735,7 @@ void lsz_phase_reset(void)
     local_limit = RURAL_LIMIT;
     urban_wave.remaining = urban_wave.id = 0;
     hunting_player = civilian_model_requested = window_hit_started = response_started = false;
+    noise_until = 0;
     seeded = false;
     radio_sound = -1;
     radio_vehicle = radio_retry = radio_candidate = radio_changed_at = 0;

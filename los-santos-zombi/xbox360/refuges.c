@@ -974,19 +974,22 @@ static unsigned spare_kind(uint32_t object)
     return 0;
 }
 
-/* V2.57: con un repuesto en las manos junto a la pieza dañada de un auto, mantener X la cambia.
+/* V2.57: con un repuesto en las manos junto a la pieza dañada de un auto, mantener X empieza a cambiarla
+ * (V2.60: con el minijuego del mecánico).
  * Devuelve true si X es de la reparación en este fotograma. */
 static bool spare_tick(uint32_t time, uint32_t player, bool x_down)
 {
     const unsigned kind = spare_kind(carried);
     if (!kind) return false;
-    if (!next_spare_check || due(time, next_spare_check)) {
+    if (lsz_damage_busy()) {
+        // Minijuego en marcha (o recién terminado): el mando es del mecánico.
+    } else if (!next_spare_check || due(time, next_spare_check)) {
         const LszVector here = VECTOR(LSZ_GET_COORDS, player, 1);
         spare_car = CALL(CLOSEST_VEHICLE, here.x, here.y, here.z, lsz_float(4.5f), 0, 70);
         if (spare_car == spare_source || !empty_car(spare_car, lsz_float(0.8f), true)) spare_car = 0;
         next_spare_check = time + 200;
     }
-    if (!spare_car) return false;
+    if (!spare_car && !lsz_damage_busy()) return false;
     int wheel = -1;
     const int result = lsz_damage_repair(time, player, spare_car, kind, x_down, &wheel);
     if (result != 2) return result == 1;
@@ -1365,17 +1368,23 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
     if (carry.toss_object || carry.toss_clip) return;  // soltando o lanzando
     const bool x_down = (buttons & INPUT_GAMEPAD_X) != 0;
     const bool x_pressed = (pressed & INPUT_GAMEPAD_X) != 0;
+    if (carried && carrier == player && !in_air && spare_tick(time, player, x_down)) {
+        lsz_pickup_hold_reset(&hold);
+        next_focus = time;
+        return;
+    }
+    // V2.60: el taller o un minijuego sin pieza en las manos: el mando es del mecánico.
+    if (!carried && lsz_damage_busy()) {
+        lsz_pickup_hold_reset(&hold);
+        clear_interaction();
+        return;
+    }
     if (carried && carrier == player && !in_air) {
         // V2.41: con una pieza en las manos, B la suelta y Y la lanza (sin golpear, recargar ni subir a autos).
         static const uint16_t blocked[] = {23, 45, 140, 141, 142, 257, 263, 264};
         for (unsigned i = 0; i < sizeof blocked / sizeof *blocked; ++i) (void)CALL(DISABLE_ACTION, 0, blocked[i], 1);
         if (!x_down && (pressed & (INPUT_GAMEPAD_B | INPUT_GAMEPAD_Y))) {
             carry_toss(time, player, (pressed & INPUT_GAMEPAD_Y) != 0);
-            lsz_pickup_hold_reset(&hold);
-            next_focus = time;
-            return;
-        }
-        if (spare_tick(time, player, x_down)) {
             lsz_pickup_hold_reset(&hold);
             next_focus = time;
             return;
@@ -1482,6 +1491,10 @@ void lsz_refuge_update(uint32_t time, uint32_t player, bool full_tick)
         if (carried) set_focus((Pickup){0, NO_PANEL});
     }
 }
+
+bool lsz_refuge_carrying(void) { return carried != 0; }
+
+bool lsz_refuge_home_near(uint32_t player) { return current_home(player) != 0; }
 
 void lsz_refuge_pause(void)
 {
