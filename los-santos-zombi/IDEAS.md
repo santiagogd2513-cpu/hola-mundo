@@ -7,7 +7,9 @@ Los Santos Zombi y Aether 360.
 - Durabilidad propia para: motor (con la vida del juego), radiador/entradas de aire, cada rueda, puertas, capó,
   baúl, ventanas y tanque de gasolina.
 - Radiador bajo: el motor tose, echa humo y se recalienta. Tanque dañado: gotea gasolina (sistema de gasolina).
-- Rueda sin vida: revienta. Soltar la rueda entera: comprobar si TU0 tiene esa función; si no, se queda en el rin.
+- Rueda sin vida: sale volando. En TU0 las ruedas ya se sueltan solas en choques fuertes (lo vio el autor), así
+  que si no existe la función de soltarla, el mod mete un golpe fuerte justo en la rueda (daño en un punto del
+  auto) para que el propio juego la suelte. Si ni así, revienta y queda en el rin.
 - Zombis pegados al auto (capó, puertas, techo, ruedas): bajan la vida de la pieza donde están. Se quitan rozando
   muros, frenando en seco o zigzagueando.
 - **Mantener X dentro del vehículo**: dibujo 2D visto desde arriba, cada pieza en verde (sanas y felices), amarillo
