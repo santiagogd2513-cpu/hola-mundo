@@ -103,10 +103,30 @@ verdad está en Humane Labs.
      Lamar solo si se rescataron.
 4. **Créditos** con canción y juego libre después. Con eso sale la V3.0.
 
+### Créditos
+- «Creado por» con **Santiago** en grande y `github.com/santiagogd2513-cpu` debajo, en pequeño.
+- Historia, música y pruebas en Xbox 360: Santiago. Música: Santiago (las condiciones de la página con la que la
+  genera dicen que lo generado es del usuario; guardar captura con fecha).
+- Rockstar Games siempre nombrada, en texto (sin logo): «Basado en Grand Theft Auto V © Rockstar Games. Mod no
+  oficial, sin relación con Rockstar Games ni Take-Two Interactive.»
+
 ### Riesgos técnicos a probar primero
 - El interior de Humane Labs: existe en el juego, pero quizá hay que pedir que se cargue.
 - Muchos soldados y zombis a la vez en Zancudo: ajustar cantidades en la consola.
 - El caza Lazer de Trevor y los cazas enemigos: probar que la 360 aguante el combate aéreo.
+
+## Canciones de la historia (del autor)
+- Parte 2, aviso de evacuación: voz del Comando de Emergencias de San Andreas en bucle (con tos y «Disculpen»);
+  Claude le pone el filtro de radio y los pitidos de alerta.
+- Parte 3, entrada de Trevor: «Barbed Wire Gospel» (2:50). Silencio en 0:48–0:49.5, explosión en 0:49.5, puente
+  tenso 1:31–2:03, fin seco en 2:46. Cinemática hasta 1:31; el resto suena con el jugador en control.
+  Antes: el camión cisterna con parlantes y La Cucaracha (remix del autor, pendiente) juntando la horda.
+- Parte 3, entrada de Michael: «Midnight Perimeter» (2:58). Detonador en 0:53, apagón en 0:55, parte vacía
+  1:32–1:51 para el sigilo con linterna, regreso en 1:52.
+- Parte 3, entrada de Franklin: pendiente (G-funk con frenazo de disco y cambio de beat).
+- Parte 4, final B «Borrón» y créditos: «Slow Waltz for No One» (2:56, piano). Corte a negro en el casi silencio
+  de 1:54; créditos desde 1:58.
+- Parte 4, final A «Esperanza»: pendiente; la más larga, emotiva y feliz de todas.
 
 ## Lo que hay que guardar en la partida (antes de la Parte 2)
 
