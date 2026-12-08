@@ -118,13 +118,15 @@ verdad está en Humane Labs.
 ## Canciones de la historia (del autor)
 - Parte 2, aviso de evacuación: voz del Comando de Emergencias de San Andreas en bucle (con tos y «Disculpen»);
   Claude le pone el filtro de radio y los pitidos de alerta.
-- Parte 3, entrada de Trevor: «Barbed Wire Gospel» (2:50). Silencio en 0:48–0:49.5, explosión en 0:49.5, puente
+- Parte 3, entrada de Trevor: «Barbed Wire Gospel» (2:50, `audio/LSZ-Zancudo-Trevor-Barbed-Wire-Gospel.mp3`). Silencio en 0:48–0:49.5, explosión en 0:49.5, puente
   tenso 1:31–2:03, fin seco en 2:46. Cinemática hasta 1:31; el resto suena con el jugador en control.
-  Antes: el camión cisterna con parlantes y La Cucaracha (remix del autor, pendiente) juntando la horda.
-- Parte 3, entrada de Michael: «Midnight Perimeter» (2:58). Detonador en 0:53, apagón en 0:55, parte vacía
+  Antes: el camión cisterna con parlantes juntando la horda, con «The Plaza's Endless Tune» (polca norteña del
+  autor; La Cucaracha quedó descartada porque la página la bloqueó). Bucle de 13.65 s a 76.80 s (63.15 s, la
+  frase se repite; cruce de 80 ms) con filtro de megáfono: paso de 450–3400 Hz, compresión y saturación suave.
+- Parte 3, entrada de Michael: «Midnight Perimeter» (2:58, `audio/LSZ-Zancudo-Michael-Midnight-Perimeter.mp3`). Detonador en 0:53, apagón en 0:55, parte vacía
   1:32–1:51 para el sigilo con linterna, regreso en 1:52.
 - Parte 3, entrada de Franklin: pendiente (G-funk con frenazo de disco y cambio de beat).
-- Parte 4, final B «Borrón» y créditos: «Slow Waltz for No One» (2:56, piano). Corte a negro en el casi silencio
+- Parte 4, final B «Borrón» y créditos: «Slow Waltz for No One» (2:56, piano, `audio/LSZ-Final-B-Slow-Waltz-for-No-One.mp3`). Corte a negro en el casi silencio
   de 1:54; créditos desde 1:58.
 - Parte 4, final A «Esperanza»: pendiente; la más larga, emotiva y feliz de todas.
 
