@@ -9,7 +9,8 @@ Va en Content\\0000000000000000\\545408A7\\00000002\\ con el nombre que imprime 
 
 El formato se comprobó contra un paquete oficial de Rockstar: tablas de hashes SHA-1 por bloque (nivel 0, y
 nivel 1 cuando hay más de 170 bloques), hash raíz en el descriptor del volumen y Content ID = SHA-1 de la
-cabecera desde 0x344 hasta el primer bloque de datos.
+cabecera desde 0x344 hasta el primer bloque de datos. Por encima de 28900 bloques (unos 118 MB) se añade el
+nivel 2, con las mismas fórmulas de posición del formato STFS.
 """
 import hashlib
 import os
@@ -34,8 +35,27 @@ def backing(block):
     return (1 << SEX) + r + (((block + 0x70E4) // 0x70E4) << SEX)
 
 
+PER_L1 = PER_TABLE * PER_TABLE           # bloques que cubre una tabla de nivel 1 (0x70E4)
+STEP = (0xAB << SEX, 0x718F << SEX)      # separación entre tablas de nivel 0 y de nivel 1
+
+
 def level0_backing(group):
-    return backing(group * PER_TABLE) - 1
+    block = group * PER_TABLE
+    if block < PER_TABLE:
+        return 0
+    num = (block // PER_TABLE) * STEP[0] + (((block // PER_L1) + 1) << SEX)
+    return num if block // PER_L1 == 0 else num + (1 << SEX)
+
+
+def level1_backing(group1):
+    block = group1 * PER_L1
+    if block < PER_L1:
+        return STEP[0]
+    return (1 << SEX) + (block // PER_L1) * STEP[1]
+
+
+def level2_backing():
+    return STEP[1]
 
 
 def le24(value):
@@ -100,14 +120,17 @@ def build(folder, out_dir, display_name):
         block, slot = divmod(number, 0x40)
         blocks[block][slot * 0x40:(slot + 1) * 0x40] = entry
     allocated = len(blocks)
-    if allocated > 0x70E4:
-        raise SystemExit('paquete demasiado grande para dos niveles de hashes')
+    if allocated > PER_L1 * PER_TABLE:
+        raise SystemExit('paquete demasiado grande (más de 3 niveles de hashes)')
+    levels = 1 if allocated <= PER_TABLE else 2 if allocated <= PER_L1 else 3
     groups = (allocated + PER_TABLE - 1) // PER_TABLE
-    two_levels = allocated > PER_TABLE
-    last_backing = backing(allocated - 1)
-    if two_levels:
-        last_backing = max(last_backing, backing(PER_TABLE) - 2)  # la tabla de nivel 1 va tras el primer grupo
-    image = bytearray((last_backing + 1) * BLOCK)
+    groups1 = (allocated + PER_L1 - 1) // PER_L1
+    positions = [backing(allocated - 1), level0_backing(groups - 1)]
+    if levels >= 2:
+        positions.append(level1_backing(groups1 - 1))
+    if levels == 3:
+        positions.append(level2_backing())
+    image = bytearray((max(positions) + 1) * BLOCK)
     for number, block in enumerate(blocks):
         at = backing(number) * BLOCK
         image[at:at + BLOCK] = block
@@ -124,15 +147,24 @@ def build(folder, out_dir, display_name):
         at = level0_backing(group) * BLOCK
         image[at:at + BLOCK] = table
         level0.append(bytes(table))
-    if two_levels:
+    top = hashlib.sha1(level0[0]).digest()
+    if levels >= 2:
+        level1 = []
+        for group1 in range(groups1):
+            table = bytearray(BLOCK)
+            for k, sub in enumerate(level0[group1 * PER_TABLE:(group1 + 1) * PER_TABLE]):
+                table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(sub).digest()
+            at = level1_backing(group1) * BLOCK
+            image[at:at + BLOCK] = table
+            level1.append(bytes(table))
+        top = hashlib.sha1(level1[0]).digest()
+    if levels == 3:
         table = bytearray(BLOCK)
-        for group, sub in enumerate(level0):
-            table[group * 0x18:group * 0x18 + 20] = hashlib.sha1(sub).digest()
-        at = PER_TABLE * BLOCK + BLOCK  # bloque de respaldo 0xAB, como en los paquetes de Rockstar
+        for k, sub in enumerate(level1):
+            table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(sub).digest()
+        at = level2_backing() * BLOCK
         image[at:at + BLOCK] = table
         top = hashlib.sha1(table).digest()
-    else:
-        top = hashlib.sha1(level0[0]).digest()
 
     header = bytearray(FIRST_BLOCK)
     header[0:4] = b'CON '
@@ -192,14 +224,24 @@ def check(path):
             if hashlib.sha1(block(number)).digest() != table[k * 0x18:k * 0x18 + 20]:
                 raise SystemExit('hash incorrecto en el bloque %d' % number)
         tables.append(table)
+    top_table = tables[0]
     if allocated > PER_TABLE:
-        at = first + (PER_TABLE + 1) * BLOCK
-        top_table = data[at:at + BLOCK]
-        for group, table in enumerate(tables):
-            if hashlib.sha1(table).digest() != top_table[group * 0x18:group * 0x18 + 20]:
-                raise SystemExit('hash incorrecto en la tabla de nivel 0 %d' % group)
-    else:
-        top_table = tables[0]
+        groups1 = (allocated + PER_L1 - 1) // PER_L1
+        tables1 = []
+        for group1 in range(groups1):
+            at = first + level1_backing(group1) * BLOCK
+            table1 = data[at:at + BLOCK]
+            for k, table in enumerate(tables[group1 * PER_TABLE:(group1 + 1) * PER_TABLE]):
+                if hashlib.sha1(table).digest() != table1[k * 0x18:k * 0x18 + 20]:
+                    raise SystemExit('hash incorrecto en la tabla de nivel 0 %d' % (group1 * PER_TABLE + k))
+            tables1.append(table1)
+        top_table = tables1[0]
+        if allocated > PER_L1:
+            at = first + level2_backing() * BLOCK
+            top_table = data[at:at + BLOCK]
+            for k, table1 in enumerate(tables1):
+                if hashlib.sha1(table1).digest() != top_table[k * 0x18:k * 0x18 + 20]:
+                    raise SystemExit('hash incorrecto en la tabla de nivel 1 %d' % k)
     if hashlib.sha1(top_table).digest() != volume[8:0x1C]:
         raise SystemExit('hash raíz incorrecto')
     if hashlib.sha1(data[0x344:first]).digest() != data[0x32C:0x340]:
