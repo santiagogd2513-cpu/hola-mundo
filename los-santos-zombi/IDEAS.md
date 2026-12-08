@@ -48,6 +48,14 @@ Los Santos Zombi y Aether 360.
     rosca una tuerca y la pieza queda en amarillo.
   - Animación: una del juego de alguien agachado trabajando (mecánicos de la calle).
 
+## Puertas que ceden (LSZ, fase beta de Paleto / Parte 2)
+- Cada puerta tiene vida. Los zombis no la abren: la empujan a golpes (animación de golpear, la puerta tiembla).
+- En cero revienta hacia adentro: se quita la puerta y se lanza una suelta hacia el interior.
+- Trancas: sillas, mesas (y mesa con silla encima) como piezas nuevas del sistema de refugios, encontradas en
+  casas y tiendas, cargadas con X y puestas contra la puerta. Los golpes bajan primero las trancas.
+- Aviso de colores (verde, amarillo, rojo) como el de los autos.
+- Comprobar qué edificios de Paleto tienen interior en TU0 (quizá el sheriff no). Ventanas y techo, después.
+
 ## La niñera (LSZ y Aether, compartida)
 - A pie detrás del remolque de autos, mantener X: baja una rampa (objeto pegado al remolque, animado por el mod).
 - Los autos que suben se amarran al primer espacio libre del piso de abajo; lleno, mantener X pasa la rampa al
