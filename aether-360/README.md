@@ -1,5 +1,12 @@
 # Aether 360
 
+**Novedades de la V1.8**
+
+- Prueba de contenido nuevo por DLC (para el Siesta, la niñera y la linterna de Los Santos Zombi). Si está instalado
+  el paquete privado de prueba, aparecen **Vehículos → Aparecer vehículo → siestatest** (una copia del Adder) y
+  **Armas → Cuerpo a cuerpo → Arma de prueba (DLC)** (una copia del cuchillo). El menú solo los muestra si el juego
+  los reconoce; sin el paquete no cambia nada.
+
 **Novedades de la V1.7**
 
 - Gasolina (fase 2): gasolineras. Bájate junto a un surtidor con tu vehículo cerca (a menos de 8 m) y pulsa
@@ -32,7 +39,7 @@
   - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
   - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
 
-Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.7-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.8-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
 
 Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
 
@@ -46,7 +53,7 @@ Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba
 make XSDK_DIR=/ruta/lsz-xsdk XSDK_TOOLCHAIN=/ruta/al/toolchain
 ```
 
-El ejecutable queda en `build/Aether360-V1.7-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
+El ejecutable queda en `build/Aether360-V1.8-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
 
 ## Vehículos y tráfico
 

@@ -8,6 +8,7 @@ static const struct { unsigned group; const char *label, *model; } arms[] = {
     {0,"Cuchillo","knife"},{0,"Porra","nightstick"},{0,"Martillo","hammer"},
     {0,"Bate","bat"},{0,"Palanca","crowbar"},{0,"Palo de golf","golfclub"},
     {0,"Botella","bottle"},{0,"Daga","dagger"},{0,"Hacha","hatchet"},
+    {0,"Arma de prueba (DLC)","lsztest"},
     {1,"Pistola","pistol"},{1,"Pistola de combate","combatpistol"},{1,"Pistola AP","appistol"},
     {1,"Pistola calibre .50","pistol50"},{1,"Pistola barata","snspistol"},
     {1,"Pistola pesada","heavypistol"},{1,"Pistola antigua","vintagepistol"},

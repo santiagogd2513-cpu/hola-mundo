@@ -47,7 +47,7 @@ static const char *const vehicle_models[] = {
     "sanchez2", "sanctus", "sandking", "sandking2", "savage", "schafter2", "schafter3",
     "schafter4", "schafter5", "schafter6", "schwarzer", "scorcher", "scrap", "seashark",
     "seashark2", "seashark3", "seminole", "sentinel", "sentinel2", "serrano", "seven70",
-    "shamal", "sheava", "sheriff", "sheriff2", "shotaro", "skylift", "slamvan",
+    "shamal", "sheava", "sheriff", "sheriff2", "shotaro", "siestatest", "skylift", "slamvan",
     "slamvan2", "sovereign", "specter", "specter2", "speeder", "speeder2", "speedo",
     "speedo2", "squalo", "stalion", "stalion2", "stanier", "stockade", "stockade3",
     "stratum", "stretch", "stunt", "submersible", "sultan", "sultanrs", "suntrap",
