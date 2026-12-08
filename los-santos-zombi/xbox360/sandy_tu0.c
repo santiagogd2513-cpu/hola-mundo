@@ -468,17 +468,9 @@ static void game_frame(uint32_t time)
     }
     if (arrival_scene.camera) {
         uint32_t player = CALL0(PLAYER_PED_ID);
-        if (arrival_scene.car && !arrival_scene.parked) {
-            static bool left_was_down;
-            INPUT_STATE pad;
-            const bool left = XamInputGetState(0, 0, &pad) == 0 && (pad.gamepad.buttons & INPUT_GAMEPAD_DPAD_LEFT);
-            if (left && !left_was_down) scene_dodge_toggle();
-            left_was_down = left;
-        }
         int result = scene_tick(time, player);
-        // V2.37: la tormenta empieza unos 100 m después de entrar en el desierto (4 s tras activarse la cámara
-        // cinematográfica, a unos 28 m/s); si eso no pasa, como antes, al llegar al tramo final.
-        const bool desert_storm = scene_cinematic_on && (int32_t)(time - scene_cinematic_at) >= 4000;
+        // V2.37: la tormenta empieza 4 s después de entrar en el desierto; si eso no pasa, al llegar a Sandy Shores.
+        const bool desert_storm = scene_desert_at && (int32_t)(time - scene_desert_at) >= 4000;
         if ((desert_storm || arrival_scene.final_leg) && !arrival_storm_started) {
             lsz_trace_event("viaje: empieza la tormenta (%s)", desert_storm ? "100 m dentro del desierto" : "tramo final");
             sandy_storm_start(time);
@@ -609,9 +601,8 @@ static bool code_matches(void)
            exact_code(ROAD_CAR_MODEL, 0xf6526bf3) && exact_code(MOVE_CHOP, 0x1834487f) &&
            exact_code(SCENE_LEAVE, 0x657dde26) && exact_code(SCENE_WALK, 0x373ce846) &&
            exact_code(CHOP_ENTER_VEHICLE, 0x89019400) && exact_code(CHOP_PUT_IN_VEHICLE, 0x028afab0) &&
-           exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) && exact_code(SCENE_CINEMATIC_MODE, 0xc44e23fe) &&
-           exact_code(SCENE_CINEMATIC_RENDERING, 0x599cbfdf) &&
-           exact_code(SCENE_APPROACH, 0x69020e4a) && exact_code(SCENE_DRIVE_TO, 0x637e7b9a) && exact_code(SCENE_CLEAR_TASK, 0x6b24257f) &&
+           exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) &&
+           exact_code(SCENE_CLEAR_TASK, 0x6b24257f) && exact_code(SCENE_ENTITY_SPEED, 0x1a9537c6) && exact_code(SCENE_SPEED, 0x103e3ca1) &&
            lsz_phase_signatures(exact_code) && lsz_refuge_signatures(exact_code) && lsz_fuel_signatures(exact_code) && lsz_damage_signatures(exact_code) && lsz_escape_signatures(exact_code) && exact_code(ENTITY_AT_COORD, 0x874c5f5a) &&
            exact_code(STAT_SET_INT, 0xf663ad25) && exact_code(STAT_GET_INT, 0x915915c0) &&
            exact_code(IS_DLC_PRESENT, 0x52b0ba1c) && exact_code(DLC_VEHICLE_COUNT, 0x1a36487a) &&

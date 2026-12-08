@@ -8,8 +8,6 @@
 /* V2.31: SET_CAM_ACTIVE es 0x82D585D0. Desde la V2.25 estaba mal escrita (0x82D685D0, en mitad de otra función):
  * esa era la causa real del cuelgue de la cámara del viaje. */
 #define SCENE_CAM_ACTIVE UINT32_C(0x82D585D0)
-#define SCENE_CINEMATIC_MODE UINT32_C(0x82D5A4A8)
-#define SCENE_CINEMATIC_RENDERING UINT32_C(0x82D5A258)
 #define POINT_CAM_AT_ENTITY UINT32_C(0x82D6E050)
 #define SET_CAM_NEAR_CLIP UINT32_C(0x82D58900)
 #define SET_CAM_FOV UINT32_C(0x82D588F0)
@@ -19,34 +17,25 @@
 #define SCENE_CAR UINT32_C(0x82DD1898)
 #define SCENE_DRIVER UINT32_C(0x82DF47C8)
 #define SCENE_SPEED UINT32_C(0x82DF48E8)
-#define SCENE_DRIVE_TO UINT32_C(0x82E0E0F8)
-#define SCENE_APPROACH UINT32_C(0x82DE5F48)
 #define SCENE_CLEAR_TASK UINT32_C(0x82DE6500)
 #define SCENE_ENTITY_SPEED UINT32_C(0x82D777F8)
-#define SCENE_IN_WATER UINT32_C(0x82D77D60)
-enum {
-    BRAKE_FOR_TRAFFIC = 1, BRAKE_FOR_PEDS = 2, AVOID_MOVING_CARS = 4,
-    AVOID_PARKED_CARS = 8, AVOID_PEDS = 16, AVOID_OBJECTS = 32, CHANGE_LANES = 262144,
-    ROAD_STYLE = BRAKE_FOR_TRAFFIC | BRAKE_FOR_PEDS | AVOID_MOVING_CARS |
-                 AVOID_PARKED_CARS | AVOID_PEDS | AVOID_OBJECTS | CHANGE_LANES,
-    /* V2.33: «Franklin loco», el estilo por defecto del viaje. Sin el volantazo de esquivar autos en marcha (4)
-     * ni el de esquivar peatones (16), que lo mandaban por los barrancos; sin frenar por el tráfico (1) ni parar en
-     * los semáforos. Rodea autos parados (8) y obstáculos (32), puede ir en contravía (512) y cambia de carril
-     * para adelantar (524288). Frena por peatones (2). Tampoco usa los atajos de tierra (262144). */
-    WRONG_WAY = 512, OVERTAKE = 524288,
-    CRAZY_STYLE = BRAKE_FOR_PEDS | AVOID_PARKED_CARS | AVOID_OBJECTS | WRONG_WAY | OVERTAKE
-};
-static bool scene_dodge;  // flecha izquierda durante el viaje: vuelve al estilo antiguo (esquivar)
+/* V2.58: GPS del viaje (los mismos natives que el punto de recogida de sandy_route.h). */
+#define SCENE_ADD_BLIP UINT32_C(0x82D61CE8)
+#define SCENE_BLIP_ROUTE UINT32_C(0x82D613B8)
+#define SCENE_REMOVE_BLIP UINT32_C(0x82D62508)
+#define SCENE_BLIP_EXISTS UINT32_C(0x82D626E8)
+#define SCENE_BLIP_COLOUR UINT32_C(0x82D62060)
 #ifndef MICHAEL
 #define MICHAEL UINT32_C(0x0D7114C9)
 #endif
-/* V2.42: Michael va por la costa. El juego elige el camino hacia cada punto: primero la gasolinera de Pacific
- * Bluffs (Great Ocean Highway), luego el cruce con la Ruta 68 en Lago Zancudo y de ahí a Sandy Shores. */
+/* V2.42: Michael va por la costa: primero la gasolinera de Pacific Bluffs (Great Ocean Highway), luego el cruce con
+ * la Ruta 68 en Lago Zancudo y de ahí a Sandy Shores. V2.58: ya no hay piloto automático; el GPS marca cada punto. */
 typedef struct { float x, y, z; } SceneLeg;
 static const SceneLeg coast_legs[] = {{-2096.0f, -320.0f, 13.0f}, {-2555.0f, 2334.0f, 33.0f}};
 static const SceneLeg *scene_legs;
 static unsigned scene_leg_count, scene_leg;
 static uint32_t family_victim(uint32_t player);  // sandy_route.h: Tracey, si viaja con Michael
+static void sandy_objective(const char *text);  // sandy_route.h
 #define SCENE_LEAVE UINT32_C(0x82DE5F10)
 #define SCENE_WALK UINT32_C(0x82DB8070)
 #define SCENE_CONTROL UINT32_C(0x82DAD120)
@@ -61,7 +50,7 @@ typedef struct {
 static ArrivalScene arrival_scene;
 static bool exploring;
 static uint32_t explore_started, cast_retry;
-enum { DRIVE_TIMEOUT = 420000, WALK_TIME = 10000, EXPLORE_TIME = 25000, ATTACK_TIMEOUT = 15000 };
+enum { WALK_TIME = 10000, EXPLORE_TIME = 25000, ATTACK_TIMEOUT = 15000 };
 
 static bool scene_alive(uint32_t entity)
 {
@@ -77,29 +66,27 @@ static bool scene_alive(uint32_t entity)
 #define LSZ_STEP(name) ((void)0)
 #endif
 
-/* V2.31: el viaje y la llegada no crean cámara propia: el jugador mira libremente y, al entrar en el desierto,
- * se activa la cámara cinematográfica del propio juego (la de mantener B en un vehículo), que cambia sola de toma.
- * Solo la escena del primer infectado usa una cámara de guion (una sola, que se recoloca en cada toma).
- * Con -DLSZ_NO_SCENE_CAMERA tampoco se crea esa. */
+/* V2.31: el viaje y la llegada no crean cámara propia. Solo la escena del primer infectado usa una cámara de guion
+ * (una sola, que se recoloca en cada toma). Con -DLSZ_NO_SCENE_CAMERA tampoco se crea esa.
+ * V2.58: sin piloto automático ni cámara cinematográfica: el jugador maneja como quiera hasta Sandy Shores. */
 #define LSZ_DUMMY_CAMERA UINT32_C(1)
-static bool scene_cinematic_on, scene_cinematic_logged;
-static uint32_t scene_cinematic_at;
+static uint32_t scene_desert_at;  // cuándo entró al desierto (para la tormenta)
+static uint32_t scene_blip;
 
-static void scene_cinematic(bool on, uint32_t time)
+static void scene_blip_clear(void)
 {
-    if (scene_cinematic_on == on) return;
-    scene_cinematic_on = on;
-    scene_cinematic_logged = false;
-    scene_cinematic_at = time;
-    lsz_trace_event(on ? "viaje: llegando al desierto; camara cinematografica del juego activada"
-                       : "viaje: camara cinematografica del juego desactivada");
-    (void)CALL(SCENE_CINEMATIC_MODE, on ? 1 : 0);
+    if (scene_blip && CALL(SCENE_BLIP_EXISTS, scene_blip)) {
+        (void)CALL(SCENE_BLIP_ROUTE, scene_blip, 0);
+        (void)CALL(SCENE_REMOVE_BLIP, (uintptr_t)&scene_blip);
+    }
+    scene_blip = 0;
 }
 
 static void scene_clear(bool transfer)
 {
     if (arrival_scene.car) lsz_travel_audio_set(false);
-    scene_cinematic(false, 0);
+    scene_blip_clear();
+    scene_desert_at = 0;
     if (arrival_scene.scripted_task && scene_alive(arrival_scene.player))
         (void)CALL(SCENE_CLEAR_TASK, arrival_scene.player);
     if (arrival_scene.camera) {
@@ -157,21 +144,22 @@ static void scene_radio_off(uint32_t time, uint32_t car)
     arrival_scene.radio_at = time + 2000u;
 }
 
-/* V2.30: 28 m/s (unos 100 km/h) para los dos; antes 44 (Franklin) y 38 (Trevor) y no le daba tiempo a esquivar. */
-#define SCENE_SPEED_MS 28.0f
+/* Destino del viaje: el estacionamiento de Sandy Shores. */
+#define SANDY_X 1745.0f
+#define SANDY_Y 3240.0f
+#define SANDY_Z 41.1f
 
-static uint32_t scene_slow_since, scene_retries;
-
-static void scene_order_drive(uint32_t player, uint32_t car)
+/* El GPS apunta al siguiente punto de la ruta del personaje (Michael: la costa) o a Sandy Shores. */
+static void scene_guide(void)
 {
-    if (scene_leg < scene_leg_count) {
-        const SceneLeg *leg = &scene_legs[scene_leg];
-        (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(leg->x), lsz_float(leg->y), lsz_float(leg->z),
-                   lsz_float(SCENE_SPEED_MS), scene_dodge ? ROAD_STYLE : CRAZY_STYLE, lsz_float(5));
-        return;
-    }
-    (void)CALL(SCENE_DRIVE_TO, player, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
-               lsz_float(SCENE_SPEED_MS), scene_dodge ? ROAD_STYLE : CRAZY_STYLE, lsz_float(5));
+    scene_blip_clear();
+    const bool leg = scene_leg < scene_leg_count;
+    const float x = leg ? scene_legs[scene_leg].x : SANDY_X, y = leg ? scene_legs[scene_leg].y : SANDY_Y,
+                z = leg ? scene_legs[scene_leg].z : SANDY_Z;
+    scene_blip = CALL(SCENE_ADD_BLIP, lsz_float(x), lsz_float(y), lsz_float(z));
+    if (!scene_blip) return;
+    (void)CALL(SCENE_BLIP_COLOUR, scene_blip, 5);
+    (void)CALL(SCENE_BLIP_ROUTE, scene_blip, 1);
 }
 
 static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
@@ -181,21 +169,21 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     arrival_scene.player = player;
     arrival_scene.car = car;
     arrival_scene.start = time;
-    arrival_scene.scripted_task = true;
-    scene_slow_since = scene_retries = 0;
+    arrival_scene.scripted_task = false;
     const uint32_t driver_model = CALL(PED_MODEL, player);
-    scene_legs = driver_model == MICHAEL ? coast_legs : NULL;
-    scene_leg_count = driver_model == MICHAEL ? sizeof coast_legs / sizeof *coast_legs : 0;
-    scene_leg = 0;
+    const SceneLeg *legs = driver_model == MICHAEL ? coast_legs : NULL;
+    if (legs != scene_legs) scene_leg = 0;  // si se retoma el viaje, el GPS sigue donde iba
+    scene_legs = legs;
+    scene_leg_count = legs ? sizeof coast_legs / sizeof *coast_legs : 0;
     scene_radio_off(time, car);
-    lsz_trace_event("viaje: camara puesta, radio apagada; se pide la cancion del viaje");
+    lsz_trace_event("viaje: radio apagada; se pide la cancion del viaje");
     lsz_fuel_set(car, 70);  // V2.40: el auto del viaje llega con gasolina de sobra
     lsz_travel_audio_song(driver_model == FRANKLIN ? LSZ_SONG_FRANKLIN :
                           driver_model == MICHAEL ? LSZ_SONG_MICHAEL : LSZ_SONG_TREVOR);
     lsz_travel_audio_set(true);
-    lsz_trace_event("viaje: orden de conducir hasta Sandy (conductor %08X, vehiculo %08X)", (unsigned)player, (unsigned)car);
-    scene_order_drive(player, car);
-    lsz_trace_event("viaje: orden de conducir aceptada");
+    scene_guide();
+    lsz_trace_event("viaje: el jugador maneja hasta Sandy (conductor %08X, vehiculo %08X, punto %u de %u)",
+                    (unsigned)player, (unsigned)car, scene_leg, scene_leg_count);
     return true;
 }
 
@@ -208,51 +196,47 @@ static bool scene_in_desert(uint32_t car)
 
 static void drive_shot(uint32_t time, uint32_t car)
 {
-    if (!scene_cinematic_on && scene_in_desert(car)) scene_cinematic(true, time);
-    if (scene_cinematic_on && !scene_cinematic_logged && (int32_t)(time - scene_cinematic_at) >= 1500) {
-        scene_cinematic_logged = true;
-        lsz_trace_event("viaje: camara cinematografica en pantalla = %u",
-                        (unsigned)CALL0(SCENE_CINEMATIC_RENDERING));
+    if (!scene_desert_at && scene_in_desert(car)) {
+        scene_desert_at = time ? time : 1;
+        lsz_trace_event("viaje: entra al desierto");
     }
 }
 
 static void scene_controls(void)
 {
     static const unsigned char controls[] = {21, 22, 23, 24, 25, 30, 31, 59, 60, 63, 64, 71, 72, 75, 76};
+    // V2.58: mientras maneja, solo se bloquea la rueda de radio (suena la canción del viaje).
+    if (arrival_scene.car && !arrival_scene.parked) {
+        (void)CALL(SCENE_CONTROL, 0, 85, 1);
+        return;
+    }
     for (unsigned i = 0; i < sizeof controls; ++i) (void)CALL(SCENE_CONTROL, 0, controls[i], 1);
-    if (arrival_scene.car && !arrival_scene.parked) (void)CALL(SCENE_CONTROL, 0, 85, 1);
 }
 
+/* true cuando el jugador detuvo el auto en Sandy Shores. Los puntos de la ruta solo mueven el GPS: si el jugador
+ * se salta uno, vale el siguiente, y llegar a Sandy por otro camino también vale. */
 static bool scene_drive(uint32_t car)
 {
-    uint32_t player = arrival_scene.player;
-    if (scene_leg < scene_leg_count) {
-        const SceneLeg *leg = &scene_legs[scene_leg];
+    for (unsigned next = scene_leg; next < scene_leg_count; ++next) {
+        const SceneLeg *leg = &scene_legs[next];
         if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(leg->x), lsz_float(leg->y), lsz_float(leg->z),
                  lsz_float(45), lsz_float(45), lsz_float(25), 0, 1, 0)) {
-            ++scene_leg;
+            scene_leg = next + 1;
             lsz_trace_event("viaje: punto de paso %u de %u alcanzado", scene_leg, scene_leg_count);
-            scene_order_drive(player, car);
+            scene_guide();
+            break;
         }
-        return false;
     }
+    if (!CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(SANDY_X), lsz_float(SANDY_Y), lsz_float(SANDY_Z),
+              lsz_float(40), lsz_float(40), lsz_float(10), 0, 1, 0)) return false;
     if (!arrival_scene.final_leg) {
-        if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1745), lsz_float(3240), lsz_float(41.1f),
-                 lsz_float(32), lsz_float(32), lsz_float(8), 0, 1, 0)) {
-            arrival_scene.final_leg = true;
-            lsz_trace_event("viaje: tramo final, maniobra para estacionar");
-            (void)CALL(SCENE_APPROACH, player, car, lsz_float(1710.2f), lsz_float(3256), lsz_float(41.1f),
-                       lsz_float(9), 0, CALL(PED_MODEL, car), ROAD_STYLE, lsz_float(4), lsz_float(40));
-        }
-    } else if (CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(1710.2f), lsz_float(3256), lsz_float(41.1f),
-                    lsz_float(8), lsz_float(8), lsz_float(4), 0, 1, 0) &&
-               CALL(SCENE_ENTITY_SPEED, car) <= lsz_float(2)) {
-        (void)CALL(SCENE_CLEAR_TASK, player);
-        arrival_scene.scripted_task = false;
-        (void)CALL(SCENE_SPEED, car, 0);
-        return true;
+        arrival_scene.final_leg = true;
+        lsz_trace_event("viaje: llego a Sandy Shores; falta detenerse");
+        sandy_objective("Deten el vehiculo.");
     }
-    return false;
+    if (CALL(SCENE_ENTITY_SPEED, car) > lsz_float(2)) return false;
+    (void)CALL(SCENE_SPEED, car, 0);
+    return true;
 }
 
 static void walk_and_look(uint32_t player, int leg)
@@ -266,39 +250,15 @@ static void walk_and_look(uint32_t player, int leg)
 static int scene_tick(uint32_t time, uint32_t player)
 {
     uint32_t car = arrival_scene.car;
-    uint32_t elapsed = time - arrival_scene.start;
     LSZ_STEP("escena: comprobar jugador");
     if (player != arrival_scene.player || !scene_alive(player)) {
         lsz_trace_event("escena: termina, el jugador cambio o murio");
         return -1;
     }
     if (!arrival_scene.parked) {
-        // Por la costa el viaje es casi el doble de largo: 15 minutos en vez de 7.
-        const uint32_t timeout = scene_leg_count ? 900000u : (uint32_t)DRIVE_TIMEOUT;
-        if (elapsed >= timeout || !scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player)
-            return -1;
-        // Al agua: se cancela el viaje y el jugador recupera el control.
-        if (CALL(SCENE_IN_WATER, car)) {
-            lsz_trace_event("viaje: el vehiculo cayo al agua; se cancela");
-            return -1;
-        }
-        // Atascado: si va casi parado 5 s sin haber llegado, se repite la orden; tras 3 intentos, se cancela.
-        if (!arrival_scene.final_leg) {
-            if (CALL(SCENE_ENTITY_SPEED, car) <= lsz_float(1.5f)) {
-                if (!scene_slow_since) scene_slow_since = time ? time : 1;
-                else if ((int32_t)(time - scene_slow_since) >= 5000) {
-                    scene_slow_since = 0;
-                    if (++scene_retries > 3) {
-                        lsz_trace_event("viaje: atascado tras 3 intentos; se cancela");
-                        return -1;
-                    }
-                    lsz_trace_event("viaje: atascado; se repite la orden de conducir (intento %u)", (unsigned)scene_retries);
-                    scene_order_drive(player, car);
-                }
-            } else {
-                scene_slow_since = 0;
-            }
-        }
+        // V2.58: sin límite de tiempo ni rescates: si se baja del auto o lo pierde, el viaje se retoma al volver a
+        // sentarse al volante (sandy_route.h).
+        if (!scene_alive(car) || CALL(SCENE_DRIVER, car, UINT32_MAX) != player) return -1;
         LSZ_STEP("escena: radio");
         if ((int32_t)(time - arrival_scene.radio_at) >= 0) scene_radio_off(time, car);
         LSZ_STEP("escena: conduccion");
@@ -310,7 +270,7 @@ static int scene_tick(uint32_t time, uint32_t player)
         }
         lsz_trace_event("escena: estacionado; el jugador se baja");
         arrival_scene.parked = true;
-        scene_cinematic(false, time);
+        scene_blip_clear();
         lsz_travel_audio_set(false);
         arrival_scene.parked_at = time;
         arrival_scene.scripted_task = true;

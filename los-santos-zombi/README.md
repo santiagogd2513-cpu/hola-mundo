@@ -1,4 +1,14 @@
-# Los Santos Zombi V2.57
+# Los Santos Zombi V2.58
+
+**V2.58:** el viaje a Sandy Shores ya **no tiene piloto automático**: lo manejas tú, como quieras. Quedan las rutas
+de los tres: Trevor sube al auto y va directo; Franklin recoge a Chop y va directo; Michael recoge a la familia y va
+por la costa (el GPS marca la gasolinera de Pacific Bluffs, luego el cruce con la Ruta 68 en Lago Zancudo y luego
+Sandy; si te saltas un punto, vale el siguiente, y llegar a Sandy por otro camino también vale). La canción del
+viaje sigue sonando mientras manejas. Ya no hay cámara cinematográfica forzada, ni límite de tiempo, ni cancelación
+si caes al agua, ni el cambio de estilo con la flecha izquierda. Al llegar a Sandy Shores te pide detener el
+vehículo; detenido, empieza la llegada como antes (bajarse, paseo y primer contagio). La tormenta empieza 4 s
+después de entrar al desierto. Si te bajas del auto a mitad del viaje, se retoma al volver al volante y el GPS sigue
+donde iba.
 
 **V2.57:** **daño por piezas** (`xbox360/damage.c`, con el núcleo compartido `shared/damage_core.h`, el mismo esquema
 que la gasolina). Cada auto lleva la vida de 16 piezas: motor, radiador, batería, transmisión, tanque, 4 ruedas,

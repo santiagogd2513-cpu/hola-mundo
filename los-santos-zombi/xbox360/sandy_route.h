@@ -100,6 +100,7 @@ static void sandy_reset(void)
     for (unsigned i = 0; i < FAMILY_SIZE; ++i) family[i] = 0;
     family_picked_up = family_requested = family_warped = false;
     family_retry_at = family_since = family_board_since = 0;
+    scene_leg = 0;
 }
 
 static void forget_route(void)
@@ -320,16 +321,6 @@ static bool chop_boarded(uint32_t time, uint32_t model, uint32_t car)
     return false;
 }
 
-/* Flecha izquierda durante el viaje: cambia entre «modo loco» (por defecto) y el estilo antiguo de esquivar.
- * Se recuerda hasta que se reinicie el juego. */
-static void scene_dodge_toggle(void)
-{
-    scene_dodge = !scene_dodge;
-    lsz_trace_event("viaje: estilo de conduccion = %s", scene_dodge ? "esquivar" : "modo loco");
-    sandy_objective(scene_dodge ? "Conduccion: esquivar." : "Conduccion: modo loco.");
-    if (!arrival_scene.final_leg) scene_order_drive(arrival_scene.player, arrival_scene.car);
-}
-
 static void reunite_chop(uint32_t player)
 {
     if (!chop_reunion || !scene_alive(player) || CALL(PED_MODEL, player) != FRANKLIN ||
@@ -416,11 +407,11 @@ static void sandy_route_update(uint32_t time, uint32_t player)
         if (michael && !family_boarded(time, car)) return;
         if (approach_retry && (int32_t)(time - approach_retry) < 0) return;
         approach_retry = time + 2000;
-        lsz_trace_event("ruta: empieza el viaje automatico");
+        lsz_trace_event("ruta: empieza el viaje (lo maneja el jugador)");
         if (scene_start(time, player, car)) {
             arrival_storm_started = false;
             forget_route();
-            sandy_objective(michael ? "Rumbo al desierto por la costa." : "Rumbo al desierto de Trevor.");
+            sandy_objective(michael ? "Maneja hasta Sandy Shores por la costa." : "Maneja hasta Sandy Shores.");
         }
         return;
     }

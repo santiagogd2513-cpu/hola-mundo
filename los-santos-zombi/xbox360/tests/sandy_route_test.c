@@ -67,9 +67,10 @@ bool lsz_scene_contact(uint32_t a, uint32_t b) { (void)a; (void)b; return contac
 void lsz_scene_transform(uint32_t time, uint32_t civilian, uint32_t ready, uint8_t *stage) {
     assert(civilian == CIVILIAN && ready == 67700 && stage && time >= 62500);
 }
-static int ahead, drive_orders, stopped;
+static int ahead, stopped, controls_blocked;
+static uint32_t gps_x;
 static unsigned radio_off, camera_id, active_camera, live_cameras;
-static int desert, cinematic, cinematic_calls, chop_in, enter_orders, warps;
+static int desert, chop_in, enter_orders, warps;
 LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count)
 {
     assert(entry == LSZ_WAYPOINT_OFFSET && count == 4 && (args[0] == PLAYER || args[0] == 99));
@@ -108,18 +109,6 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
     case MOVE_CHOP:
         assert(count == 8 && args[0] == DOG && args[1] == lsz_float(1709));
         return ++reunions;
-    case SCENE_APPROACH:
-        assert(count==11 && args[5]==lsz_float(9) && args[8]==262207 && args[10]==lsz_float(40));
-        ++drive_orders;
-        return 0;
-    case SCENE_DRIVE_TO:
-        assert(count==8 && args[0]==PLAYER && args[1]==99 && args[6]==(!scene_dodge ? CRAZY_STYLE : 262207));
-        assert(args[5]==lsz_float(28));
-        assert(args[2]==lsz_float(1745) || args[2]==lsz_float(-2096) || args[2]==lsz_float(-2555));
-        if (args[2]==lsz_float(-2096)) assert(scene_leg==0);
-        if (args[2]==lsz_float(-2555)) assert(scene_leg==1);
-        ++drive_orders;
-        return 0;
     case LSZ_PED_IN_VEHICLE: return seated;
     case SCENE_LEAVE:
         assert(count == 3 && args[0] == PLAYER && args[1] == 99);
@@ -128,15 +117,9 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         assert(count == 8 && args[0] == PLAYER && args[4] == lsz_float(1));
         return ++walks;
     case SCENE_CLEAR_TASK: ++stopped; return 0;
-    case SCENE_IN_WATER: return 0;
-    case SCENE_CINEMATIC_MODE:
-        assert(count == 1 && args[0] != (uintptr_t)cinematic);
-        cinematic = (int)args[0];
-        return (uint32_t)++cinematic_calls;
-    case SCENE_CINEMATIC_RENDERING: return (uint32_t)cinematic;
     case SCENE_ENTITY_SPEED: return ahead ? lsz_float(16) : 0;
     case SCENE_SPEED: assert(args[1]==0); return 0;
-    case SCENE_CONTROL: return 0;
+    case SCENE_CONTROL: ++controls_blocked; return 0;
     case ENTITY_DEAD: return game.dead;
     case PED_MODEL:
         if (family_index(args[0]) >= 0) return family_models[family_index(args[0])];
@@ -186,7 +169,14 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         game.group_member = true;
         return 0;
     case ADD_BLIP_FOR_COORD:
-        assert(count == 3 && (args[0] == lsz_float(-14.38f) || args[0] == lsz_float(-817.0f)));
+        assert(count == 3);
+        if (arrival_scene.car) {  // V2.58: GPS del viaje
+            assert(args[0] == lsz_float(1745) || args[0] == lsz_float(-2096) || args[0] == lsz_float(-2555));
+            gps_x = args[0];
+            game.blip_exists = true;
+            return BLIP;
+        }
+        assert(args[0] == lsz_float(-14.38f) || args[0] == lsz_float(-817.0f));
         ++game.markers;
         game.blip_exists = game.blip_available;
         return game.blip_exists ? BLIP : 0;
@@ -299,32 +289,32 @@ int main(void)
     assert(game.removed == 1 && game.route_off == 2);
     ahead = 1;
     assert(radio_off == 1 && music && song == LSZ_SONG_FRANKLIN);
+    // V2.58: sin piloto: el GPS marca Sandy Shores y el jugador maneja (solo se bloquea la rueda de radio).
+    assert(gps_x == lsz_float(1745) && game.player_route && game.blip_exists);
     assert(scene_tick(4501,PLAYER)==0 && !arrival_scene.parked && radio_off == 1);
+    controls_blocked = 0;
     scene_controls();
-    // V2.31: el viaje no crea cámara; al entrar en el desierto se activa la cinematográfica del juego.
-    assert(scene_tick(7100,PLAYER)==0 && radio_off==2 && !live_cameras && !cinematic);
+    assert(controls_blocked == 1);
+    assert(scene_tick(7100,PLAYER)==0 && radio_off==2 && !live_cameras && !scene_desert_at);
     desert = 1;
-    assert(scene_tick(9700,PLAYER)==0 && cinematic && cinematic_calls==1 && !live_cameras);
-    assert(scene_tick(9800,PLAYER)==0 && cinematic_calls==1);
-    const int orders_before = drive_orders;
-    scene_dodge_toggle();  // flecha izquierda: esquivar
-    assert(scene_dodge && drive_orders==orders_before+1);
-    scene_dodge_toggle();  // y de vuelta al modo loco
-    assert(!scene_dodge && drive_orders==orders_before+2);
-    assert(scene_tick(12400,PLAYER)==0 && cinematic_calls==1 && !live_cameras && !game.rendering);
-    ahead = 0;
-    assert(scene_tick(22900,PLAYER)==0 && arrival_scene.final_leg);
+    assert(scene_tick(9700,PLAYER)==0 && scene_desert_at==9700 && !live_cameras);
+    assert(scene_tick(400000,PLAYER)==0);  // sin límite de tiempo
+    ahead = 0;  // en Sandy y detenido
     seated = true;
-    assert(scene_tick(23000,PLAYER)==0 && arrival_scene.parked && arrival_scene.shot==3);
-    assert(!cinematic && cinematic_calls==2 && !live_cameras);
+    assert(scene_tick(400100,PLAYER)==0 && arrival_scene.final_leg && arrival_scene.parked && arrival_scene.shot==3);
+    assert(!game.blip_exists && !game.player_route && !live_cameras);
     assert(leaves==1 && !walks && !casts && !music);
+    assert(scene_tick(401000,PLAYER)==0 && !walks);
     seated = false;
-    assert(scene_tick(24000,PLAYER)==0 && walks==1 && arrival_scene.shot==4);
-    assert(scene_tick(29000,PLAYER)==0 && walks==2 && arrival_scene.shot==5);
-    assert(scene_tick(33999,PLAYER)==0 && casts==0);
-    assert(scene_tick(34000,PLAYER)==1 && drive_orders==orders_before+3);
+    assert(scene_tick(402000,PLAYER)==0 && walks==1 && arrival_scene.shot==4);
+    assert(scene_tick(407000,PLAYER)==0 && walks==2 && arrival_scene.shot==5);
+    assert(scene_tick(411999,PLAYER)==0 && casts==0);
+    assert(scene_tick(412000,PLAYER)==1);
+    controls_blocked = 0;
+    scene_controls();
+    assert(controls_blocked == 15);
     scene_clear(false);
-    assert(!game.rendering && !live_cameras && stopped==2);
+    assert(!game.rendering && !live_cameras && stopped==1);
     chop_reunion = true;
     seated = true;
     reunite_chop(PLAYER);
@@ -355,7 +345,7 @@ int main(void)
     assert(arrival_scene.camera && !game.markers);
     assert(scene_tick(101,PLAYER+1)==-1);
     ahead=1;
-    assert(scene_tick(180100,PLAYER)==0 && scene_tick(420100,PLAYER)==-1);
+    assert(scene_tick(180100,PLAYER)==0 && scene_tick(900100,PLAYER)==0);  // V2.58: sin límite de tiempo
     scene_clear(false);
     assert(!game.rendering && !music);
     sandy_storm_start(100);
@@ -399,12 +389,18 @@ int main(void)
     assert(strstr(game.text, "costa"));
     ahead = 1;
     assert(scene_tick(2300, PLAYER) == 0 && scene_leg == 0);
+    assert(gps_x == lsz_float(-2096));                         // GPS: Pacific Bluffs
     at_leg = 1;
-    assert(scene_tick(2400, PLAYER) == 0 && scene_leg == 1);   // Pacific Bluffs
-    assert(scene_tick(2500, PLAYER) == 0 && scene_leg == 2);   // cruce con la Ruta 68
+    assert(scene_tick(2400, PLAYER) == 0 && scene_leg == 1 && gps_x == lsz_float(-2555));  // cruce con la Ruta 68
+    assert(scene_tick(2500, PLAYER) == 0 && scene_leg == 2 && gps_x == lsz_float(1745));   // Sandy Shores
     at_leg = 0;
     assert(scene_tick(2600, PLAYER) == 0 && !arrival_scene.final_leg);
-    assert(scene_tick(600000, PLAYER) == 0);                   // la costa tiene 15 minutos, no 7
+    assert(scene_tick(600000, PLAYER) == 0);
+    // Se baja del auto: el viaje se corta y, al volver al volante, el GPS sigue en Sandy (no vuelve a la costa).
+    scene_clear(false);
+    assert(scene_leg == 2);
+    scene_start(600100, PLAYER, 99);
+    assert(gps_x == lsz_float(1745) && scene_leg == 2);
     scene_clear(false);
     family_in[2] = 0;  // Tracey ya se bajó
     explore_begin(700000);
