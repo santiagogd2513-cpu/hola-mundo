@@ -1,4 +1,8 @@
-# Los Santos Zombi V2.58
+# Los Santos Zombi V2.59
+
+**V2.59:** fuera el **segundo Chop**. Al llegar a Sandy Shores el mod ya no crea otro Chop junto a Franklin ni
+teletransporta al original (eso era para cuando el piloto automático arrancaba sin él). Queda solo el Chop original:
+sube al auto antes de arrancar y llega contigo.
 
 **V2.58:** el viaje a Sandy Shores ya **no tiene piloto automático**: lo manejas tú, como quieras. Quedan las rutas
 de los tres: Trevor sube al auto y va directo; Franklin recoge a Chop y va directo; Michael recoge a la familia y va

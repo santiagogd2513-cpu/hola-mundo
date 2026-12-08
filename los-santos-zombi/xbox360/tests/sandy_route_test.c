@@ -53,7 +53,7 @@ void lsz_phase_begin(uint32_t time)
 }
 
 static bool contact;
-static unsigned runs, bites, releases, clears, casts, leaves, walks, reunions;
+static unsigned runs, bites, releases, clears, casts, leaves, walks;
 static bool seated, music;
 void lsz_travel_audio_set(bool playing) { music = playing; }
 static unsigned song = 99;
@@ -106,9 +106,6 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         return (uint32_t)++warps;
     case REMOVE_PED_FROM_GROUP: assert(args[0] == TRACEY); return (uint32_t)++family_removed;
     case ROAD_CAR_MODEL: return 1;
-    case MOVE_CHOP:
-        assert(count == 8 && args[0] == DOG && args[1] == lsz_float(1709));
-        return ++reunions;
     case LSZ_PED_IN_VEHICLE: return seated;
     case SCENE_LEAVE:
         assert(count == 3 && args[0] == PLAYER && args[1] == 99);
@@ -285,7 +282,7 @@ int main(void)
     assert(warps == 1 && chop_in && !arrival_scene.camera);
     sandy_route_update(4500, PLAYER);
     seated = false;
-    assert(arrival_scene.camera && !reunions && !game.storm && !arrived);
+    assert(arrival_scene.camera && !game.storm && !arrived);
     assert(game.removed == 1 && game.route_off == 2);
     ahead = 1;
     assert(radio_off == 1 && music && song == LSZ_SONG_FRANKLIN);
@@ -315,14 +312,6 @@ int main(void)
     assert(controls_blocked == 15);
     scene_clear(false);
     assert(!game.rendering && !live_cameras && stopped==1);
-    chop_reunion = true;
-    seated = true;
-    reunite_chop(PLAYER);
-    assert(!reunions && chop_reunion);
-    seated = false;
-    reunite_chop(PLAYER);
-    reunite_chop(PLAYER);
-    assert(reunions == 1 && !chop_reunion);
     explore_begin(34000);
     assert(exploring && !infection_scene_begin(58999,PLAYER) && casts==0);
     assert(infection_scene_begin(59000,PLAYER) && casts==1 && runs==1);

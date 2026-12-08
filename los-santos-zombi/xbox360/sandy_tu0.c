@@ -439,7 +439,6 @@ static void game_frame(uint32_t time)
 #ifdef LSZ_PHASE_ONE
     if (exploring) {
         uint32_t player = CALL0(PLAYER_PED_ID);
-        if (!arrival_scene.camera) reunite_chop(player);
         if (arrival_scene.camera) {
             int result = infection_scene_tick(time, player);
             if (result > 0) {
@@ -479,8 +478,6 @@ static void game_frame(uint32_t time)
         if (!result) return;
         scene_clear(false);
         if (result > 0) {
-            chop_reunion = chop_picked_up && CALL(PED_MODEL, player) == FRANKLIN;
-            reunite_chop(player);
             explore_begin(time);
             sandy_objective("Explora Sandy Shores.");
         } else {
@@ -494,8 +491,6 @@ static void game_frame(uint32_t time)
 #ifdef LSZ_PHASE_ONE
         const uint32_t player = CALL0(PLAYER_PED_ID);
 
-        LSZ_STEP("brote: reunir a Chop");
-        reunite_chop(player);
         LSZ_STEP("brote: fase uno");
         lsz_phase_update(time, player, true);
         LSZ_STEP("brote: refugios y controles");
@@ -598,7 +593,7 @@ static bool code_matches(void)
 #ifdef LSZ_PHASE_ONE
            exact_code(CLEAR_PERSISTENT_WEATHER, 0xc6ced182) && exact_code(SET_WEATHER_NOW, 0x5a4730cc) &&
            exact_code(SCENE_RADIO_STATION, 0xa5b766a1) &&
-           exact_code(ROAD_CAR_MODEL, 0xf6526bf3) && exact_code(MOVE_CHOP, 0x1834487f) &&
+           exact_code(ROAD_CAR_MODEL, 0xf6526bf3) &&
            exact_code(SCENE_LEAVE, 0x657dde26) && exact_code(SCENE_WALK, 0x373ce846) &&
            exact_code(CHOP_ENTER_VEHICLE, 0x89019400) && exact_code(CHOP_PUT_IN_VEHICLE, 0x028afab0) &&
            exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) &&

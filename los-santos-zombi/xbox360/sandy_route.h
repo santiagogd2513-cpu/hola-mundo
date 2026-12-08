@@ -16,7 +16,6 @@
 #define IS_PED_GROUP_MEMBER UINT32_C(0x82DD2850)
 #define CREATE_STORY_PED UINT32_C(0x82DAE978)
 #define ROAD_CAR_MODEL UINT32_C(0x82DB9C10)
-#define MOVE_CHOP UINT32_C(0x82D78390)
 #define CHOP_MODEL UINT32_C(0x14EC17EA)
 #define CHOP_ENTER_VEHICLE UINT32_C(0x82DE5EE8)  // TASK_ENTER_VEHICLE
 #define CHOP_PUT_IN_VEHICLE UINT32_C(0x82DD1760) // SET_PED_INTO_VEHICLE
@@ -31,7 +30,6 @@
 static uint32_t mission_blip, blip_retry_at;
 static bool route_enabled, objective_seen, arrived, chop_picked_up, chop_requested;
 static uint32_t chop, chop_retry_at;
-static bool chop_reunion;
 static uint32_t storm_started, approach_retry;
 static bool sandy_leg;
 static bool storm_active, arrival_storm_started;
@@ -96,7 +94,6 @@ static void sandy_reset(void)
     storm_active = arrival_storm_started = false;
     route_enabled = objective_seen = arrived = chop_picked_up = chop_requested = false;
     chop = chop_retry_at = 0;
-    chop_reunion = false;
     for (unsigned i = 0; i < FAMILY_SIZE; ++i) family[i] = 0;
     family_picked_up = family_requested = family_warped = false;
     family_retry_at = family_since = family_board_since = 0;
@@ -320,30 +317,6 @@ static bool chop_boarded(uint32_t time, uint32_t model, uint32_t car)
     }
     return false;
 }
-
-static void reunite_chop(uint32_t player)
-{
-    if (!chop_reunion || !scene_alive(player) || CALL(PED_MODEL, player) != FRANKLIN ||
-        CALL(LSZ_PED_IN_VEHICLE, player, 1)) return;
-    LszVector point = VECTOR(LSZ_WAYPOINT_OFFSET, player, lsz_float(1.5f), lsz_float(-2.0f), 0);
-    if (!scene_alive(chop)) {
-        if (!chop_requested) {
-            (void)CALL(LSZ_REQUEST_MODEL, CHOP_MODEL);
-            chop_requested = true;
-        }
-        if (!CALL(LSZ_MODEL_LOADED, CHOP_MODEL)) return;
-        chop = CALL(CREATE_STORY_PED, 28, CHOP_MODEL, point.x, point.y, point.z, 0, 0, 0);
-        if (!chop) return;
-        (void)CALL(LSZ_RELEASE_MODEL, CHOP_MODEL);
-        chop_requested = false;
-        uint32_t group = CALL(GET_PLAYER_GROUP, CALL0(PLAYER_ID));
-        if ((int32_t)group >= 0) (void)CALL(SET_PED_AS_GROUP_MEMBER, chop, group);
-    } else if (!CALL(LSZ_PED_IN_VEHICLE, chop, 1)) {
-        (void)CALL(MOVE_CHOP, chop, point.x, point.y, point.z, 0, 0, 0, 0);
-    } else return;
-    chop_reunion = false;
-}
-
 
 static void sandy_route_update(uint32_t time, uint32_t player)
 {
