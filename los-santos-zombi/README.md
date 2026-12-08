@@ -1,4 +1,9 @@
-# Los Santos Zombi V2.55
+# Los Santos Zombi V2.56
+
+**V2.56:** durante el apocalipsis ya no llegan servicios de emergencia. El mod apaga los 14 del juego: patrullas,
+helicópteros, bomberos, SWAT, ambulancias, bloqueos, barcos, ejército y demás. Los vuelve a apagar cada 1,5 s y los
+enciende al salir del modo. Antes, al morir alguien (o con todo en llamas) llegaban la ambulancia, los bomberos y la
+policía como si nada.
 
 **V2.55:** el zip trae `install.txt`, la guía de instalación en español e inglés: requisitos, dónde va el plugin y
 cómo ponerlo en Dash Launch, dónde va la carpeta `LSZ Music and Sounds` (raíz del disco duro o de la USB), dónde va
