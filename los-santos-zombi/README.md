@@ -1,5 +1,9 @@
 # Los Santos Zombi V2.62
 
+**V2.62 (arreglo de carga):** el plugin creció a 0x42350 bytes y se metía en la dirección de Aether 360 (0x91580000):
+con los dos instalados, LSZ no cargaba (no salía su aviso). Aether se movió a 0x91600000 (Aether V1.9 nuevo) y el
+Makefile ahora comprueba con `shared/check_plugin_span.py` que la imagen de LSZ no pase de 0x91600000.
+
 **V2.62:** **reproductor de efectos y sonidos de los zombis** (`xbox360/effects_mix.h`, `travel_audio.c`).
 - Los efectos van en `LSZ Music and Sounds/Effects` (LSZA, 24000 Hz mono; se preparan con
   `audio/build_effect_pcm.py`). Se cargan una vez, al empezar la fase, en un bloque de 1,5 MB, y suenan encima de la

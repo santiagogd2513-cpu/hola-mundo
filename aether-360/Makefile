@@ -1,6 +1,8 @@
 XSDK_DIR ?=
 XSDK_TOOLCHAIN ?=
-PLUGIN_BASE ?= 0x91580000
+PLUGIN_BASE ?= 0x91600000
+# La imagen no puede pasar de aquí: ahí empieza el siguiente plugin (../shared/check_plugin_span.py).
+PLUGIN_LIMIT ?= 0x91680000
 BUILD_DIR ?= build
 PYTHON ?= python3
 
@@ -40,4 +42,5 @@ $(BUILD_DIR)/$(NAME).elf: $(BUILD_DIR)/$(NAME).o $(RUNTIME) $(LINK_SCRIPT)
 $(BUILD_DIR)/$(NAME).xex: $(BUILD_DIR)/$(NAME).elf $(PACKER) $(CHECKER)
 	"$(OBJDUMP)" -d "$<" > "$(BUILD_DIR)/$(NAME).asm"
 	$(PYTHON) "$(CHECKER)" < "$(BUILD_DIR)/$(NAME).asm"
+	$(PYTHON) "../shared/check_plugin_span.py" "$<" "$(PLUGIN_LIMIT)"
 	$(PYTHON) "$(PACKER)" --dll "$(PLUGIN_BASE)" "$<" "$@"

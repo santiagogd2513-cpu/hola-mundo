@@ -2,6 +2,9 @@
 
 **Novedades de la V1.9**
 
+- **Dirección de carga nueva (0x91600000).** Los Santos Zombi V2.62 creció y ya no cabía antes de Aether: con los dos
+  plugins la consola no cargaba LSZ (no salía su aviso). Ahora cada uno tiene su espacio y el Makefile comprueba que
+  la imagen no pase de 0x91680000. Hay que usar este xex junto con LSZ V2.62.
 - Prueba de las herramientas de Los Santos Zombi como armas por DLC. Si está instalado el paquete privado de prueba,
   aparecen en **Armas → Cuerpo a cuerpo**: **Linterna (DLC)** (se usa como la porra), **Destornillador (DLC)** (como
   el cuchillo) y **Llave de impacto (DLC)** (como el martillo). Sin el paquete no cambia nada.
