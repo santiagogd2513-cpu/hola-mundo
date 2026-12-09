@@ -1,5 +1,10 @@
 # Los Santos Zombi V2.62
 
+**V2.62 (huida de Franklin):** los puntos de las huidas que marcan un vehículo (el Buffalo, el camión, el jet, el
+carro de Michael, Chop) ahora llevan también la ruta del GPS; antes solo el punto, y a pie no se veía el camino. El
+Buffalo propio de Franklin solo se usa si está a menos de 150 m; si llegó a Sandy sin carro y el suyo quedó en la
+ciudad, aparece uno nuevo cerca.
+
 **V2.62 (sin trabones por el registro):** el registro ya no escribe en el disco desde el juego. Antes cada línea abría,
 escribía y cerraba el archivo dentro del fotograma, y cada botón del mando se anotaba (con una ventana de pasos
 detallados detrás): manejando o con muchos botones el juego se trababa esperando al disco, y al soltarse la física

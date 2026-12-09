@@ -220,6 +220,7 @@ enum {
     BUTTON_B = 0x2000,
     DRIVE_STYLE = 2 | 8 | 32 | 512 | 524288,  // como el «Franklin loco» del viaje
     /* V2.48: Franklin */
+    OWN_BUFFALO_RANGE = 150,      // V2.62: el Buffalo propio sirve si está a menos de esto; si no, uno nuevo cerca
     CAR_FRAGILE = 250,            // salud del Buffalo por debajo de la cual no aguanta más
     AHEAD_EVERY_MS = 2200,        // un zombi sale al camino, por delante, cada 2,2 s
     AHEAD_MAX = 60,
@@ -549,7 +550,9 @@ static void blip_entity(uint32_t entity, unsigned colour)
 {
     drop_blip();
     escape.blip = CALL(BLIP_FOR_ENTITY, entity);
-    if (escape.blip) (void)CALL(BLIP_COLOUR, escape.blip, colour);
+    if (!escape.blip) return;
+    (void)CALL(BLIP_COLOUR, escape.blip, colour);
+    (void)CALL(BLIP_ROUTE, escape.blip, 1);  // V2.62: también la ruta del GPS (antes solo el punto, y a pie no se veía el camino)
 }
 
 static void blip_route(LszVector at)
@@ -1156,7 +1159,9 @@ static void put_chop_beside_car(void)
 static bool find_buffalo(uint32_t time, uint32_t player)
 {
     const uint32_t last = CALL0(LAST_VEHICLE);
-    if (alive(last) && (uint32_t)CALL(LSZ_PED_MODEL, last) == BUFFALO_MODEL) {
+    // V2.62: solo si está cerca. Si Franklin llegó a Sandy sin carro, su Buffalo puede haberse quedado en la ciudad.
+    if (alive(last) && (uint32_t)CALL(LSZ_PED_MODEL, last) == BUFFALO_MODEL &&
+        near_entity(player, last, (float)OWN_BUFFALO_RANGE)) {
         escape.truck = last;
         escape.own_buffalo = true;
         lsz_trace_event("huida: el Buffalo de Franklin sigue ahi (%08X)", (unsigned)last);

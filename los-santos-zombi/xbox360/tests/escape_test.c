@@ -39,6 +39,7 @@ enum { PLAYER = 10, OWN_CAR = 20, CHOP = 30, AMANDA = 40, JIMMY = 41, TRACEY = 4
 static struct {
     uint32_t model, created, blip_seq, last_velocity_target, speed_bits, next_cam, song, vehicle, chop, last_vehicle;
     int32_t trailer_health, car_health;
+    bool own_buffalo_far;  // V2.62: el Buffalo propio se quedó lejos (en la ciudad)
     bool in_truck, in_own_car, attached, near_canyon, near_paleto, near_point, near_truck, near_trailer;
     bool chop_in, blockade_close, in_blockade, invincible, said_line;
     bool music, rendering, slow;
@@ -179,6 +180,7 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         if (args[1] == bits(los_santos_guess.x) && args[2] == bits(los_santos_guess.y)) return game.over_ls;
         if (args[1] == bits(mckenzie_guess.x) && args[2] == bits(mckenzie_guess.y)) return game.at_mckenzie;
         if (args[0] == CHOP) return 1;  // Chop está junto al Buffalo
+        if (args[4] == bits((float)OWN_BUFFALO_RANGE)) return !game.own_buffalo_far;
         return args[0] == PLAYER ? game.near_truck : game.near_trailer;
     case TEXT_ADD:
         strncpy(game.text, (const char *)PTR(args[0]), sizeof game.text - 1);
@@ -832,6 +834,18 @@ int main(void)
            "el carro sin puerta, la familia, pausas y reintento: OK\n");
     printf("Encuentro en Paleto Bay: el que llega espera (clon), mientras tanto y cambio de personaje, las tres "
            "llegadas con su cancion, subtitulos de colores, Tracey, Jimmy, el chiste en el bajon, saltar y pausa; presentacion de noche despejada, 12 tomas, negro y titulo: OK\n");
+    /* V2.62: Franklin llegó a Sandy sin carro y su Buffalo quedó en la ciudad: uno nuevo cerca, con la ruta del GPS. */
+    {
+        uint32_t t2 = 1000;
+        setup_franklin();
+        game.last_vehicle = BUFFALO;
+        game.own_buffalo_far = true;
+        quiet = true;
+        run(&t2, t2 + ESCAPE_DELAY_MS + 1000, 0);
+        quiet = false;
+        assert(escape.stage == ESCAPE_FR_GOTO && game.created == 1 && !escape.own_buffalo && game.routes >= 1);
+        game.own_buffalo_far = false;
+    }
     printf("Huida de Franklin: Buffalo, Chop invencible, entrada con la cancion, zombis al camino, frenar, barricada "
            "en camara lenta, Chop salta en la pausa de la cancion, vuelve, frase, Paleto, pausas y reintento: OK\n");
     return 0;
