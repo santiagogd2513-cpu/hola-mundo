@@ -5,7 +5,8 @@ BUILD_DIR ?= build
 
 .PHONY: test test-sandy test-push
 
-test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test $(BUILD_DIR)/damage_test $(BUILD_DIR)/escape_test test-sandy
+test: $(BUILD_DIR)/survival_test $(BUILD_DIR)/pickup_hold_test $(BUILD_DIR)/parkour_test $(BUILD_DIR)/fuel_test $(BUILD_DIR)/damage_test $(BUILD_DIR)/escape_test $(BUILD_DIR)/effects_test test-sandy
+	"$(abspath $(BUILD_DIR)/effects_test)"
 	"$(abspath $(BUILD_DIR)/fuel_test)"
 	"$(abspath $(BUILD_DIR)/damage_test)"
 	"$(abspath $(BUILD_DIR)/escape_test)"
@@ -37,6 +38,10 @@ $(BUILD_DIR)/escape_test: xbox360/tests/escape_test.c xbox360/escape.c xbox360/p
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
 
+$(BUILD_DIR)/effects_test: xbox360/tests/effects_test.c xbox360/effects_mix.h
+	mkdir -p $(BUILD_DIR)
+	$(CC) -std=gnu17 $(CPPFLAGS) -O2 -Wall -Wextra -Werror $< $(LDFLAGS) -o $@
+
 $(BUILD_DIR)/pickup_hold_test: xbox360/tests/pickup_hold_test.c xbox360/pickup_hold.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $< $(LDFLAGS) -o $@
@@ -50,7 +55,7 @@ $(BUILD_DIR)/sandy_route_test: xbox360/tests/sandy_route_test.c xbox360/travel_a
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) $< $(LDFLAGS) -o $@
 
-$(BUILD_DIR)/phase_one_test: xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/trace.c xbox360/trace.h xbox360/phase_one.h xbox360/zombie_clips.h xbox360/zombie_variants.h xbox360/tests/include/xsdk/plugin.h
+$(BUILD_DIR)/phase_one_test: xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/trace.c xbox360/trace.h xbox360/phase_one.h xbox360/zombie_clips.h xbox360/zombie_variants.h xbox360/travel_audio.h xbox360/tests/include/xsdk/plugin.h
 	mkdir -p $(BUILD_DIR)
 	$(CC) -std=c17 $(CPPFLAGS) $(CFLAGS) -Ixbox360/tests/include -pthread xbox360/tests/phase_one_test.c xbox360/phase_one.c xbox360/trace.c $(LDFLAGS) -o $@
 

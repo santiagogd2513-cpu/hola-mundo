@@ -1,6 +1,7 @@
 #include "phase_one.h"
 #include "trace.h"
 #include "zombie_clips.h"
+#include "travel_audio.h"
 
 #include <stddef.h>
 #include "xsdk/plugin.h"
@@ -254,6 +255,20 @@ static bool close_to(uint32_t ped, uint32_t target, float distance)
 {
     const uint32_t range = lsz_float(distance);
     return CALL(ENTITY_AT_ENTITY, ped, target, range, range, range, 0, 1, 0) != 0;
+}
+
+/* V2.62: volumen de un sonido de zombi según lo cerca que esté del jugador (0: demasiado lejos para oírlo). */
+static unsigned zombie_volume(uint32_t ped, uint32_t player)
+{
+    if (!player || !close_to(ped, player, 30.0f)) return 0;
+    return close_to(ped, player, 6.0f) ? 256 : close_to(ped, player, 12.0f) ? 180 :
+           close_to(ped, player, 20.0f) ? 110 : 60;
+}
+
+static void zombie_sound(unsigned effect, uint32_t ped, uint32_t player)
+{
+    const unsigned volume = zombie_volume(ped, player);
+    if (volume) (void)lsz_effect_play(effect, volume);
 }
 
 static unsigned story_identity(uint32_t model)
@@ -543,6 +558,7 @@ static void resolve_infected(uint32_t time, uint32_t player)
             continue;
         }
         if (!live || dead || entry->id == player || (entry->story && CALL(LSZ_MISSION_ENTITY, entry->id))) {
+            if (dead && entry->active && entry->id != player) zombie_sound(LSZ_FX_MUERTE, entry->id, player);  // V2.62
             if (entry->original_motion && live) clear_original_motion(entry->id);
             if (entry->owned && live) {
                 uint32_t ped = entry->id;
@@ -652,6 +668,7 @@ static void update_bites(uint32_t time, uint32_t player)
         const uint32_t victim = bite->victim;
         if (elapsed >= 230 && !bite->animated) {
             bite->animated = true;
+            zombie_sound(LSZ_FX_ATAQUE, bite->attacker, player);  // V2.62: el mordisco se oye
             play_infection_clip(bite->attacker, LSZ_ZOMBIE_BITE, BITE_DICT,
                                 "plyr_takedown_front_elbow", original_clips_ready ? 1190 : 1050, false);
             play_infection_clip(victim, LSZ_ZOMBIE_BITE_REACTION, BITE_DICT,
@@ -1137,6 +1154,7 @@ static void spread(uint32_t time, uint32_t player)
     uint32_t anchor = 0;
     const unsigned budget = local_limit == URBAN_LIMIT ? 60 : 40;
     const unsigned scan_limit = immune || existing < budget ? existing : budget;
+    unsigned growls = 0;  // V2.62: como mucho dos gruñidos por vuelta, que no suenen todos a la vez
     for (unsigned scanned = 0; scanned < scan_limit; ++scanned) {
         Infection *entry = &infected[(scan_cursor + scanned) % existing];
         if (!entry->active || !entry->id || entry->id == player ||
@@ -1167,6 +1185,17 @@ static void spread(uint32_t time, uint32_t player)
         const bool pursue_player = !immune && (entry->pursuit ||
                                   (hunting_player && alert && (!civilian || ped % 3u != 0)));
         if (!immune && hunting_player && alert) griton_scream(time, entry, player);
+        if (growls < 2 && entry->variant != ZV_GRITON && world_random(4) == 0) {
+            const unsigned volume = zombie_volume(ped, player);
+            static const unsigned char growl_sounds[] = { LSZ_FX_GRUNIDO_1, LSZ_FX_GRUNIDO_2, LSZ_FX_GEMIDO };
+            const unsigned first = world_random(3);
+            for (unsigned k = 0; volume && k < 3; ++k) {
+                if (lsz_effect_play(growl_sounds[(first + k) % 3], volume)) {  // si falta uno, suena otro
+                    ++growls;
+                    break;
+                }
+            }
+        }
         if (pursue_player && ped % 3u != 0 && !entry->pursuit && !entry->story && pursuit_count < PURSUERS) {
             entry->pursuit = true;
             entry->last_position = VECTOR(LSZ_GET_COORDS, ped, 1);
@@ -1176,11 +1205,13 @@ static void spread(uint32_t time, uint32_t player)
         // El solitario que aún está lejos camina despacio hacia el jugador (o su vehículo).
         if (!target && entry->loner && hunting_player && !immune) target = vehicle ? vehicle : player;
         if (target != entry->target || !entry->task_assigned || due(time, entry->next_task)) {
+            const bool lunges = target != entry->target || !entry->task_assigned;  // V2.62: no en cada refresco
             entry->target = target;
             entry->task_assigned = true;
             entry->next_task = time + (city_group ? 8500u : 3500u);
             if (pursue_player && !vehicle &&
                 (entry->variant != ZV_VELOCISTA || close_to(ped, player, 2.6f))) {
+                if (lunges && close_to(ped, player, 8.0f)) zombie_sound(LSZ_FX_ATAQUE, ped, player);  // V2.62: se lanza
                 (void)CALL(TASK_COMBAT, ped, player, 0, 16);
                 (void)CALL(KEEP_TASK, ped, 1);
             } else {
@@ -1844,6 +1875,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     restrict_infected_player(time, player, full_tick);
     if (player) pace_variants(player, hunting_player && infected_player != player);  // V2.61: cada fotograma
     if (!full_tick || !player) return;
+    lsz_effects_prepare();  // V2.62: carga los sonidos de los zombis la primera vez (en el hilo del audio)
     LSZ_STEP("fase: policia");
     suppress_police(player);
     LSZ_STEP("fase: radio");

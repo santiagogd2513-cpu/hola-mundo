@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include "xsdk/plugin.h"
 #include "travel_audio.h"
+#include "effects_mix.h"
 
 #define SOUND_FOLDER "LSZ Music and Sounds"
 #define SOUND_ROOTS(ENTRY) \
@@ -78,6 +79,10 @@ static bool song_once;  // V2.47: al terminar se queda en silencio en vez de vol
 static unsigned song_channels, song_rate, fill_block, play_block, play_pos;
 static int32_t held_left, held_right;
 static bool held_valid;
+/* V2.62: la canción solo se lee mientras song_live; el mezclador sigue registrado si hay efectos cargados. */
+static bool song_live;
+static LszFxMixer fx;
+static bool fx_wanted, fx_load_done, fx_any;
 // The kernel retains the descriptor for as long as the client is registered.
 // A descriptor local to audio_worker would become invalid after that iteration.
 static XAUDIO_RENDER_DRIVER_CLIENT render_client;
@@ -158,12 +163,14 @@ static void audio_frame(const uint32_t *context)
         return;
     }
     uint32_t *frame = frames + (frame_index++ % FRAME_COUNT) * FRAME * CHANNELS;
-    bool playing = __atomic_load_n(&requested, __ATOMIC_RELAXED);
+    const bool playing = __atomic_load_n(&song_live, __ATOMIC_ACQUIRE);
+    lsz_fx_start_requests(&fx);  // V2.62: los efectos pedidos desde el último bloque
     for (unsigned i = 0; i < FRAME; ++i) {
         int32_t left = 0, right = 0;
         if (playing) next_output(&left, &right);
-        frame[i] = sample_bits(left);
-        frame[FRAME + i] = sample_bits(right);
+        const int32_t effect = lsz_fx_next(&fx);
+        frame[i] = sample_bits(lsz_fx_clip(left + effect));
+        frame[FRAME + i] = sample_bits(lsz_fx_clip(right + effect));
     }
     (void)XAudioSubmitRenderDriverFrame(handle, (const float *)frame);
     __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
@@ -304,52 +311,159 @@ static bool open_song(void)
     return false;
 }
 
+static void wait_callback_idle(void)
+{
+    const int64_t delay = -10000;
+    while (__atomic_test_and_set(&callback_busy, __ATOMIC_ACQUIRE))
+        (void)KeDelayExecutionThread(KERNEL_MODE, 0, &delay);
+    __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
+}
+
+/* Deja de leer la canción (el mezclador puede seguir sonando con los efectos). */
 static void stop_song(void)
 {
-    uint32_t handle = __atomic_exchange_n(&driver, 0, __ATOMIC_ACQ_REL);
-    if (handle) {
-        const int64_t delay = -10000;
-        while (__atomic_test_and_set(&callback_busy, __ATOMIC_ACQUIRE))
-            (void)KeDelayExecutionThread(KERNEL_MODE, 0, &delay);
-        __atomic_clear(&callback_busy, __ATOMIC_RELEASE);
-        (void)XAudioUnregisterRenderDriverClient(handle);
+    if (__atomic_exchange_n(&song_live, false, __ATOMIC_ACQ_REL)) {
+        wait_callback_idle();  // el bloque que se estaba mezclando termina antes de cerrar el archivo
         xsdk_plugin_log("Audio del viaje: pista detenida.");
     }
     close_song();
 }
 
+static void unregister_mixer(void)
+{
+    uint32_t handle = __atomic_exchange_n(&driver, 0, __ATOMIC_ACQ_REL);
+    if (!handle) return;
+    wait_callback_idle();
+    (void)XAudioUnregisterRenderDriverClient(handle);
+    xsdk_plugin_log("Audio: mezclador detenido.");
+}
+
+/* V2.62: los efectos de la carpeta Effects. Formato LSZA, 24000 Hz, mono (los prepara audio/build_effect_pcm.py). */
+static const struct { const char *name; uint8_t group; } effect_files[LSZ_FX_COUNT] = {
+    [LSZ_FX_GRITON_1] = { "LSZ-Zombi-Griton-1.pcm", LSZ_FX_GROUP_SCREAM },
+    [LSZ_FX_GRITON_2] = { "LSZ-Zombi-Griton-2.pcm", LSZ_FX_GROUP_SCREAM },
+    [LSZ_FX_GRITON_3] = { "LSZ-Zombi-Griton-3.pcm", LSZ_FX_GROUP_SCREAM },
+    [LSZ_FX_GRITON_4] = { "LSZ-Zombi-Griton-4.pcm", LSZ_FX_GROUP_SCREAM },
+    [LSZ_FX_GRUNIDO_1] = { "LSZ-Zombi-Grunido-1.pcm", LSZ_FX_GROUP_GROWL },
+    [LSZ_FX_GRUNIDO_2] = { "LSZ-Zombi-Grunido-2.pcm", LSZ_FX_GROUP_GROWL },
+    [LSZ_FX_GEMIDO] = { "LSZ-Zombi-Gemido.pcm", LSZ_FX_GROUP_GROWL },
+    [LSZ_FX_ATAQUE] = { "LSZ-Zombi-Ataque.pcm", LSZ_FX_GROUP_ATTACK },
+    [LSZ_FX_MUERTE] = { "LSZ-Zombi-Muerte.pcm", LSZ_FX_GROUP_DEATH },
+};
+_Static_assert((int)LSZ_FX_COUNT <= (int)LSZ_FX_MAX_SOUNDS, "caben en el mezclador");
+
+/* Todos los efectos van seguidos en un solo bloque de 1,5 MB (unos 32 s a 24000 Hz mono en total). */
+enum { FX_POOL_BYTES = 1536 * 1024, FX_MAX_BYTES = 512 * 1024 };
+static uint8_t *fx_pool;
+static uint32_t fx_pool_used;
+
+static bool load_effect(unsigned id)
+{
+#define EFFECT_ROOT(root) root SOUND_FOLDER "\\Effects\\",
+    static const char *const roots[] = { SOUND_ROOTS(EFFECT_ROOT) };
+#undef EFFECT_ROOT
+    for (unsigned r = 0; r < sizeof roots / sizeof roots[0]; ++r) {
+        char path[128];
+        unsigned n = 0;
+        for (const char *c = roots[r]; *c && n < 90; ++c) path[n++] = *c;
+        for (const char *c = effect_files[id].name; *c && n < 126; ++c) path[n++] = *c;
+        path[n] = 0;
+        HANDLE file = 0;
+        if (!open_sound_path(path, &file, FILE_OPEN, FILE_NON_DIRECTORY_FILE)) continue;
+        uint8_t header[HEADER_BYTES];
+        IO_STATUS_BLOCK io;
+        io.information = 0;
+        uint64_t at = 0;
+        NTSTATUS status = NtReadFile(file, 0, NULL, NULL, &io, header, HEADER_BYTES, &at);
+        const uint32_t rate = header[4] | (header[5] << 8) | ((uint32_t)header[6] << 16);
+        if (!NT_SUCCESS(status) || io.information < HEADER_BYTES || header[0] != 'L' || header[1] != 'S' ||
+            header[2] != 'Z' || header[3] != 'A' || rate != 24000 || header[8] != 1) {
+            xsdk_plugin_log("Efectos: %s no es LSZA de 24000 Hz mono; se ignora.", path);
+            (void)NtClose(file);
+            return false;
+        }
+        uint32_t room = FX_POOL_BYTES - fx_pool_used;
+        if (room > FX_MAX_BYTES) room = FX_MAX_BYTES;  // unos 10 s: más largo no es un efecto
+        if (room < 4096) {
+            xsdk_plugin_log("Efectos: no queda espacio para %s.", effect_files[id].name);
+            (void)NtClose(file);
+            return false;
+        }
+        uint8_t *data = fx_pool + fx_pool_used;
+        uint32_t got = 0;
+        at = HEADER_BYTES;
+        while (got < room) {
+            io.information = 0;
+            status = NtReadFile(file, 0, NULL, NULL, &io, data + got, room - got, &at);
+            if (!NT_SUCCESS(status) || !io.information) break;
+            got += io.information;
+            at += io.information;
+        }
+        (void)NtClose(file);
+        got &= ~UINT32_C(3);  // el siguiente efecto empieza alineado
+        fx_pool_used += got;
+        // De little endian (el archivo) a muestras de la consola (big endian), en su sitio.
+        for (uint32_t i = 0; i + 1 < got; i += 2) {
+            const uint8_t low = data[i];
+            data[i] = data[i + 1];
+            data[i + 1] = low;
+        }
+        LszFxSound *sound = &fx.sounds[id];
+        sound->data = (const int16_t *)data;
+        sound->length = got / 2;
+        sound->group = effect_files[id].group;
+        __atomic_store_n(&sound->ready, sound->length != 0, __ATOMIC_RELEASE);
+        xsdk_plugin_log("Efectos: %s (%u ms).", effect_files[id].name, (unsigned)(sound->length / 24));
+        return sound->length != 0;
+    }
+    return false;
+}
+
+static void load_effects(void)
+{
+    unsigned loaded = 0;
+    if (!fx_pool) fx_pool = MmAllocatePhysicalMemoryEx(0, FX_POOL_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
+    if (!fx_pool) {
+        xsdk_plugin_log("Efectos: sin memoria (1,5 MB); el juego usa sus propios sonidos.");
+        __atomic_store_n(&fx_load_done, true, __ATOMIC_RELEASE);
+        return;
+    }
+    for (unsigned id = 0; id < LSZ_FX_COUNT; ++id) loaded += load_effect(id);
+    xsdk_plugin_log("Efectos: %u de %u cargados.", loaded, (unsigned)LSZ_FX_COUNT);
+    __atomic_store_n(&fx_any, loaded != 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&fx_load_done, true, __ATOMIC_RELEASE);
+}
+
 static void audio_worker(void)
 {
-    bool gave_up = false;
+    bool gave_up = false;          // la canción pedida falló: se espera a que se deje de pedir
+    unsigned register_wait = 0;    // tras un rechazo del mezclador, se espera antes de reintentar
+    uint32_t reported_drops = 0;
     /* V2.44: el reproductor ya no espera un aviso (evento): revisa él mismo cada 50 ms si hay que sonar o parar.
      * El evento se creaba del lado del sistema y el script de GTA V lo tocaba desde el lado del juego, donde ese
-     * número no existe, así que el aviso se perdía y la canción nunca empezaba. */
+     * número no existe, así que el aviso se perdía y la canción nunca empezaba.
+     * V2.62: el mezclador queda registrado mientras haya canción o efectos cargados; la canción entra y sale. */
     const int64_t refill = -200000;  // sonando: cada 20 ms se rellenan los bloques ya escuchados
     const int64_t idle = -500000;    // en silencio: cada 50 ms se revisa si se pidió la canción
     for (;;) {
         (void)KeDelayExecutionThread(KERNEL_MODE, 0, __atomic_load_n(&driver, __ATOMIC_ACQUIRE) ? &refill : &idle);
-        if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) {
+        if (__atomic_load_n(&fx_wanted, __ATOMIC_ACQUIRE) && !fx_load_done) load_effects();
+        if (fx.dropped != reported_drops && fx.dropped - reported_drops >= 50) {
+            reported_drops = fx.dropped;
+            xsdk_plugin_log("Efectos: %u pedidos descartados (demasiados a la vez).", (unsigned)reported_drops);
+        }
+        const bool want_song = __atomic_load_n(&requested, __ATOMIC_ACQUIRE);
+        if (!want_song) {
             stop_song();
             gave_up = false;
-            continue;
+        } else if (__atomic_load_n(&song_live, __ATOMIC_ACQUIRE) &&
+                   __atomic_load_n(&song_choice, __ATOMIC_ACQUIRE) != opened_choice) {
+            stop_song();  // V2.50: de la huida al encuentro sin silencio en medio: otra canción
         }
-        if (gave_up) continue;  // ya falló con este pedido: se espera a que el viaje termine y se vuelva a pedir
-        if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) {
-            if (__atomic_load_n(&song_choice, __ATOMIC_ACQUIRE) != opened_choice) {
-                stop_song();  // V2.50: de la huida al encuentro sin silencio en medio: otra canción
-                continue;
-            }
-            fill_blocks();
+        const bool effects = __atomic_load_n(&fx_any, __ATOMIC_ACQUIRE);
+        if (!(want_song && !gave_up) && !effects) {
+            unregister_mixer();
             continue;
-        }
-        xsdk_plugin_log("Audio del viaje: pedido; abriendo la cancion.");
-        if (!ring) {
-            ring = MmAllocatePhysicalMemoryEx(0, BLOCKS * BLOCK_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
-            if (!ring) {
-                xsdk_plugin_log("Audio del viaje: sin memoria para el bufer.");
-                gave_up = true;
-                continue;
-            }
         }
         const unsigned words = FRAME_COUNT * FRAME * CHANNELS;
         if (!frames) {
@@ -361,18 +475,33 @@ static void audio_worker(void)
             }
             for (unsigned i = 0; i < words; ++i) frames[i] = 0;
         }
-        if (!open_song()) {
-            xsdk_plugin_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
-            gave_up = true;
+        if (want_song && !gave_up && !__atomic_load_n(&song_live, __ATOMIC_ACQUIRE)) {
+            xsdk_plugin_log("Audio del viaje: pedido; abriendo la cancion.");
+            if (!ring) ring = MmAllocatePhysicalMemoryEx(0, BLOCKS * BLOCK_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
+            if (!ring) {
+                xsdk_plugin_log("Audio del viaje: sin memoria para el bufer.");
+                gave_up = true;
+            } else if (!open_song()) {
+                xsdk_plugin_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
+                gave_up = true;
+            } else {
+                for (unsigned i = 0; i < BLOCKS; ++i) block_ready[i] = false;
+                fill_block = play_block = play_pos = 0;
+                held_left = held_right = 0;
+                held_valid = false;
+                song_offset = song_start;
+                fill_blocks();
+                __atomic_store_n(&song_live, true, __ATOMIC_RELEASE);
+                xsdk_plugin_log("Audio del viaje: pista iniciada.");
+            }
+        }
+        if (__atomic_load_n(&song_live, __ATOMIC_ACQUIRE)) fill_blocks();
+        if (__atomic_load_n(&driver, __ATOMIC_ACQUIRE)) continue;
+        if (register_wait) {
+            --register_wait;
             continue;
         }
-        for (unsigned i = 0; i < BLOCKS; ++i) block_ready[i] = false;
-        fill_block = play_block = play_pos = frame_index = 0;
-        held_left = held_right = 0;
-        held_valid = false;
-        song_offset = song_start;
-        fill_blocks();
-        if (!__atomic_load_n(&requested, __ATOMIC_ACQUIRE)) { close_song(); continue; }
+        if (!__atomic_load_n(&song_live, __ATOMIC_ACQUIRE) && !effects) continue;
         render_client.callback = audio_frame;
         render_client.context = __atomic_add_fetch(&generation, 1, __ATOMIC_RELAXED);
         uint32_t handle = 0;
@@ -380,12 +509,15 @@ static void audio_worker(void)
         uint32_t result = XAudioRegisterRenderDriverClient(&render_client, &handle);
         if (result || !handle) {
             xsdk_plugin_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
-            close_song();
+            stop_song();
             gave_up = true;
+            register_wait = 100;  // unos 5 s antes de volver a intentar por los efectos
             continue;
         }
+        frame_index = 0;
         __atomic_store_n(&driver, handle, __ATOMIC_RELEASE);
-        xsdk_plugin_log("Audio del viaje: pista iniciada.");
+        xsdk_plugin_log("Audio: mezclador registrado (%s).", __atomic_load_n(&song_live, __ATOMIC_ACQUIRE) ?
+                        "cancion" : "efectos");
     }
 }
 
@@ -447,9 +579,21 @@ void lsz_travel_audio_set(bool playing)
     // V2.44: solo se anota; el reproductor lo ve en su próxima revisión (como mucho 50 ms después).
     __atomic_store_n(&requested, playing, __ATOMIC_RELEASE);
 }
+
+void lsz_effects_prepare(void)
+{
+    if (!__atomic_load_n(&fx_wanted, __ATOMIC_RELAXED)) __atomic_store_n(&fx_wanted, true, __ATOMIC_RELEASE);
+}
+
+bool lsz_effect_play(unsigned effect, unsigned volume)
+{
+    return lsz_fx_request(&fx, effect, volume);
+}
 #else
 void lsz_travel_audio_start(void) {}
 void lsz_travel_audio_report(const char *when) { xsdk_plugin_log("Audio del viaje (%s): esta version no trae reproductor (SinAudio).", when); }
 void lsz_travel_audio_set(bool playing) { (void)playing; }
 void lsz_travel_audio_song(unsigned song) { (void)song; }
+void lsz_effects_prepare(void) {}
+bool lsz_effect_play(unsigned effect, unsigned volume) { (void)effect; (void)volume; return false; }
 #endif

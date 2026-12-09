@@ -203,6 +203,7 @@ static void pace_variants(uint32_t player, bool chasing)
         // El velocista llega corriendo; ya encima del jugador pasa a atacar.
         if (slot->variant == ZV_VELOCISTA && chasing && slot->running && !slot->fighting &&
             close_to(ped, player, 2.6f)) {
+            zombie_sound(LSZ_FX_ATAQUE, ped, player);  // V2.62
             (void)CALL(TASK_COMBAT, ped, player, 0, 16);
             (void)CALL(KEEP_TASK, ped, 1);
             slot->fighting = true;
@@ -215,13 +216,17 @@ static uint32_t chase_speed(const Infection *entry)
     return entry->variant == ZV_VELOCISTA ? lsz_float(3.0f) : lsz_float(2.0f);
 }
 
-/* Gritón: al ver al jugador de cerca grita (de momento un grito del juego) y durante 6 s
+/* Gritón: al ver al jugador de cerca grita (V2.62: su propio grito) y durante 6 s
  * todos los zombis a 90 m lo oyen. */
 static void griton_scream(uint32_t time, Infection *entry, uint32_t player)
 {
     if (entry->variant != ZV_GRITON || entry->screamed || !close_to(entry->id, player, 35.0f)) return;
     entry->screamed = true;
-    (void)CALL(PLAY_PAIN, entry->id, 8, 0, 0);
+    // V2.62: uno de los cuatro gritos de la carpeta Effects; si no están, el grito del juego.
+    const unsigned first = world_random(4);
+    bool played = false;
+    for (unsigned k = 0; k < 4 && !played; ++k) played = lsz_effect_play(LSZ_FX_GRITON_1 + (first + k) % 4, 256);
+    if (!played) (void)CALL(PLAY_PAIN, entry->id, 8, 0, 0);
     scream_until = time + 6000;
     urban_wave.alerted = true;
     lsz_show(scream_text);

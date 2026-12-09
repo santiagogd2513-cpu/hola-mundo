@@ -10,7 +10,8 @@ REQUISITOS
 
 QUE TRAE EL ZIP
   LosSantosZombi-TU0.xex        El plugin (el mod).
-  LSZ Music and Sounds\         Musica de las cinematicas y del viaje.
+  LSZ Music and Sounds\         Musica de las cinematicas y del viaje, y
+                                sonidos de los zombis (carpeta Effects).
   Content\                      Paquete DLC del mod.
   install.txt                   Este archivo.
 
@@ -21,7 +22,8 @@ PASO 1 - EL PLUGIN
      libre (plugin1 a plugin5).
   3. Guarda la configuracion y reinicia la consola.
 
-PASO 2 - LA MUSICA (sin esto el mod funciona, pero sin musica)
+PASO 2 - LA MUSICA Y LOS SONIDOS (sin esto el mod funciona, pero sin musica
+         ni sonidos propios de los zombis)
   Copia la carpeta "LSZ Music and Sounds" ENTERA, con ese nombre exacto, a la
   RAIZ del disco duro:
       Hdd1:\LSZ Music and Sounds\Music\...
@@ -61,7 +63,8 @@ REQUIREMENTS
 
 WHAT'S IN THE ZIP
   LosSantosZombi-TU0.xex        The plugin (the mod).
-  LSZ Music and Sounds\         Music for the cutscenes and the road trip.
+  LSZ Music and Sounds\         Music for the cutscenes and the road trip,
+                                and the zombie sounds (Effects folder).
   Content\                      The mod's DLC package.
   install.txt                   This file.
 
@@ -72,7 +75,8 @@ STEP 1 - THE PLUGIN
      slot (plugin1 to plugin5).
   3. Save the settings and restart the console.
 
-STEP 2 - THE MUSIC (the mod works without it, but silently)
+STEP 2 - MUSIC AND SOUNDS (the mod works without it, but without music
+         or its own zombie sounds)
   Copy the WHOLE "LSZ Music and Sounds" folder, with that exact name, to the
   ROOT of the hard drive:
       Hdd1:\LSZ Music and Sounds\Music\...

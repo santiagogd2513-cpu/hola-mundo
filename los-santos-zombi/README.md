@@ -1,4 +1,19 @@
-# Los Santos Zombi V2.61
+# Los Santos Zombi V2.62
+
+**V2.62:** **reproductor de efectos y sonidos de los zombis** (`xbox360/effects_mix.h`, `travel_audio.c`).
+- Los efectos van en `LSZ Music and Sounds/Effects` (LSZA, 24000 Hz mono; se preparan con
+  `audio/build_effect_pcm.py`). Se cargan una vez, al empezar la fase, en un bloque de 1,5 MB, y suenan encima de la
+  canción del viaje (hasta 8 a la vez; por grupo: 1 grito, 2 gruñidos, 2 ataques, 2 muertes).
+- **Gritón:** uno de sus 4 gritos (si faltan los archivos, el grito del juego como antes).
+- **Gruñidos:** en cada vuelta de la horda (3,5 s) hasta dos zombis gruñen; más fuerte cuanto más cerca (6/12/20/30 m).
+  `LSZ-Zombi-Gemido.pcm` se usará cuando esté; mientras, suenan los dos gruñidos.
+- **Ataque:** al lanzarse sobre ti a menos de 8 m, al empezar un mordisco y cuando el velocista llega.
+  `LSZ-Zombi-Ataque.pcm` todavía no existe: hasta entonces no suena nada ahí.
+- **Muerte:** cuando un zombi muere a menos de 30 m (se nota en la siguiente vuelta, hasta 3,5 s después).
+- Probado en Linux: el mezclador (`tests/effects_test.c`: 24→48 kHz, volumen, topes, cola llena) y que la
+  simulación pide los gritos, gruñidos, ataques y muertes. **Falta probarlo en la consola** (que el mezclador acepte
+  la pista sin canción y que no se oiga entrecortado).
+
 
 **V2.61:** **variantes de zombis** (`xbox360/zombie_variants.h`). La mayoría siguen normales:
 - **Gordito:** 1 de cada 6 zombis nuevos sale con un modelo gordo del juego (también los gordos que se contagian).
@@ -8,7 +23,7 @@
   no cuentan: hay que darle en la cabeza (o un golpe enorme: explosión o atropello).
 - **Al volante:** de vez en cuando (cada 50-90 s, mientras la horda te persigue y vas en carro) un conductor del
   tráfico se infecta y te embiste. Con el carro parado junto a ti se baja a morder.
-- **Gritón:** cuando te ve grita (de momento un grito del juego; luego el sonido del autor) y durante 6 s todos
+- **Gritón:** cuando te ve grita (V2.62: con sus propios gritos) y durante 6 s todos
   los zombis a 90 m lo oyen.
 - **Pepito el kamikaze:** el mod busca solo los sitios altos mientras juegas, sin lista de lugares:
   - en carro (a más de 32 km/h) mira 85-100 m adelante: puentes, pasos elevados, vías del tren y cerros junto a la

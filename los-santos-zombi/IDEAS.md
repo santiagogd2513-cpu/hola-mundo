@@ -65,8 +65,14 @@ La mayoría siguen normales; las variantes salen de vez en cuando.
 - **Velocista** (Exterminio): mucho más rápido, aguanta menos; raros (1 de cada 15-20), sobre todo de noche.
 - **Al volante:** si el conductor se infecta y no se baja, embiste al jugador o a cualquier NPC, acelerando hasta
   chocar; si sobrevive, se baja tambaleando.
-- **Gritón:** al ver al jugador grita y atrae a los zombis cercanos. Raro. Sonido hecho por el autor
-  (`Sounds\`); texto para el generador en el chat del 2026-12-08.
+- **Gritón:** al ver al jugador grita y atrae a los zombis cercanos. Raro. Sonido hecho por el autor; desde V2.62
+  suenan sus 4 gritos (`Effects\LSZ-Zombi-Griton-1..4.pcm`).
+
+## Sonidos de los zombis — reproductor hecho en V2.62 (falta probarlo en la consola)
+- Hechos: 4 gritos del gritón, 2 gruñidos, muerte. Faltan del autor: `LSZ-Zombi-Gemido.pcm` y
+  `LSZ-Zombi-Ataque.pcm` (se convierten con `audio/build_effect_pcm.py` y se copian a `Effects`; sin recompilar).
+- Después, con el mismo reproductor: linterna (on/off), llave de impacto, destornillador y el remolque.
+- Si en la consola se oye bien, pasar la muerte larga (7,3 s) a algún momento especial (el último zombi de la horda).
 - **Acorazado:** policías y soldados infectados con chaleco y casco; solo la cabeza les hace daño de verdad.
 
 ## La niñera (LSZ y Aether, compartida)

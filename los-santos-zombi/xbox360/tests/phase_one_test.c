@@ -7,6 +7,17 @@
 #include <sys/mman.h>
 #include <string.h>
 
+/* V2.62: el reproductor de efectos no existe en la prueba; se cuentan los pedidos. */
+#include "../travel_audio.h"
+static unsigned effect_requests[LSZ_FX_COUNT];
+void lsz_effects_prepare(void) {}
+bool lsz_effect_play(unsigned effect, unsigned volume)
+{
+    assert(effect < LSZ_FX_COUNT && volume && volume <= 256);
+    ++effect_requests[effect];
+    return true;
+}
+
 #define SCENARIO_ENABLED UINT32_C(0x82E0A380)
 #define SET_SCENARIO UINT32_C(0x82E0A3C0)
 #define ENTITY_IS_PED UINT32_C(0x82D77A10)
@@ -671,6 +682,14 @@ static void *run(void *arg)
     }
     assert(scream_texts > 0);
     fprintf(stderr, "griton: %u gritos\n", scream_texts);
+    // V2.62: el gritón usa sus propios gritos y la horda gruñe (con el reproductor de efectos).
+    const unsigned griton_sounds = effect_requests[LSZ_FX_GRITON_1] + effect_requests[LSZ_FX_GRITON_2] +
+                                   effect_requests[LSZ_FX_GRITON_3] + effect_requests[LSZ_FX_GRITON_4];
+    const unsigned growl_sounds = effect_requests[LSZ_FX_GRUNIDO_1] + effect_requests[LSZ_FX_GRUNIDO_2] +
+                                  effect_requests[LSZ_FX_GEMIDO];
+    assert(griton_sounds == scream_texts && growl_sounds > 0);
+    fprintf(stderr, "efectos: gritos %u, grunidos %u, ataques %u, muertes %u\n", griton_sounds, growl_sounds,
+            effect_requests[LSZ_FX_ATAQUE], effect_requests[LSZ_FX_MUERTE]);
     fprintf(stderr, "variantes: gorditos %u, policias %u, ritmo gordito %u, ritmo velocista %u, carreras %u\n",
             heavy_spawns, armored_spawns, heavy_paces, runner_paces, runner_chases);
     puts("V2.12: brote, banco de animaciones y horda urbana de 100 con alerta y aparicion oculta: OK");

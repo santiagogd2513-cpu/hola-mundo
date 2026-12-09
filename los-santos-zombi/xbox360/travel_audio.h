@@ -20,4 +20,13 @@ enum { LSZ_SONG_TREVOR = 0, LSZ_SONG_FRANKLIN = 1, LSZ_SONG_MICHAEL = 2,
        LSZ_SONG_SHOWCASE = 9 };       // V2.51: «Cómo quedó todo»; una sola vez
 void lsz_travel_audio_song(unsigned song);
 
+/* V2.62: efectos de sonido (carpeta Effects), encima de la canción. Los archivos que falten no suenan. */
+enum { LSZ_FX_GRITON_1, LSZ_FX_GRITON_2, LSZ_FX_GRITON_3, LSZ_FX_GRITON_4,
+       LSZ_FX_GRUNIDO_1, LSZ_FX_GRUNIDO_2, LSZ_FX_GEMIDO,
+       LSZ_FX_ATAQUE, LSZ_FX_MUERTE, LSZ_FX_COUNT };
+/* Pide cargar los efectos (se hace una vez, con el juego ya abierto). Barato: se puede llamar a cada rato. */
+void lsz_effects_prepare(void);
+/* volume 0..256. false si ese sonido no está cargado (para usar otro sonido en su lugar). */
+bool lsz_effect_play(unsigned effect, unsigned volume);
+
 #endif
