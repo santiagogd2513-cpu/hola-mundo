@@ -43,6 +43,7 @@ static const unsigned char part_slots[] = {
 
 static struct {
     uint32_t car, protected_car, limited_car, auto_car, auto_ped, pending_model, spawn_started;
+    uint8_t auto_mode;  // V2.0: 1 normal (80 km/h, semáforos), 2 «cerdo» (sin límite, esquivando todo)
     uint32_t original_top;
     unsigned traffic, torque, kmh, scanned, model_count;
     uint16_t models[MODEL_COUNT], visible[MODEL_COUNT];
@@ -92,6 +93,7 @@ static void stop_autodrive(void)
     if (vehicles.auto_ped && CALL(ENTITY_EXISTS, vehicles.auto_ped))
         CALL(CLEAR_TASKS, vehicles.auto_ped);
     vehicles.auto_ped = vehicles.auto_car = 0;
+    vehicles.auto_mode = 0;
 }
 
 static void fuel_new_vehicle(uint32_t car);
@@ -104,7 +106,7 @@ static void car_protect(uint32_t car, bool protect)
     if (protect) CALL(FIX_CAR, car);
 }
 
-static void vehicle_tick(uint32_t time, bool manual)
+static void vehicle_tick(uint32_t time)
 {
     static const float density[] = {0, .40f, 1, 1.5f, 2.5f};
     if (vehicles.traffic != 2) {
@@ -116,7 +118,8 @@ static void vehicle_tick(uint32_t time, bool manual)
     uint32_t ped = CALL0(PLAYER_PED_ID);
     uint32_t car = ped ? CALL(CURRENT_CAR, ped, 0) : 0;
     vehicles.car = car && CALL(DRIVER, car, UINT32_MAX) == ped ? car : 0;
-    if (vehicles.auto_car && (vehicles.auto_car != vehicles.car || manual)) stop_autodrive();
+    // V2.0: ya no se suelta al tocar el mando; solo al bajarse, al llegar o desde el menú.
+    if (vehicles.auto_car && vehicles.auto_car != vehicles.car) stop_autodrive();
 
     uint32_t protected_car = vehicles.immortal ? vehicles.car : 0;
     if (protected_car != vehicles.protected_car) {
@@ -283,10 +286,14 @@ static void shop_adjust(unsigned row, int step)
     else CALL(SET_MOD, car, part_slots[row - PART_FIRST], choice - 1, 0);
 }
 
+/* V2.0: el menú pasa de No a Normal, de Normal a Cerdo y de Cerdo a No. */
 static void autodrive_toggle(void)
 {
     if (vehicles.auto_car) {
-        stop_autodrive();
+        if (vehicles.auto_mode == 1) {
+            vehicles.auto_mode = 2;
+            destination_drive_start();
+        } else stop_autodrive();
         return;
     }
     if (!vehicles.car || !CALL(IS_ROAD_CAR, CALL(ENTITY_MODEL, vehicles.car))) {
@@ -295,6 +302,7 @@ static void autodrive_toggle(void)
     }
     vehicles.auto_ped = CALL0(PLAYER_PED_ID);
     vehicles.auto_car = vehicles.car;
+    vehicles.auto_mode = 1;
     // V1.4: va al destino del GPS (marca, misión o marcador con ruta) a 80 km/h y para en los semáforos.
     destination_drive_start();
 }

@@ -39,7 +39,7 @@ static struct {
     /* autoconducción al destino */
     bool to_destination;
     int dest_x, dest_y, dest_z;
-    uint32_t next_check;
+    uint32_t next_check, stuck_since;
     /* teletransporte */
     uint32_t tp_entity, tp_started;
     int tp_x, tp_y, tp_z;
@@ -125,29 +125,63 @@ static bool find_destination(int *x, int *y, int *z)
     return *x || *y;
 }
 
-static uint32_t auto_speed_bits(void) { return ratio_bits(80 * 5, 18); }  /* 80 km/h */
+/* V2.0: dos modos. Normal: 80 km/h, respeta el tráfico y para en los semáforos. «Cerdo»: sin límite (lo que dé el
+ * carro), esquiva carros, gente y objetos, adelanta por el carril contrario y no para en los semáforos. */
+static uint32_t auto_speed_bits(void) { return vehicles.auto_mode == 2 ? bits(150) : ratio_bits(80 * 5, 18); }
+static uint32_t auto_style(void) { return vehicles.auto_mode == 2 ? 4u | 8u | 16u | 32u | 512u | 262144u : 262207u | 128u; }
 
-/* Autoconducción: va al destino del GPS si hay uno; si no, pasea como antes (pero sin pasarse de velocidad). */
+static void drive_order(void)
+{
+    if (travel.to_destination)
+        CALL(DRIVE_TO, vehicles.auto_ped, vehicles.auto_car, int_bits(travel.dest_x), int_bits(travel.dest_y),
+             int_bits(travel.dest_z), auto_speed_bits(), auto_style(), bits(10));
+    else
+        CALL(AUTO_DRIVE, vehicles.auto_ped, vehicles.auto_car, auto_speed_bits(), auto_style());
+}
+
+/* Autoconducción: va al destino del GPS si hay uno; si no, pasea. */
 static void destination_drive_start(void)
 {
     int x, y, z;
     travel.to_destination = find_destination(&x, &y, &z);
     if (travel.to_destination) {
         travel.dest_x = x; travel.dest_y = y; travel.dest_z = z;
-        // Estilo «respetuoso» + parar en los semáforos (128).
-        CALL(DRIVE_TO, vehicles.auto_ped, vehicles.auto_car, int_bits(x), int_bits(y), int_bits(z),
-             auto_speed_bits(), 262207 | 128, bits(10));
-        show_ascii("Autoconduccion: rumbo al destino del GPS");
-    } else {
-        CALL(AUTO_DRIVE, vehicles.auto_ped, vehicles.auto_car, auto_speed_bits(), 262207 | 128);
-        show_ascii("Autoconduccion: sin destino, paseo libre");
     }
+    travel.stuck_since = 0;
+    drive_order();
+    const bool pig = vehicles.auto_mode == 2;
+    show_ascii(travel.to_destination ? (pig ? "Autoconduccion cerdo: al destino, sin limite" : "Autoconduccion: rumbo al destino del GPS")
+                                     : (pig ? "Autoconduccion cerdo: paseo sin limite" : "Autoconduccion: sin destino, paseo libre"));
+}
+
+/* V2.0: mientras conduce el piloto, los mandos de conducir no llegan al juego. Antes, acelerar, frenar o girar
+ * le quitaba la orden al conductor y el carro se quedaba parado aunque el mod creyera que seguía conduciendo. */
+static void autodrive_controls(void)
+{
+    static const uint8_t driving[] = {59, 60, 61, 62, 63, 64, 71, 72, 76, 86};
+    for (unsigned i = 0; i < sizeof driving; ++i) CALL(DISABLE_CONTROL, 0, driving[i], 1);
 }
 
 static void destination_tick(uint32_t time)
 {
-    if (!vehicles.auto_car || !travel.to_destination || (int32_t)(time - travel.next_check) < 0) return;
-    travel.next_check = time + 2000;
+    if (!vehicles.auto_car) return;
+    autodrive_controls();
+    if ((int32_t)(time - travel.next_check) < 0) return;
+    travel.next_check = time + 1000;
+    // Si se quedó quieto 4 s (le quitaron la orden, un choque, un atasco), se le vuelve a dar.
+    if (CALL(ENTITY_SPEED, vehicles.auto_car) < bits(2)) {
+        if (!travel.stuck_since) travel.stuck_since = time ? time : 1;
+        else if (time - travel.stuck_since >= 4000u) {
+            travel.stuck_since = 0;
+            drive_order();
+        }
+    } else travel.stuck_since = 0;
+    if (!travel.to_destination) {
+        // Sin destino: si aparece una marca, va hacia ella.
+        int x, y, z;
+        if (find_destination(&x, &y, &z)) destination_drive_start();
+        return;
+    }
     uint32_t here[4] = {0};
     invoke_with_result(COORDS, (uint32_t[]){vehicles.auto_car, 1}, 2, here);
     int64_t dx = bits_int(here[0]) - travel.dest_x, dy = bits_int(here[1]) - travel.dest_y;
@@ -163,8 +197,7 @@ static void destination_tick(uint32_t time)
         int64_t mx = x - travel.dest_x, my = y - travel.dest_y;
         if (mx * mx + my * my > 40 * 40) {
             travel.dest_x = x; travel.dest_y = y; travel.dest_z = z;
-            CALL(DRIVE_TO, vehicles.auto_ped, vehicles.auto_car, int_bits(x), int_bits(y), int_bits(z),
-                 auto_speed_bits(), 262207 | 128, bits(10));
+            drive_order();
             show_ascii("Autoconduccion: nuevo destino");
         }
     }

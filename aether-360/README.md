@@ -1,5 +1,19 @@
 # Aether 360
 
+**Novedades de la V2.0**
+
+- **Autoconducción con dos modos.** En Vehículos → Autoconducción, cada pulsación pasa de **No** a **Normal** y a
+  **Cerdo**, y luego otra vez a **No**:
+  - **Normal:** como antes, a 80 km/h, respetando el tráfico y parando en los semáforos.
+  - **Cerdo:** sin límite de velocidad (lo que dé el carro), esquiva carros, gente y objetos, adelanta por el carril
+    contrario y no para en los semáforos.
+- **Ya no se cuelga.** Antes, al tocar el acelerador, el freno o la dirección, el juego le quitaba la orden al
+  conductor y el carro se quedaba parado aunque el menú siguiera diciendo que conducía. Ahora, mientras conduce el
+  piloto, los mandos de conducir no llegan al juego, y si el carro se queda quieto 4 s (choque, atasco) se le vuelve
+  a dar la orden.
+- **Sigue hasta el destino.** Ya no se suelta al tocar el mando: solo al llegar, al bajarte o desde el menú. Si vas
+  sin destino y marcas uno, va hacia él.
+
 **Novedades de la V1.9**
 
 - **Dirección de carga nueva (0x91600000).** Los Santos Zombi V2.62 creció y ya no cabía antes de Aether: con los dos
@@ -69,7 +83,7 @@ El ejecutable queda en `build/Aether360-V1.8-TU0.xex`. El Makefile comprueba que
 - **Vehículos → Aparecer vehículo** comprueba los modelos en el juego al abrir el catálogo. Navega con la cruceta. Izquierda y derecha saltan seis posiciones. **A** carga y genera el modelo cerca del protagonista cuando el motor lo admite.
 - **Los Santos Customs** funciona donde estés. Ponte al volante para cambiar pintura clásica, perlado, color y tipo de rines, polarizado, calcomanías, turbo, xenón, accesorios y piezas compatibles con el modelo. Los colores que carecen de etiqueta se muestran por número.
 - **Vehículo inmortal** repara el vehículo al activarse y protege carrocería y neumáticos. **Aceleración** cambia el multiplicador de par de 1× a 1000×. **Velocidad máxima** ajusta un límite manual de 5 a 1000 km/h o se puede dejar libre. Mantén **RB** para pasos grandes y pulsa **A** para restablecer cualquiera de los dos ajustes.
-- **Autoconducción** sigue las calles con la IA del juego, que toma curvas y reacciona al tráfico y a los obstáculos. El límite manual queda suspendido durante la autoconducción. Frena o gira el stick izquierdo para recuperar el volante.
+- **Autoconducción** sigue las calles con la IA del juego, que toma curvas y reacciona al tráfico y a los obstáculos. El límite manual queda suspendido durante la autoconducción. Para recuperar el volante, apágala en el menú (V2.0: frenar o girar ya no la suelta).
 - **Mundo → Tráfico** regula la aparición de vehículos en circulación o estacionados. El juego aplica sus propios topes de población.
 
 El catálogo comprueba 461 identificadores y muestra los vehículos que reconoce la instalación. Algunos modelos especiales pueden requerir una ruta de generación propia, como un tren sobre las vías. La cifra de aceleración es el multiplicador solicitado al motor. La velocidad efectiva depende de la física del juego y del vehículo.

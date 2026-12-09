@@ -103,7 +103,8 @@ static void menu_reset(void)
     vehicle_reset();
     __builtin_memset(&preview, 0, sizeof preview);
     for (unsigned i = 0; i < sizeof gameplay; ++i) ((unsigned char *)&gameplay)[i] = 0;
-    __builtin_memset(&travel, 0, sizeof travel);
+    // V2.0: byte a byte; con el struct más grande, __builtin_memset llamaba a memset (que el plugin no tiene).
+    for (unsigned i = 0; i < sizeof travel; ++i) ((unsigned char *)&travel)[i] = 0;
     fuel_reset();
 }
 
@@ -465,7 +466,7 @@ static void draw_menu(uint32_t elapsed)
                 number(digits, vehicles.kmh, 1, " km/h");
                 value = vehicles.kmh && !vehicles.auto_car ? digits : "Libre";
             }
-            if (i == 5) value = vehicles.auto_car ? (travel.to_destination ? "Al destino" : "Paseo") : "No";
+            if (i == 5) value = !vehicles.auto_car ? "No" : vehicles.auto_mode == 2 ? "Cerdo" : "Normal";
             break;
         case MECHANICS:
             label = mechanical_names[i];
@@ -553,9 +554,7 @@ static void menu_frame(uint32_t time)
     menu.last_frame = time;
     INPUT_STATE state;
     bool connected = XamInputGetState(0, 0, &state) == 0;
-    bool manual = connected && (state.gamepad.left_trigger > 40 ||
-                  state.gamepad.thumb_lx < -11000 || state.gamepad.thumb_lx > 11000);
-    vehicle_tick(time, manual);
+    vehicle_tick(time);
     if (connected) menu_input(time, state.gamepad.buttons);
     else menu_suspend();
     player_update(time);
