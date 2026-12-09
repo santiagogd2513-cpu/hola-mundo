@@ -1,5 +1,10 @@
 # Aether 360
 
+**Novedades de la V1.9**
+
+- Prueba de la linterna de Los Santos Zombi como arma por DLC. Si está instalado el paquete privado de prueba de la
+  linterna, aparece **Armas → Cuerpo a cuerpo → Linterna (DLC)** (se usa como la porra). Sin el paquete no cambia nada.
+
 **Novedades de la V1.8**
 
 - Prueba de contenido nuevo por DLC (para el Siesta, la niñera y la linterna de Los Santos Zombi). Si está instalado
@@ -39,7 +44,7 @@
   - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
   - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
 
-Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.8-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.9-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
 
 Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
 

@@ -48,7 +48,7 @@ _Static_assert(sizeof(uintptr_t) == 4, "Xbox 360 pointers");
 static unsigned char callback_busy;
 static uint32_t callback_count;
 static uint32_t title_generation, last_generation;
-static const uint16_t boot_text[] = u"Aether 360 V1.8 | X + derecha (4 s) para abrir";
+static const uint16_t boot_text[] = u"Aether 360 V1.9 | X + derecha (4 s) para abrir";
 
 static void *xam_export(unsigned ordinal)
 {
