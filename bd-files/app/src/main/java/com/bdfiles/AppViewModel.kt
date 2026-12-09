@@ -1,0 +1,1786 @@
+package com.bdfiles
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.bdfiles.core.AndroidDataSafSource
+import com.bdfiles.core.Archives
+import com.bdfiles.core.CancelledException
+import com.bdfiles.core.Conflict
+import com.bdfiles.core.FileItem
+import com.bdfiles.core.FileOperations
+import com.bdfiles.core.AppInfos
+import com.bdfiles.core.ArchiveSource
+import com.bdfiles.core.FileSorting
+import com.bdfiles.core.FallbackSource
+import com.bdfiles.core.FileSource
+import com.bdfiles.core.LocalSource
+import com.bdfiles.core.OpProgress
+import com.bdfiles.core.OpResult
+import com.bdfiles.core.ShizukuBridge
+import com.bdfiles.core.SafSource
+import com.bdfiles.core.ShizukuSource
+import com.bdfiles.core.StfsOps
+import com.bdfiles.core.StfsPackage
+import com.bdfiles.core.StorageVolumes
+import com.bdfiles.core.UserError
+import com.bdfiles.core.joinPath
+import com.bdfiles.core.nameOf
+import com.bdfiles.core.parentOf
+import com.bdfiles.core.formatSize
+import com.bdfiles.core.uniqueName
+import com.bdfiles.data.Prefs
+import com.bdfiles.data.Shortcut
+import com.bdfiles.net.FtpServerConfig
+import com.bdfiles.net.FtpSource
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Una pestaña abierta. */
+class Tab(sourceId: String, path: String, title: String, atHome: Boolean = true) {
+    var sourceId by mutableStateOf(sourceId)
+    var path by mutableStateOf(path)
+    var title by mutableStateOf(title)
+    /** true si esta pestaña está en la pantalla de inicio en vez de en una carpeta. */
+    var atHome by mutableStateOf(atHome)
+    var items = mutableStateListOf<FileItem>()
+    var loading by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    /** Posición de la lista al volver de una subcarpeta. */
+    val scrollMemory = HashMap<String, Int>()
+}
+
+/** Lo que se ha copiado o cortado. */
+class Clipboard(val sourceId: String, val items: List<FileItem>, val isMove: Boolean)
+
+/** Pantallas aparte del explorador. */
+enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS, USB_TOOLS }
+
+class ConfirmRequest(
+    val title: String,
+    val text: String,
+    val confirmLabel: String,
+    val danger: Boolean = false,
+    val onConfirm: () -> Unit,
+)
+
+/** Datos del diálogo de borrado: cancelar / papelera / borrar definitivamente. */
+class DeleteRequest(val items: List<FileItem>, val canUseTrash: Boolean)
+
+class NameRequest(
+    val title: String,
+    val initial: String,
+    val confirmLabel: String,
+    val hint: String = "",
+    val onConfirm: (String) -> Unit,
+)
+
+class AppViewModel(app: Application) : AndroidViewModel(app) {
+    private val ctx = app.applicationContext
+    val prefs = Prefs(ctx)
+
+    // ---------------------------------------------------------- orígenes
+
+    private val sources = HashMap<String, FileSource>()
+
+    val internalRoot: String = Environment.getExternalStorageDirectory().absolutePath
+
+    var volumes by mutableStateOf(emptyList<StorageVolumes.Volume>())
+        private set
+
+    /** Volumen que está esperando a que el usuario conceda el permiso. */
+    var pendingVolume: StorageVolumes.Volume? = null
+
+    fun source(id: String): FileSource = sources.getOrPut(id) {
+        when {
+            id == "local" -> FallbackSource(
+                LocalSource("local", "Almacenamiento interno", internalRoot),
+            ) { shizukuHelper() ?: androidDataSaf }
+            id == "shizuku" -> ShizukuSource()
+            id.startsWith("vol:") -> {
+                val path = id.removePrefix("vol:")
+                val v = volumes.firstOrNull { it.path == path }
+                FallbackSource(LocalSource(id, v?.title ?: nameOf(path), path)) { shizukuHelper() ?: androidDataSaf }
+            }
+            id.startsWith("saf:") -> {
+                val uri = Uri.parse(id.removePrefix("saf:"))
+                val vol = volumes.firstOrNull { prefs.grantedVolumes[it.key] == uri.toString() }
+                SafSource(ctx, uri, vol?.title ?: StorageVolumes.titleFromUri(uri), id)
+            }
+            id.startsWith("ftp:") -> {
+                val name = id.removePrefix("ftp:")
+                val cfg = prefs.servers.firstOrNull { it.name == name }
+                    ?: throw UserError("No está guardado el servidor “$name”")
+                FtpSource(cfg)
+            }
+            id.startsWith("arc:") -> {
+                val file = File(id.removePrefix("arc:"))
+                if (!file.isFile) throw UserError("Ya no existe “${file.name}”")
+                ArchiveSource(file, arcOrigins[id] ?: "local")
+            }
+            else -> LocalSource("local", "Almacenamiento interno", internalRoot)
+        }
+    }
+
+    /** De qué origen es cada comprimido abierto como carpeta (para volver y para extraer al lado). */
+    private val arcOrigins = HashMap<String, String>()
+
+    /** Abre un comprimido o paquete como si fuera una carpeta. */
+    fun openArchiveFolder(item: FileItem) {
+        val file = File(item.path)
+        val id = ArchiveSource.idFor(file)
+        arcOrigins[id] = item.sourceId
+        sources.remove(id)?.let { runCatching { it.close() } }
+        navigate("/", id)
+    }
+
+    private fun isLocalFile(item: FileItem) =
+        !item.isDir && (item.sourceId == "local" || item.sourceId.startsWith("vol:"))
+
+    /** Comprimido conocido (zip, rar, 7z, tar…): se abre directamente como carpeta. */
+    private fun isArchiveFile(item: FileItem) = isLocalFile(item) && Archives.isArchive(item.name)
+
+    /** Paquete de Xbox 360 entero (juego instalado, TU, DLC…): antes de abrirlo sale un menú. */
+    private fun isPackageFile(item: FileItem) =
+        isLocalFile(item) && !Archives.isArchive(item.name) && item.size >= 0xB000 &&
+            item.extension in setOf("", "bin", "stfs", "pirs", "live", "con") &&
+            StfsPackage.isCompletePackage(File(item.path))
+
+    /** Saca lo seleccionado de dentro del comprimido a la carpeta donde está el comprimido. */
+    fun extractSelection() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        extractItemsTo(selected.toList(), arc, arc.originSourceId, parentOf(arc.archiveFile.absolutePath) ?: "/")
+    }
+
+    /** Petición de elegir carpeta de destino con el explorador pequeño. */
+    class ExtractAsk(val title: String, val onPick: (sourceId: String, path: String) -> Unit)
+    var extractAsk by mutableStateOf<ExtractAsk?>(null)
+
+    fun askExtractDestination(title: String, onPick: (sourceId: String, path: String) -> Unit) {
+        extractAsk = ExtractAsk(title, onPick)
+    }
+
+    /** Dentro de un comprimido: elegir carpeta y sacar lo seleccionado allí. */
+    fun extractSelectionToChosen() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        val items = selected.toList()
+        if (items.isEmpty()) return
+        askExtractDestination("Extraer ${items.size} elemento${if (items.size == 1) "" else "s"} en…") { sid, dest ->
+            extractItemsTo(items, arc, sid, dest)
+        }
+    }
+
+    /** Dentro de un comprimido o paquete: elegir carpeta y sacar todo el contenido allí. */
+    fun extractAllToChosen() {
+        val tab = activeTab ?: return
+        val arc = source(tab.sourceId) as? ArchiveSource ?: return
+        askExtractDestination("Extraer todo “${arc.archiveFile.name}” en…") { sid, dest ->
+            runTask {
+                val items = arc.list(arc.rootPath)
+                val r = operations().copy(
+                    from = arc, items = items, to = source(sid), destDir = dest, move = false, conflict = Conflict.KEEP_BOTH,
+                )
+                withContext(Dispatchers.Main + NonCancellable) {
+                    selected.clear()
+                    result = OpResult("Extraído", "Todo el contenido se sacó a “${nameOf(dest)}”.", r.errors)
+                }
+            }
+        }
+    }
+
+    private fun extractItemsTo(items: List<FileItem>, arc: ArchiveSource, destSourceId: String, dest: String) {
+        if (items.isEmpty()) return
+        runTask {
+            val r = operations().copy(
+                from = arc,
+                items = items,
+                to = source(destSourceId),
+                destDir = dest,
+                move = false,
+                conflict = Conflict.KEEP_BOTH,
+            )
+            withContext(Dispatchers.Main + NonCancellable) {
+                selected.clear()
+                result = OpResult(
+                    "Extraído",
+                    "Lo seleccionado se sacó a la carpeta “${nameOf(dest)}”.",
+                    r.errors,
+                )
+            }
+        }
+    }
+
+    /** Desde la hoja del comprimido o paquete: elegir carpeta y extraer todo o solo lo marcado. */
+    fun extractSheetToChosen(item: FileItem, only: Set<String>?) {
+        askExtractDestination(if (only == null) "Extraer todo en…" else "Extraer lo marcado en…") { _, dest ->
+            val folder = File(dest)
+            val stfs = archiveIsStfs
+            closeArchive()
+            runTask {
+                val r = if (stfs) {
+                    StfsOps.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                } else {
+                    Archives.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                }
+                withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- estado general
+
+    var screen by mutableStateOf(Screen.HOME)
+    val tabs = mutableStateListOf<Tab>()
+    var activeTabIndex by mutableIntStateOf(0)
+        private set
+
+    val activeTab: Tab? get() = tabs.getOrNull(activeTabIndex)
+
+    val selected = mutableStateListOf<FileItem>()
+    var clipboard by mutableStateOf<Clipboard?>(null)
+    var searchQuery by mutableStateOf("")
+    var searching by mutableStateOf(false)
+    var searchResults = mutableStateListOf<FileItem>()
+    var searchRunning by mutableStateOf(false)
+        private set
+
+    var message by mutableStateOf<String?>(null)
+    var confirm by mutableStateOf<ConfirmRequest?>(null)
+    var deleteRequest by mutableStateOf<DeleteRequest?>(null)
+    var nameRequest by mutableStateOf<NameRequest?>(null)
+    var infoItem by mutableStateOf<FileItem?>(null)
+    var viewer by mutableStateOf<com.bdfiles.ui.ViewerState?>(null)
+    var itemMenu by mutableStateOf<FileItem?>(null)
+    /** Comprimido sobre el que se ha tocado: enseña el menú (ver, extraer, comprobar). */
+    var archiveMenu by mutableStateOf<FileItem?>(null)
+
+    // ---------------------------------------------------------- modo "elegir archivo" para otras apps
+
+    /** true cuando otra app nos ha pedido un archivo (selector de archivos). */
+    var pickMode by mutableStateOf(false)
+    var treePickMode by mutableStateOf(false)
+    var treePickHandler: ((Uri) -> Unit)? = null
+    /** Con nombre: otra app quiere GUARDAR un archivo nuevo (CREATE_DOCUMENT) y se elige dónde. */
+    var treePickSaveName by mutableStateOf<String?>(null)
+    var pickHandler: ((File) -> Unit)? = null
+    var pickCancel: (() -> Unit)? = null
+
+    /** Paquete de Xbox 360 sobre el que se ha tocado: y lo que se sabe de él. */
+    var stfsMenu by mutableStateOf<FileItem?>(null)
+    var stfsInfo by mutableStateOf<StfsInfo?>(null)
+    /** true si la lista de «Ver» es de un paquete de Xbox 360 y no de un comprimido. */
+    var archiveIsStfs by mutableStateOf(false)
+
+    class StfsInfo(val game: String, val title: String, val type: String, val blocks: Int, val canRewrite: Boolean, val files: Int)
+
+    /** Archivo pesado sobre el que se ha tocado: enseña ver, dividir, etc. */
+    var bigFileMenu by mutableStateOf<FileItem?>(null)
+    var archiveToBrowse by mutableStateOf<FileItem?>(null)
+    var archiveEntries by mutableStateOf<List<com.bdfiles.core.ArchiveEntry>?>(null)
+    var archiveError by mutableStateOf<String?>(null)
+    var result by mutableStateOf<OpResult?>(null)
+
+    /** Refresco de la interfaz cuando cambian favoritos o anclados. */
+    var uiRevision by mutableIntStateOf(0)
+        private set
+
+    private val _progress = MutableStateFlow<OpProgress?>(null)
+    val progress: StateFlow<OpProgress?> = _progress
+    private var job: Job? = null
+    private var cancelRequested = false
+
+    var shizukuReady by mutableStateOf(false)
+        private set
+
+    init {
+        volumes = runCatching { StorageVolumes.list(ctx) }.getOrDefault(emptyList())
+        restoreTabs()
+        refreshShizuku()
+        startBackgroundWatch()
+    }
+
+    /** Lo que hay que hacer para abrir un almacenamiento. */
+    sealed class VolumeAction {
+        class Open(val sourceId: String, val path: String) : VolumeAction()
+        class AskPermission(val volume: StorageVolumes.Volume) : VolumeAction()
+    }
+
+    fun refreshVolumes() {
+        volumes = runCatching { StorageVolumes.list(ctx) }.getOrDefault(emptyList())
+        bump()
+    }
+
+    /** Dice si un almacenamiento se puede abrir ya o hay que pedir permiso antes. */
+    fun volumeAction(v: StorageVolumes.Volume): VolumeAction {
+        // Lo primero, la ruta normal: es más rápida y es lo que funciona en la
+        // mayoría de móviles cuando la app tiene permiso de todos los archivos.
+        val path = v.path
+        if (path != null) {
+            val sourceId = if (path == internalRoot) "local" else "vol:$path"
+            return VolumeAction.Open(sourceId, path)
+        }
+        // Si no hay ruta, se usa el acceso que haya dado el usuario.
+        val granted = prefs.grantedVolumes[v.key]
+        if (granted != null && hasUriPermission(granted)) {
+            return VolumeAction.Open("saf:$granted", "/")
+        }
+        return VolumeAction.AskPermission(v)
+    }
+
+    fun openVolume(v: StorageVolumes.Volume, onNeedPermission: (StorageVolumes.Volume) -> Unit) {
+        when (val a = volumeAction(v)) {
+            is VolumeAction.Open -> navigate(a.path, a.sourceId)
+            is VolumeAction.AskPermission -> onNeedPermission(a.volume)
+        }
+    }
+
+    private fun hasUriPermission(uri: String): Boolean =
+        ctx.contentResolver.persistedUriPermissions.any {
+            it.uri.toString() == uri && it.isReadPermission
+        }
+
+    /** Guarda el acceso que acaba de conceder el usuario y entra en el almacenamiento. */
+    fun onVolumeAccessGranted(uri: Uri, volumeKey: String?) {
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }.onFailure {
+            message = "Android no dejó guardar el permiso: ${it.message}"
+            return
+        }
+        val key = volumeKey ?: StorageVolumes.titleFromUri(uri)
+        prefs.grantVolume(key, uri.toString())
+        refreshVolumes()
+        sources.remove("saf:$uri")?.let { runCatching { it.close() } }
+        navigate("/", "saf:$uri")
+        message = "Acceso concedido. Ya puedes entrar y copiar archivos."
+    }
+
+    fun forgetVolume(key: String) {
+        val uri = prefs.grantedVolumes[key]
+        prefs.forgetVolume(key)
+        if (uri != null) sources.remove("saf:$uri")?.let { runCatching { it.close() } }
+        refreshVolumes()
+    }
+
+    /** Pasa a la pestaña anterior o siguiente, dando la vuelta al llegar al final. */
+    fun nextTab() {
+        if (tabs.size <= 1) return
+        selectTab((activeTabIndex + 1) % tabs.size)
+    }
+
+    fun prevTab() {
+        if (tabs.size <= 1) return
+        selectTab((activeTabIndex - 1 + tabs.size) % tabs.size)
+    }
+
+    fun refreshShizuku() {
+        val was = shizukuReady
+        shizukuReady = ShizukuBridge.isReady
+        if (was != shizukuReady) {
+            // Al encender o apagar Shizuku cambia a qué se puede entrar.
+            sharedShizuku = if (shizukuReady) ShizukuSource() else null
+            bump()
+        }
+    }
+
+    /** El acceso por Shizuku, solo si está listo. */
+    private var sharedShizuku: ShizukuSource? = null
+
+    /** Entrada a Android/data y Android/obb con permisos de carpeta, para cuando Shizuku no está activo (null si no hay permisos). */
+    private val androidDataSafSource by lazy { AndroidDataSafSource(ctx, internalRoot) }
+    private val androidDataSaf: FileSource? get() = androidDataSafSource.takeIf { it.hasAnyGrant() }
+
+    private fun shizukuHelper(): ShizukuSource? {
+        if (!ShizukuBridge.isReady) return null
+        return sharedShizuku ?: ShizukuSource().also { sharedShizuku = it }
+    }
+
+    /** Comprueba Shizuku y devuelve un informe para enseñárselo al usuario. */
+    fun shizukuSelfTest(onDone: (String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val text = runCatching { ShizukuSource().selfTest() }
+                .getOrElse { "No se pudo comprobar: ${it.message}" }
+            withContext(Dispatchers.Main) { onDone(text) }
+        }
+    }
+
+    private fun bump() {
+        uiRevision++
+    }
+
+    // ---------------------------------------------------------- pestañas
+
+    private fun restoreTabs() {
+        val saved = prefs.openTabs
+        val count = if (prefs.tabsEnabled) prefs.maxTabs else 1
+        for (k in 0 until count) {
+            val (sid, path) = saved.getOrNull(k) ?: ("local" to internalRoot)
+            val ok = sid == "local" || sid.startsWith("vol:") || sid == "shizuku"
+            tabs.add(
+                if (ok) Tab(sid, path, nameOf(path)) else Tab("local", internalRoot, "Inicio"),
+            )
+        }
+        activeTabIndex = 0
+        reload()
+    }
+
+    private fun saveTabs() {
+        // Los comprimidos abiertos como carpeta se guardan como la carpeta donde están.
+        prefs.openTabs = tabs.map {
+            if (it.sourceId.startsWith("arc:")) {
+                val file = File(it.sourceId.removePrefix("arc:"))
+                (arcOrigins[it.sourceId] ?: "local") to (file.parent ?: "/")
+            } else {
+                it.sourceId to it.path
+            }
+        }
+    }
+
+    /** Ajusta cuántas pestañas hay, sin perder las que ya estaban. */
+    fun applyTabCount(count: Int) {
+        val n = count.coerceIn(1, Prefs.MAX_TABS_LIMIT)
+        while (tabs.size > n) tabs.removeAt(tabs.lastIndex)
+        while (tabs.size < n) tabs.add(Tab("local", internalRoot, "Inicio"))
+        if (activeTabIndex >= tabs.size) activeTabIndex = tabs.lastIndex
+        prefs.maxTabs = n
+        saveTabs()
+        bump()
+    }
+
+    /** Texto que se enseña en la pestaña: dónde está. */
+    fun tabLabel(tab: Tab): String = when {
+        tab.atHome -> "Inicio"
+        tab.path.trimEnd('/') == runCatching { source(tab.sourceId).rootPath }.getOrNull()?.trimEnd('/') ->
+            runCatching { source(tab.sourceId).title }.getOrDefault("Carpeta")
+        else -> nameOf(tab.path)
+    }
+
+    fun selectTab(index: Int) {
+        if (index !in tabs.indices) return
+        activeTabIndex = index
+        selected.clear()
+        clearSearch()
+        val tab = tabs[index]
+        screen = if (tab.atHome) Screen.HOME else Screen.BROWSER
+        if (!tab.atHome) reload()
+    }
+
+    /** Abre algo en la primera pestaña que esté en el inicio, o en la siguiente. */
+    fun newTab(sourceId: String = "local", path: String = internalRoot) {
+        val free = tabs.indexOfFirst { it.atHome && it !== activeTab }
+        val index = when {
+            free >= 0 -> free
+            tabs.size < prefs.maxTabs -> {
+                tabs.add(Tab("local", internalRoot, "Inicio"))
+                prefs.maxTabs = tabs.size
+                tabs.lastIndex
+            }
+            else -> {
+                message = "Ya tienes las ${tabs.size} pestañas ocupadas. " +
+                    "Puedes subir el número en Ajustes → Interfaz y estilo."
+                return
+            }
+        }
+        val tab = tabs[index]
+        tab.sourceId = sourceId
+        tab.path = path
+        tab.atHome = false
+        activeTabIndex = index
+        selected.clear()
+        screen = Screen.BROWSER
+        saveTabs()
+        reload()
+    }
+
+    /** Devuelve una pestaña al inicio (no la quita: las pestañas son fijas). */
+    fun closeTab(index: Int) {
+        if (index !in tabs.indices) return
+        val tab = tabs[index]
+        tab.atHome = true
+        tab.sourceId = "local"
+        tab.path = internalRoot
+        if (index == activeTabIndex) screen = Screen.HOME
+        selected.clear()
+        saveTabs()
+        bump()
+    }
+
+    // ---------------------------------------------------------- navegación
+
+    fun reload() {
+        val tab = activeTab ?: return
+        tab.loading = true
+        tab.error = null
+        viewModelScope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching {
+                    source(tab.sourceId).list(tab.path).also {
+                        // Nombres de las apps, para ordenar por ellos.
+                        AppInfos.preload(getApplication(), it)
+                    }
+                }
+            }
+            tab.loading = false
+            list.onSuccess { items ->
+                tab.items.clear()
+                tab.items.addAll(visible(items))
+                tab.title = if (tab.path == "/") source(tab.sourceId).title else nameOf(tab.path)
+            }.onFailure { e ->
+                tab.items.clear()
+                tab.error = e.message ?: e.javaClass.simpleName
+            }
+            saveTabs()
+        }
+    }
+
+    /** Las carpetas de apps se ordenan por el nombre de la app, no por el del paquete. */
+    private fun appAwareName(item: FileItem): String =
+        if (item.isDir) AppInfos.cachedLabel(item.name) ?: item.name else item.name
+
+    private fun visible(items: List<FileItem>): List<FileItem> {
+        val filtered = if (prefs.showHidden) items else items.filterNot { it.isHidden }
+        return FileSorting.sort(filtered, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned, ::appAwareName)
+    }
+
+    /** Vuelve a ordenar lo que ya está cargado (al cambiar un ajuste). */
+    fun resort() {
+        val tab = activeTab ?: return
+        val current = tab.items.toList()
+        tab.items.clear()
+        tab.items.addAll(FileSorting.sort(current, prefs.sortBy, prefs.sortDescending, prefs.foldersFirst, prefs.pinned, ::appAwareName))
+        bump()
+    }
+
+    fun navigate(path: String, sourceId: String = activeTab?.sourceId ?: "local") {
+        val tab = activeTab ?: return
+        tab.sourceId = sourceId
+        tab.path = path
+        tab.atHome = false
+        selected.clear()
+        clearSearch()
+        screen = Screen.BROWSER
+        reload()
+    }
+
+    /**
+     * Vuelve atrás: quita la selección, cierra la búsqueda, sube una carpeta
+     * y, si ya estamos en la raíz, va a la pantalla de inicio.
+     * Devuelve false solo si no quedaba nada que hacer.
+     */
+    fun goUp(): Boolean {
+        val tab = activeTab ?: return false
+        if (selected.isNotEmpty()) {
+            selected.clear()
+            return true
+        }
+        if (searching) {
+            clearSearch()
+            return true
+        }
+        val here = source(tab.sourceId)
+        if (here is ArchiveSource && tab.path == "/") {
+            // Se sale del comprimido a la carpeta donde está.
+            navigate(parentOf(here.archiveFile.absolutePath) ?: "/", here.originSourceId)
+            return true
+        }
+        val root = here.rootPath
+        if (tab.path.trimEnd('/') == root.trimEnd('/')) {
+            tab.atHome = true
+            screen = Screen.HOME
+            return true
+        }
+        val parent = parentOf(tab.path) ?: run {
+            tab.atHome = true
+            screen = Screen.HOME
+            return true
+        }
+        tab.path = parent
+        reload()
+        return true
+    }
+
+    /**
+     * Qué pasa al tocar algo: entrar en la carpeta, abrir el comprimido o,
+     * si es un archivo, abrirlo con la app que toque. Cuando no hay ninguna app
+     * capaz (un .rpf, una partida guardada...), se enseña en el visor en vez de
+     * soltar una lista de aplicaciones que no sirven.
+     */
+    fun open(item: FileItem) {
+        if (pickMode && !item.isDir) {
+            pickFile(item)
+            return
+        }
+        if (item.isDir) {
+            navigate(item.path, item.sourceId)
+            return
+        }
+        if (item.sourceId.startsWith("arc:")) {
+            // Dentro de un comprimido: se mira por dentro (para sacarlo, el botón de extraer).
+            viewFile(item)
+            return
+        }
+        if (openMedia(item)) return
+        if (openTextEditor(item, sniff = false)) return
+        if (isArchiveFile(item)) {
+            // Primero el menú: ver (como carpeta), extraer, comprobar, dividir… y instalar si es un APK.
+            archiveMenu = item
+            return
+        }
+        if (isPackageFile(item)) {
+            // Primero el menú: ver, extraer, comprobar o dividir.
+            openStfsMenu(item)
+            return
+        }
+        if (item.size > BIG_FILE_BYTES) {
+            bigFileMenu = item
+            return
+        }
+        if (!canBeOpenedByAnotherApp(item)) {
+            if (openTextEditor(item, sniff = true)) return
+            viewFile(item)
+            return
+        }
+        openExternally(item)
+    }
+
+    /** Archivo que se está editando en el editor de texto y código. */
+    var editing by mutableStateOf<FileItem?>(null)
+
+    /** Texto y código: se editan en el propio gestor. Con [sniff], también los de extensión desconocida que parezcan texto. */
+    private fun openTextEditor(item: FileItem, sniff: Boolean): Boolean {
+        if (!isLocalFile(item)) return false
+        val known = item.extension.lowercase() in com.bdfiles.core.Languages.textExtensions
+        if (!known && !sniff) return false
+        if (item.size > com.bdfiles.core.TextFiles.MAX_EDIT_BYTES) return false
+        if (!known) {
+            val looksText = runCatching {
+                File(item.path).inputStream().use { i ->
+                    val b = ByteArray(4096)
+                    val n = i.read(b)
+                    n <= 0 || com.bdfiles.core.TextFiles.looksText(b, n)
+                }
+            }.getOrDefault(false)
+            if (!looksText) return false
+        }
+        editing = item
+        return true
+    }
+
+    /** Imágenes, vídeos y audios: se abren en el reproductor del propio gestor, con un solo toque. */
+    var media by mutableStateOf<com.bdfiles.ui.MediaState?>(null)
+
+    private fun openMedia(item: FileItem): Boolean {
+        val kind = com.bdfiles.media.MediaTypes.kindOf(item.extension) ?: return false
+        if (!isLocalFile(item)) return false
+        val siblings = activeTab?.items?.filter {
+            !it.isDir && it.sourceId == item.sourceId && com.bdfiles.media.MediaTypes.kindOf(it.extension) == kind
+        }.orEmpty()
+        val list = if (siblings.any { it.path == item.path }) siblings else listOf(item)
+        media = com.bdfiles.ui.MediaState(list, list.indexOfFirst { it.path == item.path }.coerceAtLeast(0), kind)
+        return true
+    }
+
+    /** A partir de este peso, al tocar un archivo sale un menú en vez de abrirlo directamente. */
+    private val BIG_FILE_BYTES = 25L * 1024 * 1024
+
+    /** Devuelve el archivo elegido a la app que lo pidió. */
+    private fun pickFile(item: FileItem) {
+        val local = item.sourceId == "local" || item.sourceId.startsWith("vol:")
+        val f = File(item.path)
+        if (!local || !f.isFile) {
+            message = "Ese archivo no está en el móvil, así que no se puede mandar a la otra app. Cópialo primero al móvil."
+            return
+        }
+        pickHandler?.invoke(f)
+    }
+
+    // ---------------------------------------------------------- abrir desde otras apps
+
+    /** Una app nos ha pedido abrir una carpeta o un comprimido. */
+    fun handleIncoming(intent: Intent) {
+        when (intent.action) {
+            "android.intent.action.VIEW_DOWNLOADS" -> {
+                val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
+                navigate(dl, sourceIdForPath(dl))
+            }
+            Intent.ACTION_VIEW, "android.provider.action.BROWSE" -> intent.data?.let { openFromUri(it) }
+        }
+    }
+
+    private fun pathFromUri(uri: Uri): String? = when {
+        uri.scheme == "file" -> uri.path
+        uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents" -> {
+            val id = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+                ?: runCatching { android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+            if (id == null) null else {
+                val vol = id.substringBefore(':')
+                val rel = id.substringAfter(':', "")
+                val base = if (vol == "primary") internalRoot else "/storage/$vol"
+                if (rel.isEmpty()) base else "$base/$rel"
+            }
+        }
+        else -> null
+    }
+
+    private fun sourceIdForPath(path: String): String {
+        val vol = volumes.firstOrNull { v -> v.path != null && v.path != internalRoot && path.startsWith(v.path) }
+        return if (vol != null) "vol:${vol.path}" else "local"
+    }
+
+    private fun openFromUri(uri: Uri) {
+        val path = pathFromUri(uri)
+        if (path != null) {
+            val f = File(path)
+            when {
+                f.isDirectory -> navigate(path, sourceIdForPath(path))
+                f.isFile -> open(FileItem(f.name, path, false, f.length(), f.lastModified(), sourceId = sourceIdForPath(path)))
+                else -> message = "No se encontró “$path”."
+            }
+            return
+        }
+        // Viene de otra app (Descargas, Drive…): se copia a la caché, pero solo si es un comprimido.
+        val name = ctx.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null } ?: uri.lastPathSegment ?: "archivo"
+        if (!Archives.isArchive(name)) {
+            message = "BD Files abre carpetas y comprimidos que le mandan otras apps. “$name” no es ninguno de los dos."
+            return
+        }
+        runTask {
+            _progress.value = OpProgress("Copiando", name, indeterminate = true)
+            val dir = File(ctx.cacheDir, "entrantes").apply { mkdirs() }
+            val target = File(dir, name)
+            ctx.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
+                ?: throw UserError("No se pudo leer el archivo que mandó la otra app")
+            withContext(Dispatchers.Main + NonCancellable) {
+                openArchiveFolder(FileItem(target.name, target.absolutePath, false, target.length(), target.lastModified(), sourceId = "local"))
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- carpetas con permiso (acceso por SAF)
+
+    class GrantedFolder(val uri: Uri, val title: String, val detail: String, val canWrite: Boolean)
+
+    fun grantedFolders(): List<GrantedFolder> =
+        ctx.contentResolver.persistedUriPermissions
+            .filter { it.isReadPermission }
+            .map { p ->
+                val doc = runCatching { android.provider.DocumentsContract.getTreeDocumentId(p.uri) }.getOrNull()
+                val path = doc?.substringAfter(':', "").orEmpty()
+                GrantedFolder(
+                    uri = p.uri,
+                    title = StorageVolumes.titleFromUri(p.uri) + if (path.isNotEmpty()) " › ${path.replace("/", " › ")}" else "",
+                    detail = if (p.isWritePermission) "Puede leer y escribir" else "Solo puede leer",
+                    canWrite = p.isWritePermission,
+                )
+            }
+
+    private val grantFlags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+
+    /** Quita el permiso sobre una carpeta. */
+    fun releaseGrant(uri: Uri) {
+        runCatching { ctx.contentResolver.releasePersistableUriPermission(uri, grantFlags) }
+        prefs.grantedVolumes.filterValues { it == uri.toString() }.keys.forEach { prefs.forgetVolume(it) }
+        sources.remove("saf:$uri")?.let { runCatching { it.close() } }
+        refreshVolumes()
+        bump()
+        message = "Permiso quitado."
+    }
+
+    /** Cambia la carpeta de un permiso: guarda el nuevo y quita el viejo. */
+    fun replaceGrant(old: Uri, new: Uri) {
+        runCatching { ctx.contentResolver.takePersistableUriPermission(new, grantFlags) }
+            .onFailure { message = "Android no dejó guardar el permiso: ${it.message}"; return }
+        prefs.grantedVolumes.filterValues { it == old.toString() }.keys.forEach { prefs.grantVolume(it, new.toString()) }
+        if (old != new) {
+            runCatching { ctx.contentResolver.releasePersistableUriPermission(old, grantFlags) }
+            sources.remove("saf:$old")?.let { runCatching { it.close() } }
+        }
+        refreshVolumes()
+        bump()
+        message = "Carpeta cambiada."
+    }
+
+    /** Añade el permiso de una carpeta nueva, sin entrar en ella. */
+    fun addGrant(uri: Uri) {
+        runCatching { ctx.contentResolver.takePersistableUriPermission(uri, grantFlags) }
+            .onFailure { message = "Android no dejó guardar el permiso: ${it.message}"; return }
+        bump()
+        message = "Permiso guardado."
+    }
+
+    /** Extensiones que no tiene sentido mandar a otra app: se ven mejor en el visor. */
+    private val viewerExtensions = setOf(
+        "rpf", "awc", "ymt", "ymf", "ydr", "ydd", "yft", "ytd", "ybn", "ycd",
+        "xtd", "xft", "xdr", "xsc", "csc", "cft", "ctd", "img", "dat", "bin",
+        "sav", "save", "nfo", "ini", "cfg", "meta", "rel", "gxt", "wbn", "wdr",
+    )
+
+    /** true si hay alguna app instalada que sepa abrir este archivo. */
+    private fun canBeOpenedByAnotherApp(item: FileItem): Boolean {
+        if (item.extension in viewerExtensions) return false
+        if (item.sourceId != "local" && !item.sourceId.startsWith("vol:")) return false
+        val mime = mimeOf(item.extension)
+        if (mime == "*/*") return false
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply { setDataAndType(Uri.parse("file:///x"), mime) }
+            ctx.packageManager.queryIntentActivities(intent, 0).isNotEmpty()
+        }.getOrDefault(true)
+    }
+
+    fun openExternally(item: FileItem) {
+        if (item.sourceId != "local" && !item.sourceId.startsWith("vol:")) {
+            message = "Para abrir este archivo, cópialo antes al móvil."
+            return
+        }
+        runCatching {
+            val file = File(item.path)
+            val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeOf(item.extension))
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(Intent.createChooser(intent, "Abrir con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure {
+            message = "No hay ninguna app que pueda abrir “${item.name}”."
+        }
+    }
+
+    fun share(items: List<FileItem>) {
+        val locals = items.filter { !it.isDir && (it.sourceId == "local" || it.sourceId.startsWith("vol:")) }
+        if (locals.isEmpty()) {
+            message = "Solo se pueden compartir archivos del móvil."
+            return
+        }
+        runCatching {
+            val uris = ArrayList<Uri>(
+                locals.map { FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", File(it.path)) },
+            )
+            val intent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = mimeOf(locals[0].extension)
+                    putExtra(Intent.EXTRA_STREAM, uris[0])
+                }
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "*/*"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                }
+            }
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(Intent.createChooser(intent, "Compartir").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onFailure { message = "No se pudo compartir: ${it.message}" }
+    }
+
+    private fun mimeOf(ext: String): String = when (ext) {
+        "jpg", "jpeg", "png", "gif", "webp", "bmp", "heic" -> "image/*"
+        "mp4", "mkv", "avi", "mov", "3gp", "webm" -> "video/*"
+        "mp3", "wav", "ogg", "flac", "m4a", "aac" -> "audio/*"
+        "pdf" -> "application/pdf"
+        "txt", "log", "xml", "json", "md", "ini", "cfg", "dat", "meta" -> "text/plain"
+        "apk" -> "application/vnd.android.package-archive"
+        "zip", "jar" -> "application/zip"
+        else -> "*/*"
+    }
+
+    // ---------------------------------------------------------- selección
+
+    fun toggleSelect(item: FileItem) {
+        val i = selected.indexOfFirst { it.key == item.key }
+        if (i >= 0) selected.removeAt(i) else selected.add(item)
+    }
+
+    fun isSelected(item: FileItem) = selected.any { it.key == item.key }
+
+    fun selectAll() {
+        val tab = activeTab ?: return
+        val list = if (searching) searchResults else tab.items
+        selected.clear()
+        selected.addAll(list)
+    }
+
+    fun clearSelection() = selected.clear()
+
+    // ---------------------------------------------------------- favoritos y anclados
+
+    fun toggleFavorite(item: FileItem) {
+        val added = prefs.toggleFavorite(Shortcut(item.name, item.path, item.sourceId, if (item.isDir) "📁" else "📄"))
+        message = if (added) "“${item.name}” añadido a favoritos." else "“${item.name}” quitado de favoritos."
+        bump()
+    }
+
+    fun isFavorite(item: FileItem) = prefs.isFavorite(item.path, item.sourceId)
+
+    fun togglePinned(item: FileItem) {
+        val added = prefs.togglePinned(item.key)
+        message = if (added) "“${item.name}” anclado arriba del todo." else "“${item.name}” desanclado."
+        resort()
+    }
+
+    fun isPinned(item: FileItem) = item.key in prefs.pinned
+
+    // ---------------------------------------------------------- tareas
+
+    // ---------------------------------------------------------- segundo plano
+
+    private var bgSeenSince = 0L
+
+    /** Pone la notificación de segundo plano según lo que haya en marcha: una operación, o conexiones FTP abiertas. */
+    private fun updateBackground(p: OpProgress?) {
+        if (!prefs.backgroundMode) { BackgroundService.stop(ctx); return }
+        if (p != null) {
+            val now = System.currentTimeMillis()
+            if (bgSeenSince == 0L) bgSeenSince = now
+            if (now - bgSeenSince < 1500) return // las tareas cortas no merecen notificación
+            val t = com.bdfiles.core.BackgroundText.describe(p)
+            BackgroundService.show(ctx, t.title, t.text, t.fraction, cancellable = true, disconnect = false)
+            return
+        }
+        bgSeenSince = 0L
+        val ftp = sources.values.filterIsInstance<com.bdfiles.net.FtpSource>()
+        if (ftp.isEmpty()) BackgroundService.stop(ctx)
+        else BackgroundService.show(
+            ctx,
+            if (ftp.size == 1) "Conectado a ${ftp[0].config.name}" else "${ftp.size} conexiones FTP activas",
+            "BD Files mantiene la conexión viva mientras haces otras cosas.",
+            null, cancellable = false, disconnect = true,
+        )
+    }
+
+    /** Vuelve a comprobar si hace falta el segundo plano (al cambiar el ajuste o cerrar una conexión). */
+    fun refreshBackground() = updateBackground(_progress.value)
+
+    private fun disconnectAllFtp() {
+        viewModelScope.launch(Dispatchers.Main) {
+            val ids = sources.keys.filter { it.startsWith("ftp:") }
+            for (id in ids) sources.remove(id)?.let { runCatching { it.close() } }
+            refreshBackground()
+            reload()
+        }
+    }
+
+    private fun startBackgroundWatch() {
+        BackgroundBridge.onCancel = { cancelTask() }
+        BackgroundBridge.onDisconnect = { disconnectAllFtp() }
+        viewModelScope.launch(Dispatchers.Main) { _progress.collect { updateBackground(it) } }
+        // Cada 25 s se manda un NOOP a los servidores FTP libres para que no cierren la conexión por inactividad.
+        viewModelScope.launch(Dispatchers.IO) {
+            while (true) {
+                kotlinx.coroutines.delay(25_000)
+                if (job?.isActive != true) {
+                    sources.values.filterIsInstance<com.bdfiles.net.FtpSource>().forEach { runCatching { it.keepAlive() } }
+                }
+                withContext(Dispatchers.Main) { refreshBackground() }
+            }
+        }
+    }
+
+    private fun runTask(block: suspend CoroutineScope.() -> Unit) {
+        if (job?.isActive == true) {
+            message = "Espera a que termine la tarea que hay en marcha."
+            return
+        }
+        cancelRequested = false
+        job = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                block()
+            } catch (e: CancelledException) {
+                withContext(Dispatchers.Main + NonCancellable) { message = "Operación cancelada." }
+            } catch (e: OutOfMemoryError) {
+                withContext(Dispatchers.Main + NonCancellable) { message = "No hay memoria suficiente." }
+            } catch (e: Exception) {
+                val text = e.message ?: e.javaClass.simpleName
+                withContext(Dispatchers.Main + NonCancellable) { message = text }
+            } finally {
+                _progress.value = null
+                withContext(Dispatchers.Main + NonCancellable) { reload() }
+            }
+        }
+    }
+
+    fun cancelTask() {
+        cancelRequested = true
+    }
+
+    private fun operations() = FileOperations(
+        report = { _progress.value = it },
+        isCancelled = { cancelRequested },
+        verify = prefs.verifyCopies,
+    )
+
+    // ---------------------------------------------------------- copiar, mover, pegar
+
+    fun copySelection(move: Boolean) {
+        val tab = activeTab ?: return
+        if (selected.isEmpty()) return
+        // Sacar algo de un paquete de Xbox 360 "moviéndolo" lo borraría del paquete, y un paquete
+        // no deja volver a meter lo que se quita: se copia y listo.
+        val fromPackage = (source(tab.sourceId) as? ArchiveSource)?.isXboxPackage == true
+        val realMove = move && !fromPackage
+        clipboard = Clipboard(tab.sourceId, selected.toList(), realMove)
+        message = when {
+            move && fromPackage ->
+                "Dentro de un paquete de Xbox 360 no se puede mover (se borraría del paquete y no se puede volver " +
+                    "a meter). Se han copiado ${selected.size} elemento(s) y el paquete queda intacto."
+            move -> "${selected.size} elemento(s) cortados. Entra en la carpeta de destino y pulsa «Pegar»."
+            else -> "${selected.size} elemento(s) copiados. Entra en la carpeta de destino y pulsa «Pegar»."
+        }
+        selected.clear()
+    }
+
+    fun paste() {
+        val clip = clipboard ?: return
+        val tab = activeTab ?: return
+        val dest = tab.path
+        if (clip.items.any { it.isDir && dest.startsWith(it.path) && clip.sourceId == tab.sourceId }) {
+            message = "No se puede pegar una carpeta dentro de sí misma."
+            return
+        }
+        runTask {
+            val r = operations().copy(
+                from = source(clip.sourceId),
+                items = clip.items,
+                to = source(tab.sourceId),
+                destDir = dest,
+                move = clip.isMove,
+                // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
+                conflict = if (source(tab.sourceId) is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH,
+            )
+            withContext(Dispatchers.Main + NonCancellable) {
+                if (clip.isMove) clipboard = null
+                result = r
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- borrar
+
+    fun askDelete(items: List<FileItem>) {
+        if (items.isEmpty()) return
+        // Borrar algo de un paquete de Xbox 360 puede dejarlo sin archivos que el juego necesita.
+        if ((source(items.first().sourceId) as? ArchiveSource)?.isXboxPackage == true) {
+            confirm = ConfirmRequest(
+                title = "¿Borrar del paquete?",
+                text = "Vas a quitar ${if (items.size == 1) "“${items[0].name}”" else "${items.size} elementos"} " +
+                    "de un paquete de Xbox 360. Un paquete no deja volver a meter lo que se quita, y la consola puede " +
+                    "no arrancarlo si le falta algo. Se guarda una copia del original con la terminación .copia.",
+                confirmLabel = "Borrar",
+                danger = true,
+                onConfirm = { deleteRequest = DeleteRequest(items, canUseTrash = false) },
+            )
+            return
+        }
+        val local = items.all { it.sourceId == "local" || it.sourceId.startsWith("vol:") }
+        deleteRequest = DeleteRequest(items, canUseTrash = local && prefs.useTrash)
+    }
+
+    fun doDelete(items: List<FileItem>, toTrash: Boolean) {
+        deleteRequest = null
+        val tab = activeTab ?: return
+        runTask {
+            val src = source(tab.sourceId)
+            val r = if (toTrash) {
+                operations().moveToTrash(src, items, joinPath(src.rootPath, TRASH_DIR))
+            } else {
+                operations().delete(src, items)
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                selected.clear()
+                result = r
+            }
+        }
+    }
+
+    fun emptyTrash() {
+        val src = source("local")
+        val trash = joinPath(src.rootPath, TRASH_DIR)
+        val items = runCatching { src.list(trash) }.getOrDefault(emptyList())
+        if (items.isEmpty()) {
+            message = "La papelera ya está vacía."
+            return
+        }
+        confirm = ConfirmRequest(
+            "Vaciar papelera",
+            "Se borrarán ${items.size} elemento(s) para siempre.",
+            "Vaciar",
+            danger = true,
+        ) {
+            runTask {
+                val r = operations().delete(src, items)
+                withContext(Dispatchers.Main + NonCancellable) { result = r }
+            }
+        }
+    }
+
+    fun openTrash() {
+        val src = source("local")
+        val trash = joinPath(src.rootPath, TRASH_DIR)
+        runCatching { src.mkdirs(trash) }
+        navigate(trash, "local")
+    }
+
+    // ---------------------------------------------------------- crear y renombrar
+
+    fun askCreateFolder() {
+        val tab = activeTab ?: return
+        nameRequest = NameRequest(
+            "Nueva carpeta", "", "Crear",
+            hint = "Se creará en ${nameOf(tab.path)}",
+        ) { name ->
+            nameRequest = null
+            runCatching { source(tab.sourceId).mkdirs(joinPath(tab.path, name.trim())) }
+                .onSuccess { reload(); message = "Carpeta “$name” creada." }
+                .onFailure { message = it.message }
+        }
+    }
+
+    fun askCreateFile() {
+        val tab = activeTab ?: return
+        nameRequest = NameRequest(
+            "Nuevo archivo", "", "Crear",
+            hint = "Por ejemplo: notas.txt",
+        ) { name ->
+            nameRequest = null
+            runCatching { source(tab.sourceId).createFile(joinPath(tab.path, name.trim())) }
+                .onSuccess { reload(); message = "Archivo “$name” creado." }
+                .onFailure { message = it.message }
+        }
+    }
+
+    fun askRename(item: FileItem) {
+        nameRequest = NameRequest("Renombrar", item.name, "Renombrar") { name ->
+            nameRequest = null
+            val clean = name.trim()
+            if (clean.isEmpty() || clean == item.name) return@NameRequest
+            runCatching { source(item.sourceId).rename(item.path, clean) }
+                .onSuccess { selected.clear(); reload(); message = "Renombrado a “$clean”." }
+                .onFailure { message = it.message }
+        }
+    }
+
+    // ---------------------------------------------------------- comprimir y extraer
+
+    fun askCompress(items: List<FileItem>) {
+        val tab = activeTab ?: return
+        if (items.isEmpty()) return
+        if (items.any { it.sourceId != "local" && !it.sourceId.startsWith("vol:") }) {
+            message = "Solo se puede comprimir lo que está en el móvil."
+            return
+        }
+        val suggested = if (items.size == 1) "${items[0].name.substringBeforeLast('.', items[0].name)}.zip"
+        else "${nameOf(tab.path)}.zip"
+        nameRequest = NameRequest("Comprimir en ZIP", suggested, "Comprimir", "Se guardará en esta carpeta") { name ->
+            nameRequest = null
+            val target = File(tab.path, if (name.endsWith(".zip", true)) name else "$name.zip")
+            runTask {
+                val r = Archives.createZip(
+                    items.map { File(it.path) }, target,
+                    report = { _progress.value = it },
+                    isCancelled = { cancelRequested },
+                )
+                withContext(Dispatchers.Main + NonCancellable) {
+                    selected.clear()
+                    result = r
+                }
+            }
+        }
+    }
+
+    fun extractArchive(item: FileItem, intoNewFolder: Boolean) {
+        closeArchive()
+        archiveMenu = null
+        val parent = File(item.path).parentFile ?: return
+        val base = item.name.substringBeforeLast('.', item.name)
+            .removeSuffix(".tar") // .tar.gz, .tar.xz…
+        var dest = if (intoNewFolder) File(parent, base) else parent
+        if (intoNewFolder) {
+            var n = 2
+            while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
+        }
+        val finalDest = dest
+        runTask {
+            val r = Archives.extract(
+                File(item.path), finalDest, null,
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    /** Extrae solo lo marcado en la carpeta donde está el comprimido. */
+    fun extractMarked(archive: FileItem, paths: Set<String>) {
+        closeArchive()
+        val parent = File(archive.path).parentFile ?: return
+        runTask {
+            val r = Archives.extract(
+                File(archive.path), parent, paths,
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun copyMoveInArchive(archive: FileItem, paths: Set<String>, destDir: String, move: Boolean) {
+        closeArchive()
+        runTask {
+            val r = Archives.copyWithinZip(
+                File(archive.path), paths, destDir, move,
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun testArchive(item: FileItem) {
+        archiveMenu = null
+        runTask {
+            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
+            val r = Archives.test(
+                File(item.path),
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r }
+        }
+    }
+
+    fun browseArchive(item: FileItem) {
+        archiveToBrowse = item
+        archiveEntries = null
+        archiveError = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching { Archives.listEntries(File(item.path)) }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { archiveEntries = it }.onFailure { archiveError = it.message }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- paquetes de Xbox 360
+
+    private fun openStfsMenu(item: FileItem) {
+        stfsMenu = item
+        stfsInfo = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                StfsPackage.open(File(item.path)).use { p ->
+                    StfsInfo(
+                        game = p.displayName.ifBlank { p.titleName },
+                        title = p.titleName,
+                        type = StfsPackage.contentTypeName(p.contentType),
+                        blocks = p.totalBlocks,
+                        canRewrite = p.canRewrite,
+                        files = p.entries.count { !it.isDir },
+                    )
+                }
+            }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { stfsInfo = it }.onFailure {
+                    stfsMenu = null
+                    message = it.message ?: "No se pudo leer el paquete."
+                }
+            }
+        }
+    }
+
+    fun browseStfs(item: FileItem) {
+        stfsMenu = null
+        archiveToBrowse = item
+        archiveIsStfs = true
+        archiveEntries = null
+        archiveError = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                StfsPackage.open(File(item.path)).use { p ->
+                    p.entries.map { com.bdfiles.core.ArchiveEntry(it.path, it.isDir, it.size, 0) }
+                }
+            }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { archiveEntries = it }.onFailure { archiveError = it.message }
+            }
+        }
+    }
+
+    private fun stfsFolder(item: FileItem, newFolder: Boolean): File? {
+        val parent = File(item.path).parentFile ?: return null
+        if (!newFolder) return parent
+        val base = item.name.substringBeforeLast('.', item.name).ifBlank { "paquete" }
+        var dest = File(parent, base)
+        var n = 2
+        while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
+        return dest
+    }
+
+    fun extractStfs(item: FileItem, newFolder: Boolean, only: Set<String>? = null) {
+        closeArchive()
+        val dest = stfsFolder(item, newFolder && only == null) ?: return
+        runTask {
+            val r = StfsOps.extract(
+                File(item.path), dest, only,
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+        }
+    }
+
+    fun testStfs(item: FileItem) {
+        stfsMenu = null
+        runTask {
+            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
+            val r = StfsOps.test(File(item.path), { _progress.value = it }, { cancelRequested })
+            withContext(Dispatchers.Main + NonCancellable) { result = r }
+        }
+    }
+
+    /** Cambia un archivo de dentro del paquete por el que se haya copiado en el explorador. */
+    fun replaceInStfs(item: FileItem, entryPath: String) {
+        val clip = clipboard
+        val newItem = clip?.items?.singleOrNull()
+        if (clip == null || newItem == null || newItem.isDir || clip.isMove) {
+            message = "Primero copia en el explorador el archivo nuevo (uno solo) con «Copiar», y vuelve a probar."
+            return
+        }
+        if (clip.sourceId != "local" && !clip.sourceId.startsWith("vol:")) {
+            message = "El archivo nuevo tiene que estar en el móvil, no en un servidor."
+            return
+        }
+        val replacement = File(newItem.path)
+        confirm = ConfirmRequest(
+            title = "¿Reemplazar “${entryPath.substringAfterLast('/')}”?",
+            text = "Se cambia por “${newItem.name}” (${formatSize(newItem.size)}) dentro de “${item.name}”. " +
+                "El paquete de ahora se queda guardado como copia, por si algo sale mal.",
+            confirmLabel = "Reemplazar",
+            danger = false,
+            onConfirm = {
+                closeArchive()
+                runTask {
+                    val r = StfsOps.replace(
+                        File(item.path), entryPath, replacement,
+                        report = { _progress.value = it }, isCancelled = { cancelRequested },
+                    )
+                    withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+                }
+            },
+        )
+    }
+
+    fun closeArchive() {
+        archiveIsStfs = false
+        stfsMenu = null
+        archiveMenu = null
+        bigFileMenu = null
+        archiveToBrowse = null
+        archiveEntries = null
+        archiveError = null
+    }
+
+    fun addToArchive(archive: FileItem, files: List<FileItem>) {
+        runTask {
+            val r = Archives.addToZip(
+                File(archive.path), files.map { File(it.path) }, "",
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r }
+        }
+    }
+
+    fun removeFromArchive(archive: FileItem, paths: Set<String>) {
+        closeArchive()
+        runTask {
+            val r = Archives.removeFromZip(
+                File(archive.path), paths,
+                report = { _progress.value = it }, isCancelled = { cancelRequested },
+            )
+            withContext(Dispatchers.Main + NonCancellable) { result = r }
+        }
+    }
+
+    // ---------------------------------------------------------- ver por dentro
+
+    /**
+     * Carga el principio de un archivo para enseñarlo en el visor.
+     * Funciona con cualquier cosa, también con los formatos que ninguna app
+     * del móvil sabe abrir (.rpf, .dat, partidas guardadas...).
+     */
+    fun viewFile(item: FileItem, limit: Int = 512 * 1024) {
+        if (item.isDir) return
+        runTask {
+            _progress.value = OpProgress("Leyendo", item.name, indeterminate = true)
+            val want = if (item.size in 1..limit.toLong()) item.size.toInt() else limit
+            val buf = ByteArray(want.coerceAtLeast(1))
+            var read = 0
+            source(item.sourceId).openRead(item.path).use { input ->
+                while (read < want) {
+                    val n = input.read(buf, read, want - read)
+                    if (n < 0) break
+                    read += n
+                }
+            }
+            val bytes = buf.copyOf(read)
+            val truncated = item.size > read
+            withContext(Dispatchers.Main + NonCancellable) {
+                viewer = com.bdfiles.ui.ViewerState(
+                    item = item,
+                    bytes = bytes,
+                    truncated = truncated,
+                    looksText = com.bdfiles.ui.looksLikeText(bytes),
+                )
+            }
+        }
+    }
+
+    /**
+     * Corta el principio de un archivo grande y lo guarda aparte, en la misma carpeta.
+     * Sirve para mandar una muestra pequeña (cabecera y lista de archivos) de algo
+     * que pesa cientos de MB, sin tener que subirlo entero.
+     */
+    fun cutSample(item: FileItem, megabytes: Int = 2) {
+        if (item.isDir) return
+        val src = source(item.sourceId)
+        runTask {
+            _progress.value = OpProgress("Cortando muestra", item.name, indeterminate = true)
+            val limit = megabytes.toLong() * 1024 * 1024
+            val parent = parentOf(item.path) ?: "/"
+            val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
+            val outName = uniqueName(existing, "${item.name}.muestra.bin")
+            val outPath = joinPath(parent, outName)
+            val want = minOf(limit, if (item.size > 0) item.size else limit)
+            var copied = 0L
+            src.openRead(item.path).use { input ->
+                src.openWrite(outPath, want).use { out ->
+                    val buf = ByteArray(128 * 1024)
+                    while (copied < want) {
+                        if (cancelRequested) throw CancelledException()
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), want - copied).toInt())
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        copied += n
+                    }
+                }
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult(
+                    "Muestra creada",
+                    "Se guardaron los primeros ${formatSize(copied)} de “${item.name}” como “$outName” " +
+                        "en la misma carpeta. Ese es el archivo que hay que adjuntar.",
+                )
+                reload()
+            }
+        }
+    }
+
+    /**
+     * Parte un archivo en trozos de [partMb] MB, en la misma carpeta
+     * ("nombre.parte1.bin", "nombre.parte2.bin"…). Sirve para mandar archivos
+     * que no caben en un solo envío; al juntar los trozos en orden sale el original.
+     */
+    /** Archivo para el que se está eligiendo el tamaño de las partes. */
+    var splitAsk by mutableStateOf<FileItem?>(null)
+
+    fun askSplit(item: FileItem) {
+        if (!item.isDir) splitAsk = item
+    }
+
+    fun splitFile(item: FileItem, partMb: Int = 25) {
+        if (item.isDir) return
+        val src = source(item.sourceId)
+        runTask {
+            val partSize = partMb.toLong() * 1024 * 1024
+            val parent = parentOf(item.path) ?: "/"
+            val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
+            val total = item.size.coerceAtLeast(1)
+            val names = ArrayList<String>()
+            var done = 0L
+            val start = System.currentTimeMillis()
+            src.openRead(item.path).use { input ->
+                val buf = ByteArray(128 * 1024)
+                var part = 1
+                var eof = false
+                while (!eof) {
+                    val name = uniqueName(existing + names, "${item.name}.parte$part.bin")
+                    val path = joinPath(parent, name)
+                    var inPart = 0L
+                    var wroteAny = false
+                    src.openWrite(path, minOf(partSize, (total - done).coerceAtLeast(0))).use { out ->
+                        while (inPart < partSize) {
+                            if (cancelRequested) throw CancelledException()
+                            val n = input.read(buf, 0, minOf(buf.size.toLong(), partSize - inPart).toInt())
+                            if (n < 0) { eof = true; break }
+                            out.write(buf, 0, n)
+                            inPart += n
+                            done += n
+                            wroteAny = true
+                            val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
+                            val speed = done.toDouble() / elapsed
+                            _progress.value = OpProgress(
+                                action = "Dividiendo",
+                                currentName = name,
+                                doneBytes = done,
+                                totalBytes = total,
+                                doneFiles = part - 1,
+                                totalFiles = ((total + partSize - 1) / partSize).toInt(),
+                                bytesPerSecond = speed,
+                                elapsedSeconds = elapsed,
+                                remainingSeconds = if (speed > 1) ((total - done) / speed).toLong() else -1,
+                                fraction = (done.toFloat() / total).coerceIn(0f, 1f),
+                            )
+                        }
+                    }
+                    if (!wroteAny) {
+                        // El archivo acababa justo al final de la parte anterior.
+                        runCatching { src.delete(path) }
+                    } else {
+                        names.add(name)
+                        part++
+                    }
+                }
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult(
+                    "Archivo dividido",
+                    "“${item.name}” se partió en ${names.size} " +
+                        "parte${if (names.size == 1) "" else "s"} de hasta $partMb MB, en la misma carpeta:\n" +
+                        names.joinToString("\n") { "• $it" } +
+                        "\n\nAdjunta todas las partes.",
+                )
+                reload()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- búsqueda
+
+    fun startSearch() {
+        searching = true
+    }
+
+    fun clearSearch() {
+        searching = false
+        searchQuery = ""
+        searchResults.clear()
+        searchJob?.cancel()
+        searchRunning = false
+    }
+
+    private var searchJob: Job? = null
+
+    /** Busca por todo el almacenamiento, no solo en la carpeta actual. */
+    fun runSearch(wholeDevice: Boolean) {
+        val tab = activeTab ?: return
+        val q = searchQuery.trim()
+        if (q.length < 2) {
+            message = "Escribe al menos 2 letras para buscar."
+            return
+        }
+        searchJob?.cancel()
+        searchResults.clear()
+        searchRunning = true
+        searchJob = viewModelScope.launch(Dispatchers.IO) {
+            val src = source(tab.sourceId)
+            val roots = if (wholeDevice) {
+                buildList {
+                    add(src.rootPath)
+                    if (tab.sourceId == "local") {
+                        // Las memorias que sí se pueden leer por ruta.
+                        volumes.forEach { v ->
+                            val p = v.path
+                            if (p != null && p != internalRoot) add(p)
+                        }
+                    }
+                }
+            } else {
+                listOf(tab.path)
+            }
+            val found = ArrayList<FileItem>()
+            val seen = HashSet<String>()
+            try {
+                for (root in roots) {
+                    walkSearch(src, root, q.lowercase(), found, seen, 0)
+                }
+            } catch (_: CancelledException) {
+                // búsqueda parada: se queda lo encontrado
+            }
+            withContext(Dispatchers.Main) {
+                searchResults.clear()
+                searchResults.addAll(found.take(2000))
+                searchRunning = false
+            }
+        }
+    }
+
+    private suspend fun walkSearch(
+        src: FileSource,
+        path: String,
+        query: String,
+        out: ArrayList<FileItem>,
+        seen: HashSet<String>,
+        depth: Int,
+    ) {
+        if (depth > 24 || out.size >= 2000) return
+        if (searchJob?.isActive != true) throw CancelledException()
+        val items = runCatching { src.list(path) }.getOrNull() ?: return
+        for (item in items) {
+            if (item.isHidden && !prefs.showHidden) continue
+            if (item.name.lowercase().contains(query) && seen.add(item.path)) {
+                out.add(item)
+                if (out.size % 20 == 0) {
+                    val snapshot = out.toList()
+                    withContext(Dispatchers.Main) {
+                        searchResults.clear()
+                        searchResults.addAll(snapshot)
+                    }
+                }
+            }
+        }
+        for (item in items) {
+            if (item.isDir && !(item.isHidden && !prefs.showHidden)) {
+                walkSearch(src, item.path, query, out, seen, depth + 1)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------- red
+
+    /** Detalle de la última conexión FTP que falló, para poder enseñarlo. */
+    var lastFtpLog by mutableStateOf<String?>(null)
+
+    fun connectServer(config: FtpServerConfig) {
+        runTask {
+            _progress.value = OpProgress("Conectando", "${config.host}:${config.port}", indeterminate = true)
+            // Si ya había una conexión con ese nombre, se cierra antes.
+            sources.remove(config.id)?.let { runCatching { it.close() } }
+            val s = FtpSource(config)
+            val info = try {
+                s.testConnection()
+            } catch (e: Exception) {
+                val log = runCatching { s.connectionLog }.getOrDefault("")
+                runCatching { s.close() }
+                withContext(Dispatchers.Main + NonCancellable) {
+                    lastFtpLog = log.ifBlank { null }
+                }
+                throw e
+            }
+            sources[config.id] = s
+            withContext(Dispatchers.Main + NonCancellable) {
+                prefs.saveServer(config)
+                lastFtpLog = null
+                _progress.value = null
+                newTab(config.id, config.startPath)
+                screen = Screen.BROWSER
+                message = info
+                refreshBackground()
+            }
+        }
+    }
+
+    /** Prueba la conexión y devuelve el resultado y el detalle de lo hablado con el servidor. */
+    fun testServer(config: FtpServerConfig, onDone: (String, String) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val source = FtpSource(config)
+            val text = runCatching { source.testConnection() }
+                .getOrElse { "No se pudo conectar:\n${it.message}" }
+            val log = runCatching { source.connectionLog }.getOrDefault("")
+            runCatching { source.close() }
+            withContext(Dispatchers.Main) { onDone(text, log) }
+        }
+    }
+
+    /** Descarga un enlace directo en la carpeta que esté abierta. */
+    fun downloadFromUrl(url: String, suggestedName: String) {
+        val tab = activeTab ?: return
+        if (tab.sourceId.startsWith("ftp:")) {
+            message = "Entra antes en una carpeta del móvil: las descargas se guardan ahí."
+            return
+        }
+        runTask {
+            val file = com.bdfiles.net.Downloader.download(
+                url, File(tab.path),
+                report = { _progress.value = it },
+                isCancelled = { cancelRequested },
+                suggestedName = suggestedName,
+            )
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult("Descargado", com.bdfiles.net.Downloader.describe(file) + " en esta carpeta.")
+            }
+        }
+    }
+
+    /**
+     * Guarda un servidor editado. Si cambió el nombre se borra el antiguo (para no
+     * duplicarlo) y se olvida la conexión que había abierta, que seguiría usando
+     * la dirección vieja.
+     */
+    fun updateServer(oldName: String?, config: com.bdfiles.net.FtpServerConfig) {
+        if (oldName != null && oldName != config.name) prefs.removeServer(oldName)
+        prefs.saveServer(config)
+        listOfNotNull(oldName, config.name).distinct().forEach { n ->
+            sources.remove("ftp:$n")?.let { runCatching { it.close() } }
+        }
+        bump()
+    }
+
+    fun removeServer(name: String) {
+        prefs.removeServer(name)
+        sources.remove("ftp:$name")?.let { runCatching { it.close() } }
+        bump()
+    }
+
+    // ---------------------------------------------------------- permisos
+
+    fun hasAllFilesAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Environment.isExternalStorageManager() else true
+
+    fun requestAllFilesAccess() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        runCatching {
+            ctx.startActivity(
+                Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${ctx.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            runCatching {
+                ctx.startActivity(
+                    Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        BackgroundBridge.onCancel = null
+        BackgroundBridge.onDisconnect = null
+        BackgroundService.stop(ctx)
+        sources.values.forEach { runCatching { it.close() } }
+        super.onCleared()
+    }
+
+    companion object {
+        const val TRASH_DIR = ".BDFiles/Papelera"
+    }
+}

@@ -1,0 +1,246 @@
+package com.bdfiles.net
+
+import com.bdfiles.core.FileItem
+import com.bdfiles.core.FileSource
+import com.bdfiles.core.UserError
+import com.bdfiles.core.joinPath
+import com.bdfiles.core.parentOf
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+
+/** Datos guardados de un servidor FTP. */
+data class FtpServerConfig(
+    val name: String,
+    val host: String,
+    val port: Int = 21,
+    val user: String = "anonymous",
+    val password: String = "",
+    val deviceType: FtpDeviceType = FtpDeviceType.PC_OTHER,
+    val passive: Boolean = deviceType.defaultPassive,
+    val startPath: String = deviceType.startPath,
+    /** Operaciones a la vez. Las consolas solo aguantan una. */
+    val connections: Int = deviceType.defaultConnections,
+) {
+    val id: String get() = "ftp:$name"
+
+    /** El número de conexiones que se usará de verdad (las consolas siempre 1). */
+    val effectiveConnections: Int
+        get() = if (deviceType.connectionsLocked) 1 else connections.coerceIn(1, 4)
+}
+
+/** Flujo que deja cancelar la subida a mitad. */
+private class CancellableStream(
+    private val inner: InputStream,
+    private val checkCancelled: () -> Unit,
+) : InputStream() {
+    override fun read(): Int {
+        checkCancelled()
+        return inner.read()
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        checkCancelled()
+        return inner.read(b, off, len)
+    }
+
+    override fun close() = inner.close()
+}
+
+/** Un servidor FTP visto como si fuera una carpeta más. */
+class FtpSource(val config: FtpServerConfig) : FileSource {
+    override val id: String get() = config.id
+    override val title: String get() = config.name
+    override val rootPath: String get() = config.startPath
+    override val isRemote: Boolean get() = true
+
+    private val client = FtpClient(
+        host = config.host,
+        port = config.port,
+        user = config.user,
+        password = config.password,
+        deviceType = config.deviceType,
+        passive = config.passive,
+    )
+
+    /** Se recuerda el último listado para saber si algo es carpeta sin volver a preguntar. */
+    private val dirCache = HashMap<String, Boolean>()
+
+    /**
+     * Limita cuántas cosas se piden a la vez. En consolas es 1: si se le mandan
+     * dos peticiones al mismo tiempo, el servidor de la consola se cuelga.
+     */
+    private val gate = java.util.concurrent.Semaphore(config.effectiveConnections, true)
+
+    private inline fun <T> oneAtATime(block: () -> T): T {
+        gate.acquire()
+        try {
+            return block()
+        } finally {
+            gate.release()
+        }
+    }
+
+    /** Lo hablado con el servidor, para enseñarlo cuando algo falla. */
+    val connectionLog: String get() = client.logText
+
+    fun testConnection(): String = oneAtATime {
+        client.connect()
+        val here = client.pwd()
+        val items = client.list(config.startPath)
+        val cred = client.workingCredential
+        buildString {
+            append("Conectado a ${config.host}:${config.port}\n")
+            if (cred != null) append("Usuario: ${cred.user}  (${cred.from})\n")
+            append("Carpeta actual: $here\n")
+            append("${items.size} elementos en ${config.startPath}")
+            if (items.isNotEmpty()) {
+                append("\n\n")
+                append(items.take(6).joinToString("\n") { (if (it.isDir) "📁 " else "📄 ") + it.name })
+                if (items.size > 6) append("\n…y ${items.size - 6} más")
+            }
+            append("\n\nConexiones a la vez: ${config.effectiveConnections}")
+        }
+    }
+
+    override fun list(path: String): List<FileItem> = try {
+        oneAtATime { client.list(path) }.map { e ->
+            val full = joinPath(path, e.name)
+            dirCache[full] = e.isDir
+            FileItem(
+                name = e.name,
+                path = full,
+                isDir = e.isDir,
+                size = e.size,
+                lastModified = e.modified,
+                sourceId = id,
+            )
+        }
+    } catch (e: Exception) {
+        throw ftpError(e)
+    }
+
+    override fun stat(path: String): FileItem? = try {
+        val parent = parentOf(path) ?: return null
+        list(parent).firstOrNull { it.path == path }
+    } catch (_: Exception) {
+        null
+    }
+
+    override fun openRead(path: String): InputStream = try {
+        oneAtATime { client.openReadStream(path) }
+    } catch (e: Exception) {
+        throw ftpError(e)
+    }
+
+    /**
+     * FTP no deja escribir "poco a poco" de forma sencilla, así que se guarda
+     * en memoria y se sube entero al cerrar. Para archivos muy grandes conviene
+     * usar copiar/mover, que sí sube directamente desde disco.
+     */
+    override fun openWrite(path: String, size: Long): OutputStream = object : ByteArrayOutputStream() {
+        override fun close() {
+            super.close()
+            try {
+                oneAtATime { client.upload(path, ByteArrayInputStream(toByteArray())) }
+            } catch (e: Exception) {
+                throw ftpError(e)
+            }
+        }
+    }
+
+    /**
+     * Sube leyendo del flujo según va, sin guardar nada en memoria, y avisando
+     * del avance. Es lo que usa copiar y mover.
+     */
+    override fun writeFrom(
+        path: String,
+        input: InputStream,
+        size: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ) {
+        try {
+            oneAtATime {
+                client.upload(path, CancellableStream(input, checkCancelled), onProgress)
+            }
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
+    }
+
+    /** Sube directamente desde un flujo, sin pasar por memoria. */
+    fun uploadFrom(path: String, input: InputStream, onProgress: (Long) -> Unit) = try {
+        oneAtATime { client.upload(path, input, onProgress) }
+    } catch (e: Exception) {
+        throw ftpError(e)
+    }
+
+    fun downloadTo(path: String, out: OutputStream, onProgress: (Long) -> Unit) = try {
+        oneAtATime { client.download(path, out, onProgress) }
+    } catch (e: Exception) {
+        throw ftpError(e)
+    }
+
+    override fun mkdirs(path: String) {
+        try {
+            // Crea una por una las carpetas que falten.
+            val parts = path.trim('/').split('/').filter { it.isNotEmpty() }
+            var cur = ""
+            for (p in parts) {
+                cur = "$cur/$p"
+                oneAtATime { runCatching { client.mkdir(cur) } }
+            }
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
+    }
+
+    override fun createFile(path: String) {
+        try {
+            oneAtATime { client.upload(path, ByteArrayInputStream(ByteArray(0))) }
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
+    }
+
+    override fun delete(path: String) {
+        try {
+            val isDir = dirCache[path] ?: (stat(path)?.isDir ?: false)
+            if (isDir) {
+                for (child in list(path)) delete(child.path)
+                oneAtATime { client.deleteDir(path) }
+            } else {
+                oneAtATime { client.deleteFile(path) }
+            }
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
+    }
+
+    override fun rename(path: String, newName: String) {
+        try {
+            val parent = parentOf(path) ?: throw UserError("No se puede renombrar la raíz")
+            oneAtATime { client.rename(path, joinPath(parent, newName)) }
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
+    }
+
+    override fun moveWithin(from: String, to: String): Boolean = try {
+        oneAtATime { client.rename(from, to) }
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Mantiene la conexión viva, pero solo si el servidor no está haciendo otra cosa en este momento. */
+    fun keepAlive() {
+        if (gate.tryAcquire(config.effectiveConnections)) {
+            try { client.keepAlive() } finally { gate.release(config.effectiveConnections) }
+        }
+    }
+
+    override fun close() = client.disconnect()
+}

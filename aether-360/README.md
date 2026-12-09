@@ -1,0 +1,101 @@
+# Aether 360
+
+**Novedades de la V2.0**
+
+- **Autoconducción con dos modos.** En Vehículos → Autoconducción, cada pulsación pasa de **No** a **Normal** y a
+  **Cerdo**, y luego otra vez a **No**:
+  - **Normal:** como antes, a 80 km/h, respetando el tráfico y parando en los semáforos.
+  - **Cerdo:** sin límite de velocidad (lo que dé el carro), esquiva carros, gente y objetos, adelanta por el carril
+    contrario y no para en los semáforos.
+- **Ya no se cuelga.** Antes, al tocar el acelerador, el freno o la dirección, el juego le quitaba la orden al
+  conductor y el carro se quedaba parado aunque el menú siguiera diciendo que conducía. Ahora, mientras conduce el
+  piloto, los mandos de conducir no llegan al juego, y si el carro se queda quieto 4 s (choque, atasco) se le vuelve
+  a dar la orden.
+- **Sigue hasta el destino.** Ya no se suelta al tocar el mando: solo al llegar, al bajarte o desde el menú. Si vas
+  sin destino y marcas uno, va hacia él.
+
+**Novedades de la V1.9**
+
+- **Dirección de carga nueva (0x91600000).** Los Santos Zombi V2.62 creció y ya no cabía antes de Aether: con los dos
+  plugins la consola no cargaba LSZ (no salía su aviso). Ahora cada uno tiene su espacio y el Makefile comprueba que
+  la imagen no pase de 0x91680000. Hay que usar este xex junto con LSZ V2.62.
+- Prueba de las herramientas de Los Santos Zombi como armas por DLC. Si está instalado el paquete privado de prueba,
+  aparecen en **Armas → Cuerpo a cuerpo**: **Linterna (DLC)** (se usa como la porra), **Destornillador (DLC)** (como
+  el cuchillo) y **Llave de impacto (DLC)** (como el martillo). Sin el paquete no cambia nada.
+
+**Novedades de la V1.8**
+
+- Prueba de contenido nuevo por DLC (para el Siesta, la niñera y la linterna de Los Santos Zombi). Si está instalado
+  el paquete privado de prueba, aparecen **Vehículos → Aparecer vehículo → siestatest** (una copia del Adder) y
+  **Armas → Cuerpo a cuerpo → Arma de prueba (DLC)** (una copia del cuchillo). El menú solo los muestra si el juego
+  los reconoce; sin el paquete no cambia nada.
+
+**Novedades de la V1.7**
+
+- Gasolina (fase 2): gasolineras. Bájate junto a un surtidor con tu vehículo cerca (a menos de 8 m) y pulsa
+  **cruceta derecha**: el personaje se gira al auto, sostiene la manguera y el tanque sube un 1 % cada 0,15 s
+  (de vacío a lleno, unos 15 s). Para al llenarse, al pulsar otra vez la cruceta derecha, al alejarte o si se acaba
+  el dinero. Precio: gasolina $1 y diésel $2 por cada 1 %, del dinero del personaje (Michael, Franklin o Trevor).
+  Iconos de las 27 gasolineras en el mapa (opción «Gasolineras en el mapa»). Barcos, helicópteros y aviones se
+  cargarán en la fase 3. El sistema de gasolina es el mismo que usa Los Santos Zombi (`shared/fuel_core.h`).
+
+**Novedades de la V1.6**
+
+- Gasolina (fase 1), en la nueva página «Gasolina» del menú principal. Cada vehículo guarda su nivel (los que te
+  encuentras traen del 20 al 80 %; los que genera el menú, lleno). El gasto depende de la clase (motos, autos,
+  deportivos, súper, camiones con diésel, barcos con combustible marino, aviones y helicópteros con Jet A1;
+  bicicletas y trenes no gastan) y de la velocidad: un auto normal a unos 70 km/h vacía el tanque en unos 15 minutos.
+  Al final el motor tose y, vacío, se apaga. Indicador abajo a la derecha. Opciones: sistema, indicador, gasto
+  (normal, realista, bajo), llenar el tanque y gasolina infinita.
+
+**Novedades de la V1.5**
+
+- Teletransporte pasa al menú principal, junto a Jugador, Mundo y Vehículos.
+- Vehículos → Reparar: arregla el vehículo en el que vas (carrocería, motor, tanque y suciedad) y lo confirma con el
+  cuadro de ayuda del propio juego.
+
+**Novedades de la V1.4**
+- **Autoconducción al destino:** va a tu marca del mapa; si no hay, al marcador que tenga la ruta del GPS (misiones, marcadores azules…). Conduce a 80 km/h, respeta el tráfico y para en los semáforos. Si cambias el destino, corrige la ruta; al llegar se detiene y avisa. Sin destino, pasea como antes pero a 80 km/h (se acabaron las «rutas salvajes» a 1800 km/h).
+- **Jugador → Teletransporte:** al destino marcado o a lugares fijos (Sandy Shores, caravana de Trevor, casas de Franklin y Michael, aeropuerto, Monte Chiliad, Fort Zancudo, Paleto Bay, puerto). Si vas al volante, viajas con el vehículo. Espera a que cargue el suelo antes de soltarte.
+- **Vehículos → Mecánicas:**
+  - **Motor al instante:** al ponerte al volante el motor arranca sin la animación de encendido.
+  - **Motor y luces al bajarte:** el vehículo se queda encendido y con las luces puestas, listo para escapar. Al volver a subirte, las luces vuelven a su modo normal.
+  - **Limitador rápido:** al volante, **RB + arriba/abajo** cambia el límite entre libre, 20, 30, 50, 80 y 120 km/h (usa el mismo límite que «Velocidad máxima»).
+
+Menú en español para GTA V en modo historia, Xbox 360 TU0, disco 2, Media ID `79E465C5`. Instala `Aether360-V1.9-TU0.xex` en una ranura de Dash Launch, guarda la configuración y reinicia.
+
+Mantén **X + derecha en la cruceta** 4 segundos para abrir o cerrar. Usa arriba y abajo para navegar, **A** para elegir y **B** para volver. En Tiempo, izquierda y derecha ajustan el valor seleccionado.
+
+- **Jugador** incluye Sin caídas físicas, Invulnerabilidad y Habilidad especial infinita. La recarga usa la habilidad propia de cada protagonista.
+- **Mundo → Climas** fija el clima elegido. «Clima automático» devuelve la selección al motor del juego.
+- **Mundo → Tiempo** ajusta la hora y los minutos. «Siempre de día» fija las 12:00 y «Siempre de noche» las 00:00. Volver a activar la misma opción o editar la hora reanuda el reloj.
+
+## Compilación
+
+```sh
+make XSDK_DIR=/ruta/lsz-xsdk XSDK_TOOLCHAIN=/ruta/al/toolchain
+```
+
+El ejecutable queda en `build/Aether360-V1.8-TU0.xex`. El Makefile comprueba que las instrucciones del plugin preserven los registros de coma flotante y VMX del juego. El plugin valida la identidad y las firmas de las funciones antes de usar el ejecutable TU0.
+
+## Vehículos y tráfico
+
+- **Vehículos → Aparecer vehículo** comprueba los modelos en el juego al abrir el catálogo. Navega con la cruceta. Izquierda y derecha saltan seis posiciones. **A** carga y genera el modelo cerca del protagonista cuando el motor lo admite.
+- **Los Santos Customs** funciona donde estés. Ponte al volante para cambiar pintura clásica, perlado, color y tipo de rines, polarizado, calcomanías, turbo, xenón, accesorios y piezas compatibles con el modelo. Los colores que carecen de etiqueta se muestran por número.
+- **Vehículo inmortal** repara el vehículo al activarse y protege carrocería y neumáticos. **Aceleración** cambia el multiplicador de par de 1× a 1000×. **Velocidad máxima** ajusta un límite manual de 5 a 1000 km/h o se puede dejar libre. Mantén **RB** para pasos grandes y pulsa **A** para restablecer cualquiera de los dos ajustes.
+- **Autoconducción** sigue las calles con la IA del juego, que toma curvas y reacciona al tráfico y a los obstáculos. El límite manual queda suspendido durante la autoconducción. Para recuperar el volante, apágala en el menú (V2.0: frenar o girar ya no la suelta).
+- **Mundo → Tráfico** regula la aparición de vehículos en circulación o estacionados. El juego aplica sus propios topes de población.
+
+El catálogo comprueba 461 identificadores y muestra los vehículos que reconoce la instalación. Algunos modelos especiales pueden requerir una ruta de generación propia, como un tren sobre las vías. La cifra de aceleración es el multiplicador solicitado al motor. La velocidad efectiva depende de la física del juego y del vehículo.
+
+## Catálogo visual
+
+**Vehículos → Aparecer vehículo** agrupa los modelos compatibles por clase. Entra en **Todos** para recorrer el catálogo completo o elige una categoría. La cámara muestra el modelo de GTA a la derecha del panel mientras lo tienes seleccionado, con un encuadre más amplio para los vehículos grandes. El modelo de muestra se retira al cambiar de selección o cerrar el catálogo. Pulsa **A** para generar el vehículo en el mundo.
+
+La vista previa usa el modelo de tu instalación. Si el motor no consigue crear un modelo especial mediante la misma función que usa para los autos, el catálogo indica que su vista previa no está disponible.
+
+## Jugador y mecánicas
+
+**Sin policía** borra las estrellas y evita que suban mientras está activo. **Armas** permite dar todas las armas válidas del catálogo o elegir una por categoría. En **Balas** puedes activar munición explosiva, incendiaria, infinita y disparo rápido. A pie, mantén apuntar y disparar para el disparo rápido. En vehículos armados, mantén el botón de disparo del vehículo.
+
+En **Vehículos → Mecánicas**, activa **Direccionales** y mantén **RB** mientras pulsas izquierda o derecha en la cruceta. Repite la misma flecha para apagar la luz. **Abrir todas las puertas** incluye el capó y el baúl cuando el vehículo los tiene. Con **Carro interactivo** activado, mantén **Y** medio segundo junto a una pieza para abrirla o cerrarla.

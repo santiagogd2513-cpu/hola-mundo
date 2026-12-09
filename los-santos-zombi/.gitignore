@@ -1,0 +1,5 @@
+/build/
+/build-sanitized/
+__pycache__/
+/xbox360/build/
+/release/
