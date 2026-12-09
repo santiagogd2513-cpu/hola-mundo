@@ -87,7 +87,7 @@ static void start_loading(uint32_t time)
     }
     vehicle_model = model == TREVOR ? BODHI : BUFFALO;
     if (!CALL(START_LOAD_SCENE, sandy_x, sandy_y, sandy_z, radius, 0)) {
-        xsdk_plugin_log("Sandy: el juego rechazo la solicitud de cargar el aerodromo.");
+        lsz_log("Sandy: el juego rechazo la solicitud de cargar el aerodromo.");
         lsz_show(cancel_text);
         return;
     }
@@ -97,7 +97,7 @@ static void start_loading(uint32_t time)
     streaming = true;
 #ifdef LSZ_PHASE_ONE
     lsz_show(loading_text);
-    xsdk_plugin_log("Sandy: cargando con modelo de protagonista %08X.", (unsigned)model);
+    lsz_log("Sandy: cargando con modelo de protagonista %08X.", (unsigned)model);
 #endif
 }
 
@@ -105,7 +105,7 @@ static void finish_loading(uint32_t time)
 {
     if (time - scene_start >= 15000u || actor != CALL0(PLAYER_PED_ID) ||
         CALL(ENTITY_DEAD, actor, 0) || CALL(PED_IN_VEHICLE, actor, 0)) {
-        xsdk_plugin_log("Sandy: carga cancelada tras %u ms.", (unsigned)(time - scene_start));
+        lsz_log("Sandy: carga cancelada tras %u ms.", (unsigned)(time - scene_start));
         stop_loading();
         lsz_show(cancel_text);
         return;
@@ -135,7 +135,7 @@ static void finish_loading(uint32_t time)
                 (void)CALL(VEHICLE_FORWARD_SPEED, vehicle, trevor_speed);
             } else {
                 const uint32_t chop = CALL(CREATE_PASSENGER, vehicle, 28, CHOP, 0, 0, 0);
-                if (!chop) xsdk_plugin_log("Sandy TU0: GTA V no creo el asiento de Chop.");
+                if (!chop) lsz_log("Sandy TU0: GTA V no creo el asiento de Chop.");
             }
             (void)CALL(SET_WEATHER, (uintptr_t)"THUNDER");
             arrived = true;
@@ -143,7 +143,7 @@ static void finish_loading(uint32_t time)
             lsz_phase_begin(time);
             next_weather = time + 2000;
             weather_refreshes = 8;
-            xsdk_plugin_log("Sandy: llegada confirmada; tormenta solicitada.");
+            lsz_log("Sandy: llegada confirmada; tormenta solicitada.");
 #else
             outbreak_search = time + 45000;
 #endif
@@ -151,7 +151,7 @@ static void finish_loading(uint32_t time)
         }
     }
     if (!arrived) {
-        xsdk_plugin_log("Sandy: no se pudo confirmar el asiento del conductor.");
+        lsz_log("Sandy: no se pudo confirmar el asiento del conductor.");
         lsz_show(cancel_text);
     }
     stop_loading();

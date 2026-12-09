@@ -1,5 +1,11 @@
 # Los Santos Zombi V2.62
 
+**V2.62 (sin trabones por el registro):** el registro ya no escribe en el disco desde el juego. Antes cada línea abría,
+escribía y cerraba el archivo dentro del fotograma, y cada botón del mando se anotaba (con una ventana de pasos
+detallados detrás): manejando o con muchos botones el juego se trababa esperando al disco, y al soltarse la física
+avanzaba de golpe (el carro salía disparado). Ahora `lsz_log` guarda las líneas en memoria (2 × 32 KB) y el hilo del
+plugin las escribe de una vez cada 2 s; el mando ya no se anota y hay un tope de 60 000 líneas por sesión.
+
 **V2.62 (arreglo de carga):** el plugin creció a 0x42350 bytes y se metía en la dirección de Aether 360 (0x91580000):
 con los dos instalados, LSZ no cargaba (no salía su aviso). Aether se movió a 0x91600000 (Aether V1.9 nuevo) y el
 Makefile ahora comprueba con `shared/check_plugin_span.py` que la imagen de LSZ no pase de 0x91600000.

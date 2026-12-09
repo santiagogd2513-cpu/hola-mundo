@@ -5,6 +5,9 @@
 #include "phase_one.h"
 #include "storage.h"
 #include "trace.h"
+#ifndef LSZ_PHASE_ONE
+#define lsz_log xsdk_plugin_log  // sin fase uno no se enlaza trace.c
+#endif
 #include "story_save.h"
 #endif
 
@@ -347,7 +350,7 @@ static void report_dlc(void)
     const bool ours = CALL(IS_DLC_PRESENT, DLC_LSZOMBI) != 0;
     const bool christmas = CALL(IS_DLC_PRESENT, DLC_MPCHRISTMAS) != 0;
     const unsigned vehicles = CALL0(DLC_VEHICLE_COUNT);
-    xsdk_plugin_log("DLC: lszombi=%s, mpChristmas (control)=%s, vehiculos DLC=%u.", ours ? "SI" : "no",
+    lsz_log("DLC: lszombi=%s, mpChristmas (control)=%s, vehiculos DLC=%u.", ours ? "SI" : "no",
                     christmas ? "SI" : "no", vehicles);
     lsz_trace_event("DLC: lszombi=%s, mpChristmas=%s, vehiculos DLC=%u", ours ? "SI" : "no",
                     christmas ? "SI" : "no", vehicles);
@@ -362,12 +365,9 @@ static void game_frame(uint32_t time)
     const bool full_tick = time - last_tick >= 100;
 #ifdef LSZ_PHASE_ONE
     lsz_trace_time(time, full_tick, arrived);
-    // Registro ampliado: cambios del mando y del jugador (cada 100 ms) y pasos del fotograma.
+    // Registro ampliado: cambios del jugador (cada 100 ms) y pasos del fotograma.
     if (full_tick && active_story) {
-        INPUT_STATE trace_input;
-        const bool pad = XamInputGetState(0, 0, &trace_input) == 0;
-        lsz_trace_input(pad ? trace_input.gamepad.buttons : 0, pad ? trace_input.gamepad.thumb_lx : 0,
-                        pad ? trace_input.gamepad.thumb_ly : 0, pad);
+        // V2.62: el mando ya no se anota (cada botón eran varias escrituras al disco y trababa el juego).
         const uint32_t trace_player = CALL0(PLAYER_PED_ID);
         lsz_trace_player(trace_player, trace_player ? (uint32_t)CALL(PED_MODEL, trace_player) : 0,
                          trace_player && CALL(LSZ_PED_IN_VEHICLE, trace_player, 1),
@@ -430,7 +430,7 @@ static void game_frame(uint32_t time)
     if (!callback_seen) {
         callback_seen = true;
 #ifdef LSZ_PHASE_ONE
-        xsdk_plugin_log("Sandy: callback ejecutado en modo libre.");
+        lsz_log("Sandy: callback ejecutado en modo libre.");
 #else
         lsz_show(ready_text);
 #endif
@@ -547,7 +547,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
 #endif
     if (!game_callback_logged) {
         game_callback_logged = true;
-        xsdk_plugin_log("Sandy TU0: GTA ejecuta una funcion del plugin.");
+        lsz_log("Sandy TU0: GTA ejecuta una funcion del plugin.");
     }
     const uint32_t time = original == GET_GAME_TIMER ? ctx->result[0] : CALL0(GET_GAME_TIMER);
     game_frame(time);
@@ -778,6 +778,9 @@ void plugin_main(HANDLE module)
 {
     (void)module;
 #ifdef LSZ_PHASE_ONE
+    lsz_log_start();  // V2.62: el registro va a memoria; este hilo lo escribe al disco
+#endif
+#ifdef LSZ_PHASE_ONE
 #else
     xsdk_plugin_log_open("\\Device\\Harddisk0\\Partition1\\LosSantosZombi-Sandy.log");
 #endif
@@ -787,7 +790,7 @@ void plugin_main(HANDLE module)
     bool boot_queued = false;
     bool logging = false;
 #else
-    xsdk_plugin_log("Sandy TU0: esperando la edicion 79E465C5.");
+    lsz_log("Sandy TU0: esperando la edicion 79E465C5.");
 #endif
     const int64_t interval = -20000000;
     bool attached = false;
@@ -803,16 +806,17 @@ void plugin_main(HANDLE module)
     for (;;) {
         (void)KeDelayExecutionThread(KERNEL_MODE, 0, &interval);
 #ifdef LSZ_PHASE_ONE
+        lsz_log_flush();  // V2.62: lo que el juego anotó en estos 2 s, de una vez y fuera del juego
         if (!logging && lsz_storage_start()) {
             logging = true;
-            xsdk_plugin_log("V2.55: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
-            if (boot_queued) xsdk_plugin_log("V2.55: aviso de arranque en cola.");
-            if (attached) xsdk_plugin_log("Sandy TU0: callback de modo historia instalado.");
+            lsz_log("V2.55: Dash Launch cargo el plugin; esperando GTA V 79E465C5.");
+            if (boot_queued) lsz_log("V2.55: aviso de arranque en cola.");
+            if (attached) lsz_log("Sandy TU0: callback de modo historia instalado.");
             lsz_travel_audio_report("al arrancar");
         }
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
-            if (boot_queued) xsdk_plugin_log("V2.55: aviso de arranque en cola.");
+            if (boot_queued) lsz_log("V2.55: aviso de arranque en cola.");
         }
 #endif
         TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
@@ -848,7 +852,7 @@ void plugin_main(HANDLE module)
             if (!title_wait_logged) {
                 const LszExecutionInfo *info = NULL;
                 if (!execution(&info) && mapped(info, sizeof(*info))) {
-                    xsdk_plugin_log("V2.55: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
+                    lsz_log("V2.55: GTA V detectado con media=%08X version=%08X base=%08X disco=%u.",
                         (unsigned)info->media_id, (unsigned)info->version,
                         (unsigned)info->base_version, (unsigned)info->disc_number);
                     title_wait_logged = true;
@@ -858,7 +862,7 @@ void plugin_main(HANDLE module)
             continue;
         }
         if (!code_matches()) {
-            if (!reported) xsdk_plugin_log("Sandy TU0: las firmas del ejecutable no coinciden.");
+            if (!reported) lsz_log("Sandy TU0: las firmas del ejecutable no coinciden.");
             reported = true;
             continue;
         }
@@ -866,7 +870,7 @@ void plugin_main(HANDLE module)
         if (!audio_folder_ready) audio_folder_ready = lsz_travel_audio_folder();
 #endif
         if (!reported) {
-            xsdk_plugin_log("Sandy TU0: firmas correctas, esperando scripts activos.");
+            lsz_log("Sandy TU0: firmas correctas, esperando scripts activos.");
 #ifdef LSZ_PHASE_ONE
             lsz_travel_audio_report("con GTA V abierto");
 #endif
@@ -876,13 +880,13 @@ void plugin_main(HANDLE module)
         unsigned new_bindings = 0;
         const BindStatus binding = bind_callback(&detail, &script, &new_bindings);
         if (new_bindings) {
-            xsdk_plugin_log("Sandy TU0: %u conexiones nuevas; ultimo script %08X usando %08X.",
+            lsz_log("Sandy TU0: %u conexiones nuevas; ultimo script %08X usando %08X.",
                             new_bindings, (unsigned)script, (unsigned)detail);
         } else if (binding != previous_binding && binding != BIND_OK) {
-            xsdk_plugin_log("Sandy TU0: %s = %08X.", bind_status_text(binding), (unsigned)detail);
+            lsz_log("Sandy TU0: %s = %08X.", bind_status_text(binding), (unsigned)detail);
         }
         if (idle_polls >= 3 && !callback_reported) {
-            xsdk_plugin_log("Sandy TU0: esperando que GTA ejecute una funcion conectada.");
+            lsz_log("Sandy TU0: esperando que GTA ejecute una funcion conectada.");
             callback_reported = true;
         }
         previous_binding = binding;

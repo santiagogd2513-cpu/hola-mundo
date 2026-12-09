@@ -1,6 +1,7 @@
 #include <stddef.h>
 #include "xsdk/plugin.h"
 #include "travel_audio.h"
+#include "trace.h"
 #include "effects_mix.h"
 
 #define SOUND_FOLDER "LSZ Music and Sounds"
@@ -284,7 +285,7 @@ static bool open_song(void)
         const uint64_t at = 0;
         NTSTATUS status = NtReadFile(file, 0, NULL, NULL, &io, header, HEADER_BYTES, &at);
         if (!NT_SUCCESS(status) || io.information < HEADER_BYTES) {
-            xsdk_plugin_log("Audio del viaje: %s esta vacio o es demasiado corto.", paths[i]);
+            lsz_log("Audio del viaje: %s esta vacio o es demasiado corto.", paths[i]);
             (void)NtClose(file);
             continue;
         }
@@ -294,7 +295,7 @@ static bool open_song(void)
             song_channels = header[8];
             song_start = HEADER_BYTES;
             if ((song_rate != 48000 && song_rate != 24000) || (song_channels != 1 && song_channels != 2)) {
-                xsdk_plugin_log("Audio del viaje: formato no admitido (%u Hz, %u canales).", song_rate, song_channels);
+                lsz_log("Audio del viaje: formato no admitido (%u Hz, %u canales).", song_rate, song_channels);
                 close_song();
                 continue;
             }
@@ -303,9 +304,9 @@ static bool open_song(void)
             song_channels = 1;
             song_start = 0;
         }
-        xsdk_plugin_log("Audio del viaje: cancion en %s (%u Hz, %s).", paths[i], song_rate,
+        lsz_log("Audio del viaje: cancion en %s (%u Hz, %s).", paths[i], song_rate,
                         song_channels == 2 ? "estereo" : "mono");
-        if (i >= ROOTS) xsdk_plugin_log("Audio del viaje: aviso, no esta la cancion de este personaje.");
+        if (i >= ROOTS) lsz_log("Audio del viaje: aviso, no esta la cancion de este personaje.");
         return true;
     }
     return false;
@@ -324,7 +325,7 @@ static void stop_song(void)
 {
     if (__atomic_exchange_n(&song_live, false, __ATOMIC_ACQ_REL)) {
         wait_callback_idle();  // el bloque que se estaba mezclando termina antes de cerrar el archivo
-        xsdk_plugin_log("Audio del viaje: pista detenida.");
+        lsz_log("Audio del viaje: pista detenida.");
     }
     close_song();
 }
@@ -335,7 +336,7 @@ static void unregister_mixer(void)
     if (!handle) return;
     wait_callback_idle();
     (void)XAudioUnregisterRenderDriverClient(handle);
-    xsdk_plugin_log("Audio: mezclador detenido.");
+    lsz_log("Audio: mezclador detenido.");
 }
 
 /* V2.62: los efectos de la carpeta Effects. Formato LSZA, 24000 Hz, mono (los prepara audio/build_effect_pcm.py). */
@@ -378,14 +379,14 @@ static bool load_effect(unsigned id)
         const uint32_t rate = header[4] | (header[5] << 8) | ((uint32_t)header[6] << 16);
         if (!NT_SUCCESS(status) || io.information < HEADER_BYTES || header[0] != 'L' || header[1] != 'S' ||
             header[2] != 'Z' || header[3] != 'A' || rate != 24000 || header[8] != 1) {
-            xsdk_plugin_log("Efectos: %s no es LSZA de 24000 Hz mono; se ignora.", path);
+            lsz_log("Efectos: %s no es LSZA de 24000 Hz mono; se ignora.", path);
             (void)NtClose(file);
             return false;
         }
         uint32_t room = FX_POOL_BYTES - fx_pool_used;
         if (room > FX_MAX_BYTES) room = FX_MAX_BYTES;  // unos 10 s: más largo no es un efecto
         if (room < 4096) {
-            xsdk_plugin_log("Efectos: no queda espacio para %s.", effect_files[id].name);
+            lsz_log("Efectos: no queda espacio para %s.", effect_files[id].name);
             (void)NtClose(file);
             return false;
         }
@@ -413,7 +414,7 @@ static bool load_effect(unsigned id)
         sound->length = got / 2;
         sound->group = effect_files[id].group;
         __atomic_store_n(&sound->ready, sound->length != 0, __ATOMIC_RELEASE);
-        xsdk_plugin_log("Efectos: %s (%u ms).", effect_files[id].name, (unsigned)(sound->length / 24));
+        lsz_log("Efectos: %s (%u ms).", effect_files[id].name, (unsigned)(sound->length / 24));
         return sound->length != 0;
     }
     return false;
@@ -424,12 +425,12 @@ static void load_effects(void)
     unsigned loaded = 0;
     if (!fx_pool) fx_pool = MmAllocatePhysicalMemoryEx(0, FX_POOL_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
     if (!fx_pool) {
-        xsdk_plugin_log("Efectos: sin memoria (1,5 MB); el juego usa sus propios sonidos.");
+        lsz_log("Efectos: sin memoria (1,5 MB); el juego usa sus propios sonidos.");
         __atomic_store_n(&fx_load_done, true, __ATOMIC_RELEASE);
         return;
     }
     for (unsigned id = 0; id < LSZ_FX_COUNT; ++id) loaded += load_effect(id);
-    xsdk_plugin_log("Efectos: %u de %u cargados.", loaded, (unsigned)LSZ_FX_COUNT);
+    lsz_log("Efectos: %u de %u cargados.", loaded, (unsigned)LSZ_FX_COUNT);
     __atomic_store_n(&fx_any, loaded != 0, __ATOMIC_RELEASE);
     __atomic_store_n(&fx_load_done, true, __ATOMIC_RELEASE);
 }
@@ -450,7 +451,7 @@ static void audio_worker(void)
         if (__atomic_load_n(&fx_wanted, __ATOMIC_ACQUIRE) && !fx_load_done) load_effects();
         if (fx.dropped != reported_drops && fx.dropped - reported_drops >= 50) {
             reported_drops = fx.dropped;
-            xsdk_plugin_log("Efectos: %u pedidos descartados (demasiados a la vez).", (unsigned)reported_drops);
+            lsz_log("Efectos: %u pedidos descartados (demasiados a la vez).", (unsigned)reported_drops);
         }
         const bool want_song = __atomic_load_n(&requested, __ATOMIC_ACQUIRE);
         if (!want_song) {
@@ -469,20 +470,20 @@ static void audio_worker(void)
         if (!frames) {
             frames = MmAllocatePhysicalMemoryEx(0, words * sizeof(*frames), PAGE_READWRITE, 0, UINT32_MAX, 0);
             if (!frames) {
-                xsdk_plugin_log("Audio del viaje: sin memoria para el mezclador.");
+                lsz_log("Audio del viaje: sin memoria para el mezclador.");
                 gave_up = true;
                 continue;
             }
             for (unsigned i = 0; i < words; ++i) frames[i] = 0;
         }
         if (want_song && !gave_up && !__atomic_load_n(&song_live, __ATOMIC_ACQUIRE)) {
-            xsdk_plugin_log("Audio del viaje: pedido; abriendo la cancion.");
+            lsz_log("Audio del viaje: pedido; abriendo la cancion.");
             if (!ring) ring = MmAllocatePhysicalMemoryEx(0, BLOCKS * BLOCK_BYTES, PAGE_READWRITE, 0, UINT32_MAX, 0);
             if (!ring) {
-                xsdk_plugin_log("Audio del viaje: sin memoria para el bufer.");
+                lsz_log("Audio del viaje: sin memoria para el bufer.");
                 gave_up = true;
             } else if (!open_song()) {
-                xsdk_plugin_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
+                lsz_log("Audio del viaje: no hay cancion en LSZ Music and Sounds\\Music.");
                 gave_up = true;
             } else {
                 for (unsigned i = 0; i < BLOCKS; ++i) block_ready[i] = false;
@@ -492,7 +493,7 @@ static void audio_worker(void)
                 song_offset = song_start;
                 fill_blocks();
                 __atomic_store_n(&song_live, true, __ATOMIC_RELEASE);
-                xsdk_plugin_log("Audio del viaje: pista iniciada.");
+                lsz_log("Audio del viaje: pista iniciada.");
             }
         }
         if (__atomic_load_n(&song_live, __ATOMIC_ACQUIRE)) fill_blocks();
@@ -505,10 +506,10 @@ static void audio_worker(void)
         render_client.callback = audio_frame;
         render_client.context = __atomic_add_fetch(&generation, 1, __ATOMIC_RELAXED);
         uint32_t handle = 0;
-        xsdk_plugin_log("Audio del viaje: registrando la pista en el mezclador del sistema...");
+        lsz_log("Audio del viaje: registrando la pista en el mezclador del sistema...");
         uint32_t result = XAudioRegisterRenderDriverClient(&render_client, &handle);
         if (result || !handle) {
-            xsdk_plugin_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
+            lsz_log("Audio del viaje: el mezclador rechazo la pista (%08X).", (unsigned)result);
             stop_song();
             gave_up = true;
             register_wait = 100;  // unos 5 s antes de volver a intentar por los efectos
@@ -516,7 +517,7 @@ static void audio_worker(void)
         }
         frame_index = 0;
         __atomic_store_n(&driver, handle, __ATOMIC_RELEASE);
-        xsdk_plugin_log("Audio: mezclador registrado (%s).", __atomic_load_n(&song_live, __ATOMIC_ACQUIRE) ?
+        lsz_log("Audio: mezclador registrado (%s).", __atomic_load_n(&song_live, __ATOMIC_ACQUIRE) ?
                         "cancion" : "efectos");
     }
 }
@@ -555,18 +556,18 @@ void lsz_travel_audio_start(void)
 void lsz_travel_audio_report(const char *when)
 {
     if (!NT_SUCCESS(start_status)) {
-        xsdk_plugin_log("Audio del viaje (%s): el reproductor no pudo arrancar (%08X).", when, (unsigned)start_status);
+        lsz_log("Audio del viaje (%s): el reproductor no pudo arrancar (%08X).", when, (unsigned)start_status);
         return;
     }
     // Un hilo terminado queda «señalado»: si la espera sin tiempo no devuelve STATUS_TIMEOUT, el hilo ya no existe.
     const int64_t no_wait = 0;
     const NTSTATUS wait = worker_thread ? NtWaitForSingleObjectEx(worker_thread, KERNEL_MODE, 0, &no_wait) : 0;
     if (wait != STATUS_TIMEOUT)
-        xsdk_plugin_log("Audio del viaje (%s): el hilo del reproductor ya no existe (%08X).", when, (unsigned)wait);
+        lsz_log("Audio del viaje (%s): el hilo del reproductor ya no existe (%08X).", when, (unsigned)wait);
     else if (__atomic_load_n(&worker_running, __ATOMIC_ACQUIRE))
-        xsdk_plugin_log("Audio del viaje (%s): reproductor en marcha (hilo del sistema).", when);
+        lsz_log("Audio del viaje (%s): reproductor en marcha (hilo del sistema).", when);
     else
-        xsdk_plugin_log("Audio del viaje (%s): el hilo del reproductor existe pero aun no ha arrancado.", when);
+        lsz_log("Audio del viaje (%s): el hilo del reproductor existe pero aun no ha arrancado.", when);
 }
 
 void lsz_travel_audio_song(unsigned song)
@@ -591,7 +592,7 @@ bool lsz_effect_play(unsigned effect, unsigned volume)
 }
 #else
 void lsz_travel_audio_start(void) {}
-void lsz_travel_audio_report(const char *when) { xsdk_plugin_log("Audio del viaje (%s): esta version no trae reproductor (SinAudio).", when); }
+void lsz_travel_audio_report(const char *when) { lsz_log("Audio del viaje (%s): esta version no trae reproductor (SinAudio).", when); }
 void lsz_travel_audio_set(bool playing) { (void)playing; }
 void lsz_travel_audio_song(unsigned song) { (void)song; }
 void lsz_effects_prepare(void) {}

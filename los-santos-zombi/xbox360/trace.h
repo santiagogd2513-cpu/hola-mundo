@@ -23,9 +23,14 @@ bool lsz_trace_detail(void);
 void lsz_trace_step(const char *where);
 /* Anota un evento siempre (formato tipo printf). */
 void lsz_trace_event(const char *format, ...) __attribute__((format(printf, 1, 2)));
-/* Mira el estado del mando y del jugador y anota los cambios. [buttons] y [stick] vienen del mando. */
-void lsz_trace_input(uint16_t buttons, int16_t lx, int16_t ly, bool controller);
+/* Anota los cambios del jugador (subir o bajar del vehículo, cambio de personaje). V2.62: el mando ya no se anota. */
 void lsz_trace_player(uint32_t player, uint32_t model, bool in_vehicle, bool on_foot);
+
+/* V2.62: el registro del mod. lsz_log guarda la línea en memoria (no toca el disco); lsz_log_flush, desde el hilo
+ * del plugin, escribe lo guardado en LosSantosZombi-V1.log. lsz_log_start, al cargar el plugin, antes de todo. */
+void lsz_log_start(void);
+void lsz_log(const char *format, ...) __attribute__((format(printf, 1, 2)));
+void lsz_log_flush(void);
 
 #define LSZ_STEP(name) lsz_trace_step(name)
 

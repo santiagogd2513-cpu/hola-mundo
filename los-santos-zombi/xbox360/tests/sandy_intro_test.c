@@ -6,6 +6,7 @@
 
 static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned count);
 static void xsdk_plugin_log(const char *format, ...);
+#define lsz_log xsdk_plugin_log
 static void lsz_show(const uint16_t *message);
 static void lsz_phase_begin(uint32_t time);
 

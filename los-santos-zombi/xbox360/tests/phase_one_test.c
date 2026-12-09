@@ -2,6 +2,7 @@
 #include "../phase_one.h"
 
 #include <assert.h>
+#include <stdarg.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <sys/mman.h>
@@ -402,8 +403,13 @@ void lsz_show(const uint16_t *message)
 void xsdk_plugin_log(const char *format, ...)
 {
     assert(format);
-    if (strstr(format, "primer infectado siguiendo")) ++first_seeds;
-    if (strstr(format, "perseguidores alcanzaron")) ++pursuits_returned;
+    char line[512];  // V2.62: el mod pasa sus líneas ya formadas (lsz_log); se mira el texto final
+    va_list args;
+    va_start(args, format);
+    (void)vsnprintf(line, sizeof line, format, args);
+    va_end(args);
+    if (strstr(line, "primer infectado siguiendo")) ++first_seeds;
+    if (strstr(line, "perseguidores alcanzaron")) ++pursuits_returned;
 }
 static void tick(uint32_t time)
 {

@@ -875,7 +875,7 @@ static void seed_pair(uint32_t time, uint32_t player)
         seeded = true;
         first_case_at = time;
         lsz_show(infection_text);
-        xsdk_plugin_log("Sandy V2.12: primer infectado siguiendo a un civil.");
+        lsz_log("Sandy V2.12: primer infectado siguiendo a un civil.");
     }
 }
 
@@ -947,7 +947,7 @@ static void follow_across_map(uint32_t time, uint32_t player)
         entry->id = ped;
         entry->previous_id = 0;
         entry->styled = entry->task_assigned = false;
-        if (!resumed) xsdk_plugin_log("LSZ: los perseguidores alcanzaron al jugador.");
+        if (!resumed) lsz_log("LSZ: los perseguidores alcanzaron al jugador.");
         ++resumed;
         if (++physical_count >= local_limit) return;
     }
