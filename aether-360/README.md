@@ -2,8 +2,9 @@
 
 **Novedades de la V1.9**
 
-- Prueba de la linterna de Los Santos Zombi como arma por DLC. Si está instalado el paquete privado de prueba de la
-  linterna, aparece **Armas → Cuerpo a cuerpo → Linterna (DLC)** (se usa como la porra). Sin el paquete no cambia nada.
+- Prueba de las herramientas de Los Santos Zombi como armas por DLC. Si está instalado el paquete privado de prueba,
+  aparecen en **Armas → Cuerpo a cuerpo**: **Linterna (DLC)** (se usa como la porra), **Destornillador (DLC)** (como
+  el cuchillo) y **Llave de impacto (DLC)** (como el martillo). Sin el paquete no cambia nada.
 
 **Novedades de la V1.8**
 
