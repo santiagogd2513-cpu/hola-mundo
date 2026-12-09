@@ -4,7 +4,10 @@
     python3 tools/make_dlc_package.py build <carpeta> <salida_dir> [--name "Nombre"]
     python3 tools/make_dlc_package.py check <paquete>
 
-El paquete es CON (homebrew, sin firma de Microsoft), tipo 2 (contenido descargable), Title ID 545408A7.
+El paquete es LIVE (como los DLC de Rockstar), tipo 2 (contenido descargable), Title ID 545408A7, con la firma
+en blanco: en una RGH lo deja pasar el «content patch» de Dash Launch. Hasta la V2.62 era CON con el certificado
+en ceros, y GTA lo rechazaba («uno o más de tus contenidos descargables está dañado») aun con el content patch:
+un CON tiene que ir firmado por una consola. Con --con se puede armar todavía el formato viejo.
 Va en Content\\0000000000000000\\545408A7\\00000002\\ con el nombre que imprime la herramienta (su Content ID).
 
 El formato se comprobó contra un paquete oficial de Rockstar: tablas de hashes SHA-1 por bloque (nivel 0, y
@@ -167,9 +170,13 @@ def build(folder, out_dir, display_name):
         top = hashlib.sha1(table).digest()
 
     header = bytearray(FIRST_BLOCK)
-    header[0:4] = b'CON '
-    header[4:6] = struct.pack('>H', 0x01A8)
+    if KIND == 'CON':
+        header[0:4] = b'CON '
+        header[4:6] = struct.pack('>H', 0x01A8)
+    else:
+        header[0:4] = b'LIVE'  # 0x004-0x104: la firma (en blanco); 0x104-0x22C: relleno
     header[0x22C:0x234] = b'\xff' * 8  # licencia: cualquier perfil y cualquier consola
+    if KIND == 'LIVE': struct.pack_into('>I', header, 0x238, 1)  # banderas de la licencia, como los de Rockstar
     struct.pack_into('>I', header, 0x340, HEADER_SIZE)
     struct.pack_into('>I', header, 0x344, CONTENT_TYPE)
     struct.pack_into('>I', header, 0x348, 2)
@@ -250,7 +257,14 @@ def check(path):
         os.path.basename(path), data[:4].decode('latin1').strip(), u32(0x344), u32(0x360), allocated))
 
 
+KIND = 'LIVE'
+
+
 def main():
+    global KIND
+    if '--con' in sys.argv:
+        KIND = 'CON'
+        sys.argv.remove('--con')
     if len(sys.argv) >= 3 and sys.argv[1] == 'check':
         check(sys.argv[2])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'build':

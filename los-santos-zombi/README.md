@@ -1,5 +1,11 @@
 # Los Santos Zombi V2.62
 
+**V2.62 (paquetes LIVE):** el juego decía «uno o más de tus contenidos descargables está dañado» aun con el Content
+Patch de Dash Launch. Los paquetes eran **CON** con el certificado en ceros, y un CON tiene que ir firmado por una
+consola. `tools/make_dlc_package.py` ahora arma paquetes **LIVE** (como los DLC de Rockstar) con la firma en blanco,
+que es lo que el Content Patch deja pasar (`--con` arma el formato viejo). El nombre del archivo (Content ID) no
+cambia: basta con reemplazarlo. Pendiente de confirmar en la consola.
+
 **V2.62 (huida de Franklin):** los puntos de las huidas que marcan un vehículo (el Buffalo, el camión, el jet, el
 carro de Michael, Chop) ahora llevan también la ruta del GPS; antes solo el punto, y a pie no se veía el camino. El
 Buffalo propio de Franklin solo se usa si está a menos de 150 m; si llegó a Sandy sin carro y el suyo quedó en la
