@@ -122,8 +122,8 @@ historia `CITIES_PASSED` (sobrante de otro diseño; el ejecutable de TU0 solo la
 propia, un número de apocalipsis y qué huidas terminaste, el encuentro, la presentación y si Tracey se quedó. Se guarda
 cuando **tú guardas la partida en GTA**. Al cargar, unos 3 s después de volver al juego, el mod lee la estadística: si la
 partida tiene apocalipsis, lo retoma (brote activo, tormenta, las huidas hechas no se repiten; si las tres estaban hechas,
-los tres siguen en Paleto Bay). Si cargas una partida de antes del apocalipsis, el mod vuelve a cero y LB + RB + X lo
-empieza de nuevo. Si guardaste en mitad de una huida, se retoma desde el último punto seguro (esa huida empieza otra vez).
+los tres siguen en Paleto Bay). Si cargas una partida de antes del apocalipsis, el mod vuelve a cero y lo
+empieza de nuevo solo (sin combinación de botones). Si guardaste en mitad de una huida, se retoma desde el último punto seguro (esa huida empieza otra vez).
 Las piezas de los refugios todavía no se separan por apocalipsis. Pendiente de probar en la consola: que GTA guarde y
 cargue esa estadística con la partida.
 

@@ -39,8 +39,12 @@ PASO 3 - EL PAQUETE DLC
 COMO EMPEZAR
   1. Inicia GTA V y entra al modo historia, a pie y fuera de mision, con
      Franklin, Trevor o Michael.
-  2. Espera el aviso "Los Santos Zombi".
-  3. Pulsa LB + RB + X.
+  2. El mod empieza solo, sin combinacion de botones: sale el aviso
+     "Los Santos Zombi" y el primer objetivo (Trevor: subir a un vehiculo;
+     Franklin: recoger a Chop; Michael: recoger a la familia), con su punto
+     en el mapa y luego el GPS hasta Sandy Shores.
+  Si la partida ya tiene el apocalipsis empezado, se retoma donde iba (sale
+  "El apocalipsis sigue") y la ruta a Sandy ya no aparece.
   El avance se guarda dentro de tu partida de GTA: guarda la partida como
   siempre. Para empezar de cero, carga una partida de antes del apocalipsis.
 
@@ -92,8 +96,12 @@ STEP 3 - THE DLC PACKAGE
 HOW TO START
   1. Start GTA V and enter story mode, on foot and outside any mission, as
      Franklin, Trevor or Michael.
-  2. Wait for the "Los Santos Zombi" notice.
-  3. Press LB + RB + X.
+  2. The mod starts on its own, no button combo: the "Los Santos Zombi"
+     notice and the first objective appear (Trevor: get in a vehicle;
+     Franklin: pick up Chop; Michael: pick up the family), with a map marker
+     and then the GPS to Sandy Shores.
+  If the save already has the apocalypse going, it resumes where it was
+  ("El apocalipsis sigue") and the route to Sandy no longer appears.
   Your progress is saved inside your GTA save: just save the game as usual.
   To start over, load a save from before the apocalypse.
 

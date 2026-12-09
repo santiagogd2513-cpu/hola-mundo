@@ -80,7 +80,7 @@ static bool active_story;
 #endif
 
 #ifdef LSZ_PHASE_ONE
-static const uint16_t boot_text[] = u"Los Santos Zombi V2.24: plugin cargado";
+static const uint16_t boot_text[] = u"Los Santos Zombi V2.62: plugin cargado";
 #else
 static const uint16_t ready_text[] = u"Los Santos Zombi: LB + RB + X para iniciar";
 #endif
