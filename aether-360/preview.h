@@ -1,6 +1,7 @@
 static struct {
     uint32_t model, car, camera, changed_at;
     bool requested, failed;
+    uint8_t frame, combo, colors;  // V2.2: tamaño del encuadre y combinación de color de fábrica (de cuántas)
 } preview;
 
 static void preview_clear(void)
@@ -42,6 +43,11 @@ static void preview_draw_vehicle(uint32_t model)
         if ((max[i] & INT32_MAX) > extent) extent = max[i] & INT32_MAX;
     }
     unsigned frame = extent > bits(11) ? 2 : extent > bits(4) ? 1 : 0;
+    preview.frame = (uint8_t)frame;
+    unsigned colors = CALL(COLOR_COUNT, preview.car);
+    preview.colors = (uint8_t)(colors > 255 ? 255 : colors);
+    preview.combo = 0;
+    if (preview.colors) CALL(COLOR_COMBO, preview.car, 0);
     static const float shots[3][5] = {
         {6, 8, 3, 2, -2}, {11, 15, 6, 4, -4}, {23, 32, 12, 8, -7},
     };

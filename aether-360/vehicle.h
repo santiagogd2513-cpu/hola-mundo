@@ -52,6 +52,10 @@ static struct {
     unsigned category, visible_count;
     bool immortal;
     const char *status;
+    // V2.2: color de fábrica elegido (+1; 0 = el del juego), sitio elegido con «colocar», aparecer montado.
+    uint32_t place_x, place_y, place_z, place_heading;
+    uint8_t spawn_combo;
+    bool placed, mount;
 } vehicles = {.torque = 1, .traffic = 2};
 
 static uint32_t model_hash(const char *name)
@@ -145,18 +149,28 @@ static void vehicle_tick(uint32_t time)
     if (!ped || time - vehicles.spawn_started >= 7000) {
         vehicles.status = "No se pudo cargar el modelo";
     } else if (CALL(MODEL_LOADED, vehicles.pending_model)) {
-        uint32_t point[4] = {0};
-        invoke_with_result(LOCAL_OFFSET, (uint32_t[]){ped, 0, bits(9), bits(1)}, 4, point);
-        uint32_t spawned = CALL(NEW_CAR, vehicles.pending_model, point[0], point[1], point[2],
-                                CALL(HEADING, ped), 0, 0);
+        uint32_t point[4] = {0}, heading = CALL(HEADING, ped);
+        if (vehicles.placed) {
+            point[0] = vehicles.place_x;
+            point[1] = vehicles.place_y;
+            point[2] = vehicles.place_z;
+            heading = vehicles.place_heading;
+        } else {
+            invoke_with_result(LOCAL_OFFSET, (uint32_t[]){ped, 0, bits(9), bits(1)}, 4, point);
+        }
+        uint32_t spawned = CALL(NEW_CAR, vehicles.pending_model, point[0], point[1], point[2], heading, 0, 0);
         vehicles.status = spawned ? "Vehículo generado" : "Busca un sitio con espacio";
         if (spawned) {
+            if (vehicles.spawn_combo) CALL(COLOR_COMBO, spawned, vehicles.spawn_combo - 1u);
+            if (vehicles.mount) CALL(WARP_INTO, ped, spawned, UINT32_MAX);  // -1: el asiento del conductor
             fuel_new_vehicle(spawned);
             CALL(RELEASE_CAR, (uintptr_t)&spawned);
         }
     } else return;
     CALL(RELEASE_MODEL, vehicles.pending_model);
     vehicles.pending_model = 0;
+    vehicles.placed = false;
+    vehicles.spawn_combo = 0;
 }
 
 static void category_filter(unsigned category)
@@ -192,7 +206,10 @@ static const char *catalog_label(unsigned row)
 
 static void spawn_vehicle(unsigned row, uint32_t time)
 {
-    if (row >= vehicles.visible_count || vehicles.pending_model) return;
+    if (row >= vehicles.visible_count || vehicles.pending_model) {
+        if (!vehicles.pending_model) vehicles.placed = false, vehicles.spawn_combo = 0;  // no se generó: sin restos
+        return;
+    }
     vehicles.pending_model = model_hash(catalog_label(row));
     vehicles.spawn_started = time;
     vehicles.status = "Cargando vehículo…";

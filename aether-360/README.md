@@ -1,5 +1,16 @@
 # Aether 360
 
+**Novedades de la V2.2** (en Vehículos → Aparecer vehículo)
+
+- **Colores de fábrica:** con **LB/RB** la vista previa pasa por las combinaciones de color que trae ese modelo
+  («Color 3 de 8» al lado del nombre). El vehículo aparece con el color que estabas viendo.
+- **Colocar a mano (X):** el menú se oculta y el vehículo queda frente a ti como fantasma. Stick izquierdo: moverlo
+  hacia donde mira la cámara (L3 para ir rápido); stick derecho: girar la cámara alrededor y subirla o bajarla;
+  **RT/LT:** subir y bajar el vehículo; **LB/RB:** rotarlo; **A:** aparecerlo ahí; **B:** volver al menú. Se acabó
+  aparecer en mitad del océano por estar mirando hacia el mar.
+- **Aparecer montado** (última fila de la lista, Sí/No): al generar el vehículo se cierra el menú y quedas al volante,
+  también desde el modo colocar.
+
 **Novedades de la V2.1** (en Vehículos, filas nuevas al final)
 
 - **Empuje** (No / Normal / Bestia). Al chocar a más de unos 15 km/h contra un carro o una persona, lo golpeado sale

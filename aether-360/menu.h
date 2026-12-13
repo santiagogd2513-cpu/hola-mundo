@@ -5,6 +5,7 @@
 #include "preview_natives.h"
 #include "gameplay_natives.h"
 #include "chaos_natives.h"
+#include "placement_natives.h"
 
 #define MENU_NATIVES(X) \
     X(CAN_RAGDOLL, 0x82dd4110, 0xb5767fd8) \
@@ -43,6 +44,7 @@ VEHICLE_NATIVES(ADDRESS)
 PREVIEW_NATIVES(ADDRESS)
 GAMEPLAY_NATIVES(ADDRESS)
 CHAOS_NATIVES(ADDRESS)
+PLACEMENT_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -55,6 +57,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     PREVIEW_NATIVES(CHECK)
     GAMEPLAY_NATIVES(CHECK)
     CHAOS_NATIVES(CHECK)
+    PLACEMENT_NATIVES(CHECK)
 #undef CHECK
     return fuel_signatures(exact_code);
 }
@@ -71,6 +74,7 @@ static const struct { const char *label, *code; } climates[] = {
 enum { WEATHER_COUNT = sizeof climates / sizeof *climates, VISIBLE_WEATHER = 6 };
 
 static struct {
+    bool x_armed;  // V2.2: X soltada en el catálogo (sin la cruceta) abre el modo colocar
     bool open, holding, consumed, no_ragdoll, god, infinite, previous_ragdoll, previous_god;
     enum Page page;
     enum ClockMode clock;
@@ -92,6 +96,7 @@ static uint32_t bits(float f)
 #include "travel.h"
 #include "fuel.h"
 #include "chaos.h"
+#include "placement.h"
 
 static void menu_suspend(void)
 {
@@ -111,6 +116,7 @@ static void menu_reset(void)
     for (unsigned i = 0; i < sizeof travel; ++i) ((unsigned char *)&travel)[i] = 0;
     fuel_reset();
     chaos_reset();
+    for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
 }
 
 static void ragdoll_update(uint32_t ped)
@@ -153,7 +159,7 @@ static void player_update(uint32_t time)
 static unsigned page_size(void)
 {
     static const unsigned sizes[] = {5, 5, 3, WEATHER_COUNT, 4, 12, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
-    if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count;
+    if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
 }
@@ -216,8 +222,9 @@ static void menu_input(uint32_t time, uint16_t buttons)
     // V1.4: X + derecha en la cruceta, mantenidos 4 segundos.
     const uint16_t chord = INPUT_GAMEPAD_X | INPUT_GAMEPAD_DPAD_RIGHT;
     const bool held = (buttons & chord) == chord;
-    uint16_t pressed = buttons & ~menu.buttons;
+    uint16_t pressed = buttons & ~menu.buttons, released = menu.buttons & ~buttons;
     menu.buttons = buttons;
+    if (placing.active) return;  // V2.2: el mando es del modo colocar
     if (!held) menu.holding = menu.consumed = false;
     else if (!menu.holding) {
         menu.holding = true;
@@ -258,6 +265,21 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
         }
         return;
+    }
+    if (menu.page == CATALOG) {
+        // V2.2: X sola (sin la cruceta, que con X es el atajo de cerrar el menú) al soltarla: modo colocar.
+        if (pressed & INPUT_GAMEPAD_X) menu.x_armed = true;
+        if (buttons & INPUT_GAMEPAD_DPAD_RIGHT) menu.x_armed = false;
+        if ((released & INPUT_GAMEPAD_X) && menu.x_armed) {
+            menu.x_armed = false;
+            if (menu.row < vehicles.visible_count && placement_start()) return;
+        }
+        // LB/RB: las combinaciones de color de fábrica de ese modelo, en la vista previa.
+        int step = pressed & INPUT_GAMEPAD_LEFT_SHOULDER ? -1 : pressed & INPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0;
+        if (step && preview.car && preview.colors > 1) {
+            preview.combo = (uint8_t)wrapped(preview.combo, step, preview.colors);
+            CALL(COLOR_COMBO, preview.car, preview.combo);
+        }
     }
     unsigned count = page_size();
     if (pressed & INPUT_GAMEPAD_DPAD_UP) menu.row = (menu.row + count - 1) % count;
@@ -337,8 +359,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
         }
         break;
     case CATALOG:
+        if (menu.row >= vehicles.visible_count) {  // última fila
+            if (vehicles.visible_count) vehicles.mount = !vehicles.mount;
+            break;
+        }
+        vehicles.spawn_combo = preview.car && preview.model == model_hash(catalog_label(menu.row)) ? preview.combo + 1 : 0;
         preview_clear();
         spawn_vehicle(menu.row, time);
+        if (vehicles.mount) menu.open = false;  // aparece montado: se cierra todo
         break;
     case CATEGORIES:
         category_filter(menu.row);
@@ -509,7 +537,26 @@ static void draw_menu(uint32_t elapsed)
             value = (i == 0 ? gameplay.explosive : i == 1 ? gameplay.fire :
                      i == 2 ? gameplay.infinite : gameplay.rapid) ? "Sí" : "No";
             break;
-        case CATALOG: label = catalog_label(i); break;
+        case CATALOG:
+            if (vehicles.visible_count && i == vehicles.visible_count) {
+                label = "Aparecer montado";
+                value = vehicles.mount ? "Sí" : "No";
+                break;
+            }
+            label = catalog_label(i);
+            if (i == menu.row && preview.car && preview.colors > 1) {
+                number(digits, preview.combo + 1u, 1, "");
+                unsigned n = 0;
+                while (digits[n]) ++n;
+                static const char of[] = " de ";
+                for (unsigned k = 0; of[k] && n < 13; ++k) digits[n++] = of[k];
+                char total[14];
+                number(total, preview.colors, 1, "");
+                for (unsigned k = 0; total[k] && n < 13; ++k) digits[n++] = total[k];
+                digits[n] = 0;
+                value = digits;
+            }
+            break;
         case CATEGORIES: label = categories[i]; break;
         case TRAFFIC:
             label = traffic_names[i];
@@ -551,7 +598,9 @@ static void draw_menu(uint32_t elapsed)
                        menu.row == 4 ? "El motor y las luces siguen al bajarte" :
                        menu.row == 5 ? "Al volante: RB + arriba / abajo" :
                        vehicles.car ? "A: abrir las puertas" : "Ponte al volante para abrir las puertas") :
-                       menu.page == CATALOG ? (vehicles.status ? vehicles.status : "Izq/der: página   A: generar") :
+                       menu.page == CATALOG ? (vehicles.status ? vehicles.status :
+                                              menu.row >= vehicles.visible_count ? "A: Sí / No (al generar, quedas al volante)" :
+                                              "Izq/der: página  LB/RB: color  X: colocar  A: generar") :
                        menu.page == SHOP ? (vehicles.car ? "Izq/der: ajustar   B: volver" : "Ponte al volante para personalizar") :
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
                        menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
@@ -584,11 +633,18 @@ static void menu_frame(uint32_t time)
     else menu_suspend();
     player_update(time);
     police_tick();
-    mechanics_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
-    travel_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
-    ammo_tick(time, connected && !menu.open);
-    fuel_frame(time, CALL0(PLAYER_PED_ID), connected ? state.gamepad.buttons : 0, connected && !menu.open);
+    // V2.2: mientras se coloca un vehículo, el mando es del modo colocar.
+    const bool free_play = connected && !menu.open && !placing.active;
+    const uint16_t free_buttons = free_play ? state.gamepad.buttons : 0;
+    mechanics_tick(time, free_buttons, free_play);
+    travel_tick(time, free_buttons, free_play);
+    ammo_tick(time, free_play);
+    fuel_frame(time, CALL0(PLAYER_PED_ID), free_buttons, free_play);
     chaos_tick(time);
+    if (placing.active) {
+        placement_tick(time, connected ? &state.gamepad : NULL);
+        return;
+    }
     if (!menu.open || menu.page != CATALOG) preview_clear();
     if (!menu.open) return;
     static const uint8_t controls[] = {22, 23, 27, 29, 37, 44, 73, 74, 75, 85, 172, 173, 174, 175, 201, 202};
