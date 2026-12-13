@@ -343,6 +343,60 @@ static void story_tick(uint32_t time, bool just_playable)
 #define DLC_MPCHRISTMAS UINT32_C(0x3EF29868)    // joaat("mpChristmas")
 static bool dlc_reported;
 
+/* Después de la V2.63: diagnóstico de la lista de paquetes del juego (la que consulta IS_DLC_PRESENT, función
+ * 0x829B42C8): objeto global en 0x83886FA0, entradas de 116 bytes en +4, cuántas en +8 (u16). Por entrada: +0 el
+ * dispositivo montado, +4 los datos del paquete (XCONTENT_DATA: nombre de archivo en +0x108), +24 el hash de <name>
+ * de setup2.xml (solo si se leyó bien), +72 el tipo, +96 el estado (función 0x829CAD48: 0 sin montar, 1 listo,
+ * 3 dañado, 4 setup2.xml no se pudo leer, 5 no hay setup2.xml). */
+#define DLC_LIST_GLOBAL UINT32_C(0x83886FA0)
+static bool game_pointer(uint32_t value) { return value >= 0x40000000u && value < 0xA0000000u; }
+
+static unsigned dlc_list_report(char *summary, unsigned size)
+{
+    unsigned used = 0, shown = 0;
+    summary[0] = 0;
+    const uint32_t list = *(volatile uint32_t *)(uintptr_t)DLC_LIST_GLOBAL;
+    if (!game_pointer(list)) {
+        lsz_log("DLC lista: no hay objeto (%08X).", (unsigned)list);
+        return 0;
+    }
+    const uint32_t entries = *(volatile uint32_t *)(uintptr_t)(list + 4);
+    const unsigned count = *(volatile uint16_t *)(uintptr_t)(list + 8);
+    lsz_log("DLC lista: %u paquetes (entradas en %08X).", count, (unsigned)entries);
+    for (unsigned i = 0; i < count && i < 12 && game_pointer(entries); ++i) {
+        const uint32_t entry = entries + i * 116;
+        const volatile uint32_t *w = (const volatile uint32_t *)(uintptr_t)entry;
+        char file[44] = "?";
+        const uint32_t data = w[1];
+        if (game_pointer(data)) {
+            for (unsigned c = 0; c < 42; ++c) file[c] = *(const volatile char *)(uintptr_t)(data + 0x108 + c);
+            file[42] = 0;
+        }
+        lsz_log("DLC %u: archivo %.42s nombre %08X tipo %u estado %u (+60 %08X)", i, file, (unsigned)w[6],
+                (unsigned)w[18], (unsigned)w[24], (unsigned)w[15]);
+        // Para la pantalla: « XXXX:E» (4 letras del archivo y el estado).
+        if (used + 8 < size) {
+            summary[used++] = ' ';
+            for (unsigned c = 0; c < 4; ++c) summary[used++] = file[c] >= ' ' && file[c] <= '~' ? file[c] : '?';
+            summary[used++] = ':';
+            summary[used++] = (char)('0' + (w[24] < 10 ? w[24] : 9));
+            summary[used] = 0;
+            ++shown;
+        }
+    }
+    (void)shown;
+    return count;
+}
+
+static void show_ascii_message(const char *text)
+{
+    static uint16_t wide[96];
+    unsigned i = 0;
+    for (; text[i] && i + 1 < sizeof wide / sizeof wide[0]; ++i) wide[i] = (unsigned char)text[i];
+    wide[i] = 0;
+    lsz_show(wide);
+}
+
 static void report_dlc(void)
 {
     if (dlc_reported) return;
@@ -357,6 +411,19 @@ static void report_dlc(void)
     if (ours) lsz_show(u"Los Santos Zombi: paquete DLC cargado");
     else if (christmas) lsz_show(u"Los Santos Zombi: paquete DLC no encontrado (el de Rockstar si)");
     else lsz_show(u"Los Santos Zombi: ningun paquete DLC detectado");
+    if (!ours) {
+        // Qué paquetes ve el juego y en qué estado quedó cada uno (archivo:estado), para saber por qué no carga.
+        char summary[64], text[96];
+        const unsigned count = dlc_list_report(summary, sizeof summary);
+        static const char head[] = "LSZ DLC: lista ";
+        unsigned n = 0;
+        for (; head[n]; ++n) text[n] = head[n];
+        if (count >= 10) text[n++] = (char)('0' + count / 10 % 10);
+        text[n++] = (char)('0' + count % 10);
+        for (unsigned c = 0; summary[c] && n + 1 < sizeof text; ++c) text[n++] = summary[c];
+        text[n] = 0;
+        show_ascii_message(text);
+    }
 }
 #endif
 
