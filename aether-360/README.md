@@ -1,5 +1,16 @@
 # Aether 360
 
+**Novedades de la V2.1** (en Vehículos, filas nuevas al final)
+
+- **Empuje** (No / Normal / Bestia). Al chocar a más de unos 15 km/h contra un carro o una persona, lo golpeado sale
+  disparado con la velocidad que llevaba tu carro, y tu carro no se frena: como una bola de boliche. **Bestia** lo
+  lanza al doble y además hacia arriba. Contra paredes y postes se choca como siempre. Solo al volante.
+- **Carro perrito** (No / Sí). Los últimos carros en los que te subiste te siguen solos, sin conductor: se giran hacia
+  ti y aceleran (más rápido cuanto más lejos estés) y se detienen a unos 7 m. Si saltas por un barranco, saltan detrás.
+  El carro en el que vas no te sigue, ni uno que maneje otra persona; uno destruido se olvida.
+- **Carros que recuerda** (1 a 10, por defecto 3; izquierda/derecha). Si se pasa del límite, se suelta el más viejo.
+- **Soltar carros perrito**: dejan de seguirte y vuelven a ser carros normales. Apagar Carro perrito también los suelta.
+
 **Novedades de la V2.0**
 
 - **Autoconducción con dos modos.** En Vehículos → Autoconducción, cada pulsación pasa de **No** a **Normal** y a

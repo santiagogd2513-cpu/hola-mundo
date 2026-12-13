@@ -4,6 +4,7 @@
 #include "vehicle_natives.h"
 #include "preview_natives.h"
 #include "gameplay_natives.h"
+#include "chaos_natives.h"
 
 #define MENU_NATIVES(X) \
     X(CAN_RAGDOLL, 0x82dd4110, 0xb5767fd8) \
@@ -41,6 +42,7 @@ MENU_NATIVES(ADDRESS)
 VEHICLE_NATIVES(ADDRESS)
 PREVIEW_NATIVES(ADDRESS)
 GAMEPLAY_NATIVES(ADDRESS)
+CHAOS_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -52,6 +54,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     VEHICLE_NATIVES(CHECK)
     PREVIEW_NATIVES(CHECK)
     GAMEPLAY_NATIVES(CHECK)
+    CHAOS_NATIVES(CHECK)
 #undef CHECK
     return fuel_signatures(exact_code);
 }
@@ -88,6 +91,7 @@ static uint32_t bits(float f)
 #include "gameplay.h"
 #include "travel.h"
 #include "fuel.h"
+#include "chaos.h"
 
 static void menu_suspend(void)
 {
@@ -106,6 +110,7 @@ static void menu_reset(void)
     // V2.0: byte a byte; con el struct más grande, __builtin_memset llamaba a memset (que el plugin no tiene).
     for (unsigned i = 0; i < sizeof travel; ++i) ((unsigned char *)&travel)[i] = 0;
     fuel_reset();
+    chaos_reset();
 }
 
 static void ragdoll_update(uint32_t ped)
@@ -147,7 +152,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {5, 5, 3, WEATHER_COUNT, 4, 8, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
+    static const unsigned sizes[] = {5, 5, 3, WEATHER_COUNT, 4, 12, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count;
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -269,6 +274,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
         shop_adjust(menu.row, adjust ? adjust : 1);
         return;
     }
+    if (menu.page == VEHICLES && menu.row == 8 && adjust) {
+        chaos.push = (uint8_t)((chaos.push + 3 + adjust) % 3);
+        return;
+    }
+    if (menu.page == VEHICLES && menu.row == 10 && adjust) {
+        puppy_limit_adjust(adjust);
+        return;
+    }
     if (menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) && adjust) {
         bool fast = (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
         if (menu.row == 3) {
@@ -317,6 +330,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 5: autodrive_toggle(); break;
         case 6: page_open(MECHANICS); break;
         case 7: repair_vehicle(); break;
+        case 8: chaos.push = (uint8_t)((chaos.push + 1) % 3); break;
+        case 9: puppy_toggle(); break;
+        case 10: puppy_limit_adjust(1); break;
+        case 11: puppy_release_all(); break;
         }
         break;
     case CATALOG:
@@ -467,6 +484,10 @@ static void draw_menu(uint32_t elapsed)
                 value = vehicles.kmh && !vehicles.auto_car ? digits : "Libre";
             }
             if (i == 5) value = !vehicles.auto_car ? "No" : vehicles.auto_mode == 2 ? "Cerdo" : "Normal";
+            if (i == 8) value = push_names[chaos.push];
+            if (i == 9) value = chaos.puppy ? "Sí" : "No";
+            if (i == 10) { number(digits, chaos.puppy_limit, 1, ""); value = digits; }
+            if (i == 11) { number(digits, chaos.puppy_count, 1, " ahora"); value = digits; }
             break;
         case MECHANICS:
             label = mechanical_names[i];
@@ -534,6 +555,10 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == SHOP ? (vehicles.car ? "Izq/der: ajustar   B: volver" : "Ponte al volante para personalizar") :
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
                        menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
+                       menu.page == VEHICLES && menu.row == 8 ? "Al chocar, lo golpeado sale con tu velocidad" :
+                       menu.page == VEHICLES && menu.row == 9 ? "Tus últimos carros te siguen solos" :
+                       menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
+                       menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
                        menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
@@ -563,6 +588,7 @@ static void menu_frame(uint32_t time)
     travel_tick(time, connected ? state.gamepad.buttons : 0, connected && !menu.open);
     ammo_tick(time, connected && !menu.open);
     fuel_frame(time, CALL0(PLAYER_PED_ID), connected ? state.gamepad.buttons : 0, connected && !menu.open);
+    chaos_tick(time);
     if (!menu.open || menu.page != CATALOG) preview_clear();
     if (!menu.open) return;
     static const uint8_t controls[] = {22, 23, 27, 29, 37, 44, 73, 74, 75, 85, 172, 173, 174, 175, 201, 202};
