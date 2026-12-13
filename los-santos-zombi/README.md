@@ -144,6 +144,12 @@ policía como si nada.
 cómo ponerlo en Dash Launch, dónde va la carpeta `LSZ Music and Sounds` (raíz del disco duro o de la USB), dónde va
 el paquete DLC (`Content`), cómo empezar y qué registros mandar si algo falla.
 
+**setup2.xml en formato TU0 (después de la V2.63):** el TU0 no lee el `setup2.xml` de los DLC posteriores
+(`deviceName`, `contentChangeSetGroups` con `GROUP_STARTUP`): su lector (0x829BEC88) busca `<device>` y luego
+`<content>` con `<name>`, `<datfile>` y `<contentchangesets>`. Con el formato nuevo el paquete se aceptaba sin
+alerta pero no se cargaba nada, y por eso salía «ningún paquete DLC detectado». `dlc/lszombi/setup2.xml` ya va en el
+formato del TU0 (sin probar aún en la consola).
+
 **V2.54:** prueba del **paquete DLC propio**. El zip trae `Content/0000000000000000/545408A7/00000002/` con un paquete
 CON nuestro (tipo 2, contenido descargable de GTA V) armado por `tools/make_dlc_package.py` desde `dlc/lszombi`: solo
 `setup2.xml` y un `content.xml` vacío. Cópialo al disco duro respetando esa ruta. Al entrar al modo libre el plugin
