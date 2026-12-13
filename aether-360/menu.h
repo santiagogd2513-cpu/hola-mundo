@@ -6,6 +6,7 @@
 #include "gameplay_natives.h"
 #include "chaos_natives.h"
 #include "placement_natives.h"
+#include "satellite_natives.h"
 
 #define MENU_NATIVES(X) \
     X(CAN_RAGDOLL, 0x82dd4110, 0xb5767fd8) \
@@ -45,6 +46,7 @@ PREVIEW_NATIVES(ADDRESS)
 GAMEPLAY_NATIVES(ADDRESS)
 CHAOS_NATIVES(ADDRESS)
 PLACEMENT_NATIVES(ADDRESS)
+SATELLITE_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -58,6 +60,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     GAMEPLAY_NATIVES(CHECK)
     CHAOS_NATIVES(CHECK)
     PLACEMENT_NATIVES(CHECK)
+    SATELLITE_NATIVES(CHECK)
 #undef CHECK
     return fuel_signatures(exact_code);
 }
@@ -97,6 +100,7 @@ static uint32_t bits(float f)
 #include "fuel.h"
 #include "chaos.h"
 #include "placement.h"
+#include "satellite.h"
 
 static void menu_suspend(void)
 {
@@ -117,6 +121,7 @@ static void menu_reset(void)
     fuel_reset();
     chaos_reset();
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
+    for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
 }
 
 static void ragdoll_update(uint32_t ped)
@@ -158,7 +163,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {5, 5, 3, WEATHER_COUNT, 4, 12, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
+    static const unsigned sizes[] = {6, 5, 3, WEATHER_COUNT, 4, 12, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -224,7 +229,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
     const bool held = (buttons & chord) == chord;
     uint16_t pressed = buttons & ~menu.buttons, released = menu.buttons & ~buttons;
     menu.buttons = buttons;
-    if (placing.active) return;  // V2.2: el mando es del modo colocar
+    if (placing.active || sat.stage) return;  // V2.2/V2.3: el mando es del modo colocar o del mapa
     if (!held) menu.holding = menu.consumed = false;
     else if (!menu.holding) {
         menu.holding = true;
@@ -317,7 +322,12 @@ static void menu_input(uint32_t time, uint16_t buttons)
     }
     if (!(pressed & INPUT_GAMEPAD_A)) return;
     switch (menu.page) {
-    case HOME: page_open(menu.row == 4 ? FUEL : menu.row == 3 ? TELEPORT : menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
+    case HOME:
+        if (menu.row == 5) {
+            satellite_open(time);
+            break;
+        }
+        page_open(menu.row == 4 ? FUEL : menu.row == 3 ? TELEPORT : menu.row == 2 ? VEHICLES : menu.row ? WORLD : PLAYER); break;
     case FUEL:
         if (menu.row == 0) fuel.enabled = !fuel.enabled;
         else if (menu.row == 1) fuel.hud = !fuel.hud;
@@ -466,7 +476,7 @@ static void number(char text[14], unsigned n, unsigned width, const char *suffix
 static void draw_menu(uint32_t elapsed)
 {
     static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina"};
-    static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina"};
+    static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
@@ -633,6 +643,8 @@ static void menu_frame(uint32_t time)
     else menu_suspend();
     player_update(time);
     police_tick();
+    // V2.3: el mapa satelital (con su cinemática) tiene el mando mientras está abierto.
+    if (satellite_tick(time, connected ? &state.gamepad : NULL)) return;
     // V2.2: mientras se coloca un vehículo, el mando es del modo colocar.
     const bool free_play = connected && !menu.open && !placing.active;
     const uint16_t free_buttons = free_play ? state.gamepad.buttons : 0;

@@ -1,5 +1,19 @@
 # Aether 360
 
+**Novedades de la V2.3: mapa satelital** (Menú principal → Mapa satelital)
+
+- Una cámara del propio juego mirando hacia abajo: el mapa 3D real, con el clima del momento y a mediodía (al
+  cerrarlo vuelve la hora que tenías). Se abre con una **cinemática de 4 s** que sube desde tu cámara y se cierra
+  bajando en 3 s.
+- **Stick izquierdo:** moverte por el mapa (L3 rápido). **LT/RT:** bajar y subir la cámara (80 a 1500 m).
+  **A:** marcar el destino del GPS en la mira. **Y:** marcarlo e ir ahí (teletransporte). **B:** volver.
+- Tú sales como un punto azul y el destino como un punto rosa. Mientras miras, el juego carga el mapa alrededor de la
+  mira (no alrededor del jugador), y tú (o tu vehículo) te quedas quieto.
+- **Sin niebla:** el mapa pide el modificador de ambiente `aether_satelital`. Copia el bloque de
+  `timecycle/aether_satelital.xml` dentro de `data/timecycle/timecycle_mods_1.xml` (en `common.rpf`), justo antes de
+  `</timecycle_modifier_data>`. Solo actúa con el mapa abierto: tu niebla del resto del juego no cambia. Sin el bloque
+  el mapa funciona igual, pero con la niebla del clima.
+
 **Novedades de la V2.2** (en Vehículos → Aparecer vehículo)
 
 - **Colores de fábrica:** con **LB/RB** la vista previa pasa por las combinaciones de color que trae ese modelo
