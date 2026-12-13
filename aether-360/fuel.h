@@ -6,6 +6,7 @@
 static void help_box(const char *text);
 
 #define FUEL_PAID 1          // se cobra del dinero de Michael, Franklin o Trevor
+#define FUEL_START_ON 0      // V2.4: la gasolina y todas sus opciones vienen apagadas (se encienden en el menú)
 #define FUEL_FOUND_MIN 20    // los vehículos que encuentras: del 20 % al 80 %
 #define FUEL_FOUND_SPAN 61
 

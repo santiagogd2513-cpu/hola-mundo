@@ -1,4 +1,10 @@
-# Los Santos Zombi V2.63
+# Los Santos Zombi V2.64
+
+**V2.64:** todas las mecánicas funcionan **desde que abres el juego**, sin empezar el apocalipsis: casas y
+barricadas, cargar piezas, quitar puertas y piezas de los carros, el mecánico, el parkour, la gasolina y el daño por
+piezas. Antes solo corrían con el brote ya empezado. No corren durante las cinemáticas del viaje a Sandy Shores, y al
+salir del modo libre se pausan igual que con el brote. Los zombis, la tormenta y las huidas siguen empezando con el
+apocalipsis.
 
 **V2.63 (fallos de las huidas):**
 - **Cinemáticas sin ataques:** mientras una cinemática de huida está en pantalla, los zombis no muerden ni pegan ni

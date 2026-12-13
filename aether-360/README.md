@@ -1,5 +1,8 @@
 # Aether 360
 
+**Novedades de la V2.4:** la **gasolina viene apagada** desde el principio, con todas sus opciones (indicador e
+iconos de gasolineras). Se enciende en Menú principal → Gasolina. Así no se cruza con la gasolina de Los Santos Zombi.
+
 **Novedades de la V2.3: mapa satelital** (Menú principal → Mapa satelital)
 
 - Una cámara del propio juego mirando hacia abajo: el mapa 3D real, con el clima del momento y a mediodía (al

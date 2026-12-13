@@ -83,7 +83,7 @@ static bool active_story;
 #endif
 
 #ifdef LSZ_PHASE_ONE
-static const uint16_t boot_text[] = u"Los Santos Zombi V2.63: plugin cargado";
+static const uint16_t boot_text[] = u"Los Santos Zombi V2.64: plugin cargado";
 #else
 static const uint16_t ready_text[] = u"Los Santos Zombi: LB + RB + X para iniciar";
 #endif
@@ -429,6 +429,22 @@ static void report_dlc(void)
 }
 #endif
 
+#ifdef LSZ_PHASE_ONE
+/* V2.64: las mecánicas (casas y barricadas, cargar piezas, quitar puertas y piezas de los carros, el mecánico, el
+ * parkour, la gasolina y el daño por piezas) funcionan desde que abres el juego, sin empezar el apocalipsis. Antes
+ * solo corrían con el brote ya empezado. No corren durante las cinemáticas del viaje a Sandy Shores. */
+static void mechanics_before_outbreak(uint32_t time, bool full_tick)
+{
+    const uint32_t player = CALL0(PLAYER_PED_ID);
+    LSZ_STEP("antes del brote: refugios y controles");
+    lsz_refuge_update(time, player, full_tick);
+    LSZ_STEP("antes del brote: gasolina");
+    lsz_fuel_update(time, player);
+    LSZ_STEP("antes del brote: danio por piezas");
+    lsz_damage_update(time, player);
+}
+#endif
+
 static void game_frame(uint32_t time)
 {
     const bool full_tick = time - last_tick >= 100;
@@ -459,6 +475,8 @@ static void game_frame(uint32_t time)
             lsz_damage_update(time, player);
             LSZ_STEP("corto: huida");
             lsz_escape_update(time, player, &chop, family);
+        } else if (active_story && !arrival_scene.camera) {
+            mechanics_before_outbreak(time, false);  // V2.64
         }
         return;
     }
@@ -479,6 +497,12 @@ static void game_frame(uint32_t time)
             lsz_fuel_pause();
             lsz_damage_pause();
             lsz_escape_pause();
+        } else if (active_story && !CALL0(NETWORK_SESSION) && !CALL0(NETWORK_GAME)) {
+            // V2.64: las mecánicas ya corren antes del brote, así que también se pausan.
+            lsz_trace_event("pausa (antes del brote): el juego salio del modo libre");
+            lsz_refuge_pause();
+            lsz_fuel_pause();
+            lsz_damage_pause();
         }
         if (arrival_scene.camera || exploring) {
             scene_clear(false);
@@ -506,6 +530,7 @@ static void game_frame(uint32_t time)
     }
 
 #ifdef LSZ_PHASE_ONE
+    if (!arrived && !arrival_scene.camera) mechanics_before_outbreak(time, true);  // V2.64
     if (exploring) {
         uint32_t player = CALL0(PLAYER_PED_ID);
         if (arrival_scene.camera) {

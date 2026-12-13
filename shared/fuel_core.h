@@ -202,7 +202,12 @@ FUEL_FN void fuel_reset(void)
 {
     // Bucle a mano: con una estructura tan grande, __builtin_memset llama a memset, que el plugin no tiene.
     for (unsigned i = 0; i < sizeof fuel; ++i) ((unsigned char *)&fuel)[i] = 0;
-    fuel.enabled = fuel.hud = fuel.blips = fuel.configured = true;
+    // Aether V2.4: cada plugin decide si la gasolina arranca encendida (FUEL_START_ON; por defecto sí, como en LSZ).
+#ifndef FUEL_START_ON
+#define FUEL_START_ON 1
+#endif
+    fuel.enabled = fuel.hud = fuel.blips = FUEL_START_ON != 0;
+    fuel.configured = true;
     fuel.paid = FUEL_PAID != 0;
     fuel.seed = UINT32_C(0x6d2b79f5);
 }
