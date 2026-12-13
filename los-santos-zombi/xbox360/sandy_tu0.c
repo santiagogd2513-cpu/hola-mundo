@@ -349,7 +349,9 @@ static bool dlc_reported;
  * de setup2.xml (solo si se leyó bien), +72 el tipo, +96 el estado (función 0x829CAD48: 0 sin montar, 1 listo,
  * 3 dañado, 4 setup2.xml no se pudo leer, 5 no hay setup2.xml). */
 #define DLC_LIST_GLOBAL UINT32_C(0x83886FA0)
-static bool game_pointer(uint32_t value) { return value >= 0x40000000u && value < 0xA0000000u; }
+// Memoria del juego: 0x40000000-0x7FFFFFFF (virtual), 0x80000000-0x9FFFFFFF (imagen) y 0xA0000000-0xFFFFFFFF
+// (vistas de memoria física, donde el juego tiene la lista: en la consola salió 0xC8933B20).
+static bool game_pointer(uint32_t value) { return value >= 0x40000000u && !(value & 3u); }
 
 static unsigned dlc_list_report(char *summary, unsigned size)
 {
