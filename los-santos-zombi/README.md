@@ -1,10 +1,11 @@
 # Los Santos Zombi V2.62
 
-**V2.62 (paquetes LIVE):** el juego decía «uno o más de tus contenidos descargables está dañado» aun con el Content
-Patch de Dash Launch. Los paquetes eran **CON** con el certificado en ceros, y un CON tiene que ir firmado por una
-consola. `tools/make_dlc_package.py` ahora arma paquetes **LIVE** (como los DLC de Rockstar) con la firma en blanco,
-que es lo que el Content Patch deja pasar (`--con` arma el formato viejo). El nombre del archivo (Content ID) no
-cambia: basta con reemplazarlo. Pendiente de confirmar en la consola.
+**V2.62 (paquetes DLC arreglados):** el juego decía «uno o más de tus contenidos descargables está dañado» aun con el
+Content Patch de Dash Launch. No era la firma: era el armado. Cada bloque de un archivo debe apuntar al siguiente
+(estaban todos marcados como «último») y las tablas de hashes de nivel 1 y 2 deben decir cuántos bloques cubren
+(estaba en cero). `tools/make_dlc_package.py` ahora arma un paquete de Rockstar idéntico al original salvo la firma y
+las miniaturas, y `check` revisa todo eso. Probado en la consola: el DLC de Navidad re-armado en **CON sin firmar**
+carga sin la alerta, así que ese es el formato por defecto (`--live` arma LIVE, sin probar).
 
 **V2.62 (huida de Franklin):** los puntos de las huidas que marcan un vehículo (el Buffalo, el camión, el jet, el
 carro de Michael, Chop) ahora llevan también la ruta del GPS; antes solo el punto, y a pie no se veía el camino. El
@@ -135,8 +136,7 @@ CON nuestro (tipo 2, contenido descargable de GTA V) armado por `tools/make_dlc_
 pregunta al juego (`IS_DLC_PRESENT`) si montó el nuestro y, como control, el «Holiday Gift» oficial (`mpChristmas`), y
 lo avisa en pantalla: «paquete DLC cargado», «no encontrado (el de Rockstar sí)» o «ningún paquete DLC detectado». El
 registro anota también cuántos vehículos DLC hay. El formato (hashes SHA-1 por bloque, hash raíz, Content ID) se
-comprobó contra un paquete oficial; `make_dlc_package.py check <paquete>` lo verifica. No lleva firma de Microsoft:
-pendiente de probar que la RGH lo acepte.
+comprobó contra un paquete oficial; `make_dlc_package.py check <paquete>` lo verifica. Va sin firmar (ver V2.62).
 
 **V2.53:** el avance de la historia se guarda **dentro de la partida de GTA**. El mod lo anota en la estadística del modo
 historia `CITIES_PASSED` (sobrante de otro diseño; el ejecutable de TU0 solo la sube a números pequeños), con una marca

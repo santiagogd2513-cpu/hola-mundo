@@ -4,10 +4,10 @@
     python3 tools/make_dlc_package.py build <carpeta> <salida_dir> [--name "Nombre"]
     python3 tools/make_dlc_package.py check <paquete>
 
-El paquete es LIVE (como los DLC de Rockstar), tipo 2 (contenido descargable), Title ID 545408A7, con la firma
-en blanco: en una RGH lo deja pasar el «content patch» de Dash Launch. Hasta la V2.62 era CON con el certificado
-en ceros, y GTA lo rechazaba («uno o más de tus contenidos descargables está dañado») aun con el content patch:
-un CON tiene que ir firmado por una consola. Con --con se puede armar todavía el formato viejo.
+El paquete es CON, tipo 2 (contenido descargable), Title ID 545408A7, sin firmar: en una RGH lo deja pasar el
+«content patch» de Dash Launch. Probado en la consola: el DLC de Navidad de Rockstar re-armado así, en CON y sin
+firma, carga sin la alerta «uno o más de tus contenidos descargables está dañado». Lo que causaba la alerta no
+era la firma sino el armado (ver abajo). Con --live se arma en LIVE (como los originales de Rockstar), sin probar.
 Va en Content\\0000000000000000\\545408A7\\00000002\\ con el nombre que imprime la herramienta (su Content ID).
 
 El formato se comprobó contra un paquete oficial de Rockstar: tablas de hashes SHA-1 por bloque (nivel 0, y
@@ -317,14 +317,16 @@ def check_chains(data, first, volume, nexts, block):
             walk(int.from_bytes(e[0x2F:0x32], 'little'), count, name)
 
 
-KIND = 'LIVE'
+KIND = 'CON'
 LICENSE = b'\xff' * 8  # cualquier perfil y cualquier consola; --license <16 hex> para otra
 
 
 def main():
     global KIND, LICENSE
+    if '--live' in sys.argv:
+        KIND = 'LIVE'
+        sys.argv.remove('--live')
     if '--con' in sys.argv:
-        KIND = 'CON'
         sys.argv.remove('--con')
     if '--license' in sys.argv:
         i = sys.argv.index('--license')
