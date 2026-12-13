@@ -458,8 +458,20 @@ static void pepito_car_hit(uint32_t ped, uint32_t vehicle)
     lsz_trace_event("pepito %08X: cae sobre el carro (%s)", (unsigned)ped, hood ? "capo" : "techo");
 }
 
+static void pepito_release(void);
+
 static void update_pepito(uint32_t time, uint32_t player)
 {
+    if (scene_escape) {
+        // V2.63: sin Pepito en las huidas; si ya esperaba en un borde, se queda como un zombi más.
+        if (pepito.stage != PEPITO_IDLE) {
+            Infection *entry = pepito_entry();
+            if (entry) entry->task_assigned = false;
+            pepito_release();
+            pepito.cooldown = time + 35000;
+        }
+        return;
+    }
     if (pepito.stage == PEPITO_IDLE) {
         pepito_search(time, player);
         return;

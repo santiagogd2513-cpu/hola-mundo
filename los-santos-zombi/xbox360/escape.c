@@ -226,6 +226,8 @@ enum {
     AHEAD_MAX = 60,
     FETCH_EVERY_MS = 3000,        // zombis alrededor de Chop mientras se le busca
     FETCH_MAX = 8,
+    CHOP_BARK_MS = 2500,          // tras la cinemática, Chop se planta a ladrarle a la horda
+    FOLLOW_WARP_MS = 3000,        // si Chop no sube solo, se le mete en el asiento
     BLOCKADE_SPAWN_RANGE = 250,   // los camiones se crean y se queman antes de que se vean de cerca
     BLOCKADE_SLOW_RANGE = 35,     // cámara lenta dentro de esta caja alrededor de la barricada
     BLOCKADE_SLOW_MS = 7000,
@@ -300,7 +302,7 @@ typedef enum {
 } ShotTarget;
 typedef enum {
     DO_NOTHING, DO_LEAVE_CAR, DO_WALK_TO_TANK, DO_FACE_TANK, DO_HORDE, DO_BOARD, DO_START,
-    DO_FR_PREP, DO_BARK, DO_FR_GO, DO_FR_BOARD, DO_FR_START, DO_BRAKE, DO_CHOP_JUMP, DO_CHOP_RUN, DO_CHOP_RETURN,
+    DO_FR_PREP, DO_BARK, DO_FR_GO, DO_FR_BOARD, DO_FR_START, DO_FR_CRUISE, DO_CHOP_JUMP, DO_CHOP_RUN, DO_CHOP_RETURN,
     DO_FR_LINE,
     DO_MI_PREP, DO_MI_ARGUE, DO_MI_LOOK, DO_TRACEY_RUN, DO_TRACEY_JIMMY, DO_TAKEOFF, DO_TAKEOFF_HORDE, DO_GEAR_UP,
     DO_CITY_FIRE, DO_LAND_HALT, DO_LAND_LINE, DO_GET_OUT, DO_CAR_LINE,
@@ -343,11 +345,12 @@ static const Shot fr_intro_shots[] = {
     {ON_TRUCK, AT_TRUCK, DO_FR_BOARD, {-4.0f, 1.0f, 1.2f}, {-3.5f, -1.0f, 1.4f}, 45.0f, 3000},     // suben
     {ON_TRUCK, AT_TRUCK, DO_FR_START, {-1.2f, 12.0f, 0.4f}, {-1.0f, 6.0f, 0.5f}, 55.0f, 3000},     // arranca
 };
-/* Chop salta (6,5 s): el Buffalo frena, Chop sale por la ventana del copiloto y corre tras un zombi. */
+/* Chop salta (6,5 s). V2.63: el Buffalo ya no frena en seco; sigue andando, Chop se tira por la ventana del copiloto
+ * y corre hacia atrás tras un zombi, y la última toma, desde Chop, ve cómo se aleja el Buffalo. */
 static const Shot chop_out_shots[] = {
-    {ON_TRUCK, AT_TRUCK, DO_BRAKE, {2.2f, 10.0f, 0.5f}, {1.8f, 7.0f, 0.6f}, 45.0f, 2000},
-    {ON_TRUCK, AT_CHOP, DO_CHOP_JUMP, {3.6f, 1.5f, 1.0f}, {4.6f, -1.0f, 1.2f}, 40.0f, 2000},
-    {ON_TRUCK, AT_CHOP, DO_CHOP_RUN, {0.0f, -2.6f, 2.0f}, {0.0f, -1.6f, 1.8f}, 50.0f, 2500},
+    {ON_TRUCK, AT_TRUCK, DO_FR_CRUISE, {2.2f, 10.0f, 0.5f}, {1.8f, 7.0f, 0.6f}, 45.0f, 2000},
+    {ON_TRUCK, AT_CHOP, DO_CHOP_JUMP, {3.0f, 0.5f, 1.0f}, {3.4f, -2.0f, 1.2f}, 40.0f, 2000},
+    {ON_CHOP, AT_TRUCK, DO_CHOP_RUN, {1.4f, 2.0f, 0.6f}, {1.6f, 3.0f, 1.0f}, 45.0f, 2500},
 };
 /* V2.49, Michael. La entrada: 22 s, la intro suave de «Skyline in the Rearview». */
 static const Shot mi_intro_shots[] = {
@@ -469,6 +472,7 @@ static struct {
     unsigned fetch_chased, smashed;
     bool fr_points, own_buffalo, buffalo_requested, blockade_requested, chop_model, chop_guarded;
     bool fr_slow, passed, chop_running;
+    uint32_t chop_bark_at, follow_car, follow_since;  // V2.63
     /* V2.49: Michael */
     bool done_michael;
     uint32_t plane, car, tracey, family[3];
@@ -1155,6 +1159,15 @@ static void put_chop_beside_car(void)
     (void)CALL(ENTITY_COORDS_SET, escape.chop, at.x, at.y, at.z, 0, 0, 0, 0);
 }
 
+/* V2.63: con el Buffalo andando, Chop aparece ya fuera, detrás de la puerta del copiloto (no hay animación de perro
+ * para saltar de un coche en marcha, y la de bajarse obligaba a frenar). */
+static void put_chop_behind_door(void)
+{
+    if (!chop_alive() || !alive(escape.truck)) return;
+    const LszVector at = VECTOR(LSZ_WAYPOINT_OFFSET, escape.truck, lsz_float(2.6f), lsz_float(-3.2f), 0);
+    (void)CALL(ENTITY_COORDS_SET, escape.chop, at.x, at.y, at.z, 0, 0, 0, 0);
+}
+
 /* El Buffalo de Franklin: el último coche que usó si es su Buffalo; si no, uno nuevo en la carretera. */
 static bool find_buffalo(uint32_t time, uint32_t player)
 {
@@ -1232,6 +1245,7 @@ static void begin_fr_goto(uint32_t time)
     escape.who = WHO_FRANKLIN;
     escape.chased = escape.fetch_chased = escape.smashed = 0;
     escape.out_of_truck = escape.fr_slow = escape.passed = escape.chop_running = false;
+    escape.chop_bark_at = escape.follow_car = escape.follow_since = 0;
     escape.board_car = 0;
     chop_join_group();
     lsz_trace_event("huida: aviso de huida de Franklin (intento %u)", escape.attempts);
@@ -1423,7 +1437,8 @@ static void chop_run(uint32_t time, uint32_t player)
 {
     if (escape.chop_running || !chop_alive() || !alive(escape.truck)) return;
     escape.chop_running = true;
-    if (CALL(PED_IN_CAR, escape.chop, escape.truck, 0)) put_chop_beside_car();
+    if (CALL(PED_IN_CAR, escape.chop, escape.truck, 0)) put_chop_behind_door();
+    (void)CALL(CLEAR_TASKS, escape.chop);
     const LszVector target = VECTOR(LSZ_WAYPOINT_OFFSET, escape.truck, 0, lsz_float(-45.0f), 0);
     (void)CALL(WALK_TO, escape.chop, target.x, target.y, target.z, lsz_float(3.0f), 20000, lsz_float(0.0f),
                lsz_float(0.5f));
@@ -1472,13 +1487,16 @@ static void franklin_action(uint8_t action, uint32_t player)
         (void)CALL(DRIVE_TO, player, escape.truck, escape.blockade.x, escape.blockade.y, escape.blockade.z,
                    lsz_float(20.0f), DRIVE_STYLE, lsz_float(5.0f));
         break;
-    case DO_BRAKE:
-        (void)CALL(HALT_CAR, escape.truck, lsz_float(6.0f), 2, 0);
+    case DO_FR_CRUISE:
+        // V2.63: Franklin sigue manejando hacia Paleto (antes el Buffalo frenaba en seco).
+        if (alive(escape.truck) && CALL(PED_IN_CAR, player, escape.truck, 0))
+            (void)CALL(DRIVE_TO, player, escape.truck, escape.paleto.x, escape.paleto.y, escape.paleto.z,
+                       lsz_float(14.0f) /* m/s, unos 50 km/h */, DRIVE_STYLE, lsz_float(5.0f));
         break;
     case DO_CHOP_JUMP:
         if (!chop_alive()) break;
         (void)CALL(LEAVE_GROUP, escape.chop);
-        (void)CALL(LEAVE_CAR, escape.chop, escape.truck, 0);
+        chop_run(escape.shot_since, player);  // fuera del coche y corriendo en el mismo instante
         break;
     case DO_CHOP_RUN:
         chop_run(escape.shot_since, player);
@@ -1512,6 +1530,7 @@ static void begin_fetch(uint32_t time, uint32_t player)
     (void)CALL(CLEAR_TASKS, player);
     if (chop_alive()) blip_entity(escape.chop, 2);
     escape_objective("Chop salto tras un zombi. Vuelve por Chop!");
+    escape.chop_bark_at = time + CHOP_BARK_MS;
     escape.next_chase = time + 2000;
     escape.fetch_chased = 0;
     lsz_trace_event("huida: vuelve por Chop");
@@ -1532,6 +1551,15 @@ static void fetch(uint32_t time, uint32_t player)
 {
     if (!ensure_chop(player)) return;
     chop_guard(true);
+    if (escape.chop_bark_at && escape_due(time, escape.chop_bark_at)) {
+        // V2.63: al terminar la carrera no se queda quieto como estatua: le ladra a la horda hasta que llegues.
+        escape.chop_bark_at = 0;
+        (void)CALL(KEEP_TASK, escape.chop, 0);
+        (void)CALL(CLEAR_TASKS, escape.chop);
+        (void)CALL(PLAY_ANIM, escape.chop, ESCAPE_PTR(BARK_DICT), ESCAPE_PTR("idle_a"), lsz_float(8.0f),
+                   lsz_float(-8.0f), UINT32_MAX, 1, 0, 0, 0, 0);
+        lsz_trace_event("huida: Chop le ladra a la horda");
+    }
     if (near_entity(player, escape.chop, (float)CHOP_REACH)) {
         begin_chop_back(time, player);
         return;
@@ -1542,6 +1570,37 @@ static void fetch(uint32_t time, uint32_t player)
     static const float backs[] = {-12.0f, 8.0f, 14.0f, -10.0f};
     const unsigned pick = escape.fetch_chased % 4u;
     if (lsz_phase_chaser(time, escape.chop, player, sides[pick], backs[pick])) ++escape.fetch_chased;
+}
+
+/* V2.63: fuera de las cinemáticas, si Franklin se sube a un vehículo, Chop se sube también (al asiento del copiloto);
+ * si no lo logra en 3 s, se le mete. Antes, al llegar a Sandy, Chop se bajaba con Franklin y se quedaba como estatua
+ * cuando Franklin volvía a subirse. */
+static void chop_follow(uint32_t time, uint32_t player)
+{
+    if (!chop_alive()) return;
+    const uint32_t car = CALL(CAR_OF_PED, player, 0);
+    if (!car || !CALL(PED_IN_CAR, player, car, 0)) {
+        escape.follow_car = escape.follow_since = 0;
+        return;
+    }
+    if (CALL(PED_IN_CAR, escape.chop, car, 0)) {
+        escape.follow_car = car;
+        escape.follow_since = 0;
+        return;
+    }
+    if (escape.follow_car != car) {
+        escape.follow_car = car;
+        escape.follow_since = time ? time : 1;
+        (void)CALL(KEEP_TASK, escape.chop, 0);
+        (void)CALL(ENTER_CAR, escape.chop, car, 4000, 0, lsz_float(2.0f), 1, 0);
+        lsz_trace_event("huida: Chop sube con Franklin (%08X)", (unsigned)car);
+        return;
+    }
+    if (escape.follow_since && time - escape.follow_since >= FOLLOW_WARP_MS) {
+        escape.follow_since = 0;
+        chop_into(car);
+        lsz_trace_event("huida: Chop no subio solo; se le mete en el asiento");
+    }
 }
 
 static void begin_flee(uint32_t time, uint32_t player);
@@ -1559,6 +1618,7 @@ static void franklin_frame(uint32_t time, uint32_t player, uint16_t buttons, boo
     case ESCAPE_FR_GOTO:
         if (!franklin || !ensure_chop(player)) return;
         chop_guard(true);
+        chop_follow(time, player);
         if (escape.truck && !alive(escape.truck)) {
             drop_blip();
             escape.truck = 0;
@@ -3038,6 +3098,7 @@ static void escape_step(uint32_t time, uint32_t player, uint16_t buttons, int st
         return;
     case ESCAPE_FLEE:
         if (escape.who == WHO_FRANKLIN) {
+            chop_follow(time, player);
             const uint32_t car = CALL(CAR_OF_PED, player, 0);
             zombies_ahead(time, car ? car : player, player);  // hasta Paleto le siguen saliendo
         }
@@ -3082,6 +3143,8 @@ static void escape_frame(uint32_t time, uint32_t player, uint32_t *chop, uint32_
     if (chop) escape.chop = *chop;
     if (family) for (unsigned i = 0; i < 3; ++i) escape.family[i] = family[i];
     escape_step(time, player, buttons, stick_x, stick_y, trigger);
+    lsz_phase_scene(escape.rendering, escape.stage != ESCAPE_IDLE && escape.stage != ESCAPE_FAILED &&
+                                          escape.stage != ESCAPE_DONE);  // V2.63
     if (chop) *chop = escape.chop;
     if (family) for (unsigned i = 0; i < 3; ++i) family[i] = escape.family[i];
 }
@@ -3131,6 +3194,7 @@ bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t))
 
 void lsz_escape_reset(void)
 {
+    lsz_phase_scene(false, false);
     cine_stop();
     drop_blip();
     release_entity(&escape.trailer);
@@ -3165,6 +3229,7 @@ void lsz_escape_reset(void)
     escape.who = WHO_NONE;
     escape.done_trevor = escape.done_franklin = escape.fr_points = escape.own_buffalo = false;
     escape.fr_slow = escape.passed = escape.chop_running = false;
+    escape.chop_bark_at = escape.follow_car = escape.follow_since = 0;
     escape.chop_guarded = false;
     release_models();
     escape.stage = ESCAPE_IDLE;
@@ -3179,6 +3244,7 @@ void lsz_escape_reset(void)
 /* Pausa (menú, cinemática del juego, carga): nunca se queda la cámara de la misión ni la cámara lenta. */
 void lsz_escape_pause(void)
 {
+    lsz_phase_scene(false, false);
     escape.prompting = false;
     escape.hold_since = 0;
     if (escape.rendering || escape.slow_motion) {

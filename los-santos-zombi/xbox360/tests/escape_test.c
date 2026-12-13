@@ -45,6 +45,7 @@ static struct {
     bool music, rendering, slow;
     int live_cams;
     unsigned chasers, explosions, detaches, attaches, routes, fuel, interps, leaves, aims, drives;
+    bool chop_in_own;
     unsigned barks, smashed, halts, left_group, joined_group, chop_spawns, exploded_cars, fires, mules;
     /* Michael */
     uint32_t family[3], gear;
@@ -126,6 +127,7 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
         if (args[0] == AMANDA || args[0] == JIMMY) return 0;  // en la prueba se cuentan al meterlos
         if (args[0] == PLAYER && args[1] == PLANE) return game.in_plane;
         if (args[0] == PLAYER && args[1] == TORNADO) return game.in_tornado;
+        if (args[1] == OWN_CAR) return args[0] == PLAYER ? game.in_own_car : args[0] == CHOP && game.chop_in_own;
         return (args[0] == CHOP ? game.chop_in : game.in_truck) && args[1] == game.vehicle;
     case LSZ_PED_IN_VEHICLE:
         return args[0] == CHOP ? game.chop_in : game.in_truck || game.in_own_car || game.in_plane || game.in_tornado;
@@ -139,6 +141,7 @@ uint32_t lsz_native(uint32_t entry, const uint32_t *args, unsigned count)
             else ++game.family_in_car;
             return 0;
         }
+        if (args[0] == CHOP && args[1] == OWN_CAR) { assert(args[2] == 0); game.chop_in_own = true; return 0; }
         assert(args[1] == game.vehicle);
         if (args[0] == CHOP) { assert(args[2] == 0); game.chop_in = true; return 0; }
         game.in_truck = true; game.in_own_car = false; return 0;
@@ -210,6 +213,13 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
     assert(anchor && player == PLAYER);
     ++game.chasers;
     return true;
+}
+
+static bool scene_cinematic_seen, scene_escape_seen;
+void lsz_phase_scene(bool cinematic, bool escape_running)
+{
+    scene_cinematic_seen = cinematic;
+    scene_escape_seen = escape_running;
 }
 
 bool lsz_phase_infect(uint32_t time, uint32_t ped, uint32_t player)
@@ -317,6 +327,14 @@ static void reach_fr_drive(uint32_t *time, bool skip)
     run(time, *time + ESCAPE_DELAY_MS + 1000, 0);
     assert(escape.stage == ESCAPE_FR_GOTO && strstr(game.objective, "Sube al Buffalo con Chop"));
     assert(escape.truck == BUFFALO && game.invincible && !game.music);
+    /* V2.63: Franklin se sube a su carro antes de llegar al Buffalo: Chop sube también (a los 3 s, metido). */
+    game.in_own_car = true;
+    game.chop_in_own = false;
+    run(time, *time + 100, 0);
+    assert(!game.chop_in_own && escape.follow_car == OWN_CAR);
+    run(time, *time + FOLLOW_WARP_MS + 100, 0);
+    assert(game.chop_in_own);
+    game.chop_in_own = false;
     game.near_truck = true;
     run(time, *time + 100, 0);
     assert(escape.stage == ESCAPE_FR_INTRO && game.music && game.song == LSZ_SONG_FRANKLIN_ESCAPE);
@@ -345,10 +363,12 @@ static void reach_drive(uint32_t *time, bool skip)
     run(time, *time + 100, 0);
     assert(game.created == 2 && game.attached && game.fuel == 85);
     assert(escape.stage == ESCAPE_GOTO && !game.music);  // la canción no suena de camino
+    assert(scene_escape_seen && !scene_cinematic_seen);  // V2.63: sin Pepito en la huida, zombis normales
     game.near_truck = true;
     run(time, *time + 100, 0);
     assert(escape.stage == ESCAPE_INTRO && game.music && game.song == LSZ_SONG_TREVOR_ESCAPE);
     assert(game.rendering && game.leaves == 1);  // primera toma: se baja de su camioneta
+    assert(scene_cinematic_seen && scene_escape_seen);  // V2.63: en la cinemática los zombis no muerden
     if (skip) {
         run(time, *time + 3000, 0);
         run(time, *time + 100, BUTTON_B);
@@ -481,10 +501,17 @@ int main(void)
     /* Chop no salta antes de la pausa de la canción (1:41). */
     run(&time, song_start + CHOP_JUMP_SONG_MS - 100, 0);
     assert(escape.stage == ESCAPE_FR_DRIVE && game.chop_in);
+    unsigned drives = game.drives;
     run(&time, time + 300, 0);
-    assert(escape.stage == ESCAPE_FR_CHOP_OUT && game.rendering && game.halts == 1);
-    run(&time, time + 7000, 0);
+    assert(escape.stage == ESCAPE_FR_CHOP_OUT && game.rendering);
+    assert(game.halts == 0 && game.drives == drives + 1);  // V2.63: sin frenazo, Franklin sigue manejando
+    run(&time, time + 2100, 0);
+    assert(!game.chop_in && game.left_group == 1);  // Chop ya fuera, corriendo
+    unsigned barks = game.barks;
+    run(&time, time + 5000, 0);
     assert(escape.stage == ESCAPE_FR_FETCH && !game.chop_in && game.left_group == 1 && !game.rendering);
+    run(&time, time + CHOP_BARK_MS + 100, 0);
+    assert(game.barks == barks + 1);  // V2.63: se planta a ladrar, no se queda como estatua
     assert(strstr(game.objective, "Vuelve por Chop") && game.invincible);
     run(&time, time + 4 * FETCH_EVERY_MS, 0);
     assert(escape.fetch_chased >= 3);  // zombis alrededor de Chop

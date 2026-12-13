@@ -354,6 +354,37 @@ static void animate_transformation(uint32_t time, uint32_t ped, uint32_t ready,
     play_clip(ped, clip_dicts[dict], clip, end - time, upper_body);
 }
 
+/* V2.63: lo que avisa la huida (escape.c) cada fotograma. */
+static bool scene_cinematic, scene_escape, scene_shielded;
+static uint32_t scene_player;
+
+void lsz_phase_scene(bool cinematic, bool escape_running)
+{
+    scene_cinematic = cinematic;
+    scene_escape = escape_running;
+}
+
+/* En una cinemática el jugador no recibe daño; al terminar se le devuelve, solo si se lo quitamos nosotros. */
+static void scene_shield(uint32_t player)
+{
+    if (scene_cinematic && player) {
+        if (!scene_shielded || scene_player != player) (void)CALL(SET_ENTITY_INVINCIBLE, player, 1);
+        scene_shielded = true;
+        scene_player = player;
+    } else if (scene_shielded) {
+        if (scene_player && CALL(LSZ_EXISTS, scene_player)) (void)CALL(SET_ENTITY_INVINCIBLE, scene_player, 0);
+        scene_shielded = false;
+        scene_player = 0;
+    }
+}
+
+/* En una cinemática nadie de la historia (el jugador, los protagonistas, Chop, la familia) puede ser mordido. */
+static bool scene_protects(uint32_t victim, uint32_t player)
+{
+    return scene_cinematic && (victim == player || story_identity(CALL(LSZ_PED_MODEL, victim)) ||
+                               CALL(LSZ_MISSION_ENTITY, victim));
+}
+
 static bool actors_can_bite(uint32_t attacker, uint32_t victim)
 {
     return attacker && victim && CALL(LSZ_EXISTS, attacker) && CALL(LSZ_EXISTS, victim) &&
@@ -373,6 +404,7 @@ static bool bite_in_progress(uint32_t actor)
 static void begin_bite(uint32_t time, uint32_t attacker, uint32_t victim, uint32_t player)
 {
     if (bite_in_progress(attacker) || bite_in_progress(victim) || !actors_can_bite(attacker, victim)) return;
+    if (scene_protects(victim, player)) return;  // V2.63
     for (unsigned i = 0; i < BITE_SLOTS; ++i) {
         Bite *bite = &bites[i];
         if (bite->attacker) continue;
@@ -677,6 +709,7 @@ static void update_bites(uint32_t time, uint32_t player)
         }
         if (elapsed < 650 || bite->checked) continue;
         bite->checked = true;
+        if (scene_protects(victim, player)) continue;  // V2.63: empezó justo antes de la cinemática
         const unsigned identity = story_identity(CALL(LSZ_PED_MODEL, victim));
         if (identity) {
             StoryInfection *record = &story_cases[identity - 1];
@@ -1209,7 +1242,7 @@ static void spread(uint32_t time, uint32_t player)
             entry->target = target;
             entry->task_assigned = true;
             entry->next_task = time + (city_group ? 8500u : 3500u);
-            if (pursue_player && !vehicle &&
+            if (pursue_player && !vehicle && !scene_cinematic &&
                 (entry->variant != ZV_VELOCISTA || close_to(ped, player, 2.6f))) {
                 if (lunges && close_to(ped, player, 8.0f)) zombie_sound(LSZ_FX_ATAQUE, ped, player);  // V2.62: se lanza
                 (void)CALL(TASK_COMBAT, ped, player, 0, 16);
@@ -1218,7 +1251,7 @@ static void spread(uint32_t time, uint32_t player)
                 walk_toward(ped, target, chase_speed(entry));  // V2.61: el velocista llega corriendo
             }
         }
-        if (pursue_player && vehicle) hit_window(time, ped, vehicle, entry->variant == ZV_GORDITO);
+        if (pursue_player && vehicle && !scene_cinematic) hit_window(time, ped, vehicle, entry->variant == ZV_GORDITO);
     }
     scan_cursor = (scan_cursor + scan_limit) % existing;
     if (civilian_found || !anchor) {
@@ -1811,6 +1844,8 @@ static void apply_world(void)
 
 void lsz_phase_reset(void)
 {
+    scene_cinematic = scene_escape = false;
+    scene_shield(0);
     infection_count = physical_count = roaming_reserve = 0;
     clips_requested = original_clips_ready = false;
     infected_player = next_player_exit = next_player_style = 0;
@@ -1895,6 +1930,7 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
     LSZ_STEP("fase: clips de infeccion");
     request_infection_clips();
     original_clips_ready = CALL(ANIM_DICT_LOADED, string_argument(LSZ_ZOMBIE_ANIM_DICTIONARY)) != 0;
+    scene_shield(player);
     LSZ_STEP("fase: mordidas");
     update_bites(time, player);
     LSZ_STEP("fase: transformaciones");
@@ -1929,6 +1965,8 @@ void lsz_phase_update(uint32_t time, uint32_t player, bool full_tick)
 void lsz_phase_pause(void)
 {
     lsz_trace_event("fase: pausa (se limpian tareas y animaciones de los infectados)");
+    scene_cinematic = false;
+    scene_shield(0);
     infected_player = 0;
     for (unsigned i = 0; i < infection_count; ++i) {
         Infection *entry = &infected[i];

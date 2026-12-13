@@ -83,7 +83,7 @@ static bool active_story;
 #endif
 
 #ifdef LSZ_PHASE_ONE
-static const uint16_t boot_text[] = u"Los Santos Zombi V2.62: plugin cargado";
+static const uint16_t boot_text[] = u"Los Santos Zombi V2.63: plugin cargado";
 #else
 static const uint16_t ready_text[] = u"Los Santos Zombi: LB + RB + X para iniciar";
 #endif
@@ -593,7 +593,10 @@ static bool code_matches(void)
 #ifdef LSZ_PHASE_ONE
            exact_code(CLEAR_PERSISTENT_WEATHER, 0xc6ced182) && exact_code(SET_WEATHER_NOW, 0x5a4730cc) &&
            exact_code(SCENE_RADIO_STATION, 0xa5b766a1) &&
-           exact_code(ROAD_CAR_MODEL, 0xf6526bf3) &&
+           exact_code(SCENE_MODEL_CAR, 0xf6526bf3) && exact_code(SCENE_MODEL_PLANE, 0xf6526bf3) &&
+           exact_code(SCENE_MODEL_HELI, 0xf6526bf3) && exact_code(SCENE_MODEL_BIKE, 0xa5cf7df3) &&
+           exact_code(SCENE_MODEL_BICYCLE, 0xf6526bf3) && exact_code(SCENE_MODEL_QUAD, 0xf6526bf3) &&
+           exact_code(SCENE_IN_AIR, 0x791c0190) &&
            exact_code(SCENE_LEAVE, 0x657dde26) && exact_code(SCENE_WALK, 0x373ce846) &&
            exact_code(CHOP_ENTER_VEHICLE, 0x89019400) && exact_code(CHOP_PUT_IN_VEHICLE, 0x028afab0) &&
            exact_code(CHOP_IN_VEHICLE, 0xf663ad25) && exact_code(CHOP_SEATS, 0x2dec6b10) &&

@@ -15,7 +15,6 @@
 #define SET_PED_AS_GROUP_MEMBER UINT32_C(0x82DD2810)
 #define IS_PED_GROUP_MEMBER UINT32_C(0x82DD2850)
 #define CREATE_STORY_PED UINT32_C(0x82DAE978)
-#define ROAD_CAR_MODEL UINT32_C(0x82DB9C10)
 #define CHOP_MODEL UINT32_C(0x14EC17EA)
 #define CHOP_ENTER_VEHICLE UINT32_C(0x82DE5EE8)  // TASK_ENTER_VEHICLE
 #define CHOP_PUT_IN_VEHICLE UINT32_C(0x82DD1760) // SET_PED_INTO_VEHICLE
@@ -60,7 +59,7 @@ static int family_seat[FAMILY_SIZE];
 static bool family_picked_up, family_requested, family_warped;
 static uint32_t family_retry_at, family_since, family_board_since;
 static int chop_seat;
-static bool chop_warped;
+static bool chop_warped, solo_warned;
 
 static void sandy_storm_start(uint32_t time)
 {
@@ -88,7 +87,7 @@ static void sandy_objective(const char *text)
 static void sandy_reset(void)
 {
     seated_since = chop_board_since = 0;
-    chop_warped = false;
+    chop_warped = solo_warned = false;
     sandy_leg = false;
     approach_retry = mission_blip = blip_retry_at = storm_started = 0;
     storm_active = arrival_storm_started = false;
@@ -366,6 +365,7 @@ static void sandy_route_update(uint32_t time, uint32_t player)
             if (seated_since) lsz_trace_event("ruta: el jugador ya no esta sentado al volante");
             seated_since = chop_board_since = 0;
             chop_warped = false;
+            solo_warned = false;
             return;
         }
         if (!seated_since) {
@@ -375,7 +375,17 @@ static void sandy_route_update(uint32_t time, uint32_t player)
             if (LSZ_SEAT_SETTLE_MS) return;
         }
         if ((int32_t)(time - seated_since) < LSZ_SEAT_SETTLE_MS) return;
-        if (!CALL(ROAD_CAR_MODEL, CALL(PED_MODEL, car))) return;
+        // V2.63: también en helicóptero o avión; en moto, bicicleta o cuatrimoto solo Trevor (no lleva a nadie).
+        const unsigned kind = trip_kind(CALL(PED_MODEL, car));
+        if (kind == TRIP_NONE) return;
+        if (kind == TRIP_SOLO && model != TREVOR) {
+            if (!solo_warned) {
+                solo_warned = true;
+                sandy_objective(michael ? "Para llevar a tu familia necesitas un vehiculo con asientos."
+                                        : "Para llevar a Chop necesitas un vehiculo con asientos.");
+            }
+            return;
+        }
         if (!chop_boarded(time, model, car)) return;
         if (michael && !family_boarded(time, car)) return;
         if (approach_retry && (int32_t)(time - approach_retry) < 0) return;

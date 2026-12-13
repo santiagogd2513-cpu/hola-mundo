@@ -39,12 +39,32 @@ static void sandy_objective(const char *text);  // sandy_route.h
 #define SCENE_LEAVE UINT32_C(0x82DE5F10)
 #define SCENE_WALK UINT32_C(0x82DB8070)
 #define SCENE_CONTROL UINT32_C(0x82DAD120)
+/* V2.63: el viaje vale también por aire y en moto (antes solo en carro). */
+#define SCENE_MODEL_CAR UINT32_C(0x82DB9C10)      // IS_THIS_MODEL_A_CAR       0xf6526bf3
+#define SCENE_MODEL_PLANE UINT32_C(0x82DB9B00)    // IS_THIS_MODEL_A_PLANE     0xf6526bf3
+#define SCENE_MODEL_HELI UINT32_C(0x82DB9B88)     // IS_THIS_MODEL_A_HELI      0xf6526bf3
+#define SCENE_MODEL_BIKE UINT32_C(0x82DB9D20)     // IS_THIS_MODEL_A_BIKE      0xa5cf7df3
+#define SCENE_MODEL_BICYCLE UINT32_C(0x82DB9D60)  // IS_THIS_MODEL_A_BICYCLE   0xf6526bf3
+#define SCENE_MODEL_QUAD UINT32_C(0x82DB9DE8)     // IS_THIS_MODEL_A_QUADBIKE  0xf6526bf3
+#define SCENE_IN_AIR UINT32_C(0x82D77CB8)         // IS_ENTITY_IN_AIR          0x791c0190
+
+/* Con qué se puede viajar a Sandy: carro; helicóptero o avión; o, solo para quien viaja sin nadie, moto, bicicleta o
+ * cuatrimoto. Barcos y trenes no sirven. */
+enum { TRIP_NONE, TRIP_ROAD, TRIP_AIR, TRIP_SOLO };
+static unsigned trip_kind(uint32_t model)
+{
+    if (CALL(SCENE_MODEL_CAR, model)) return TRIP_ROAD;
+    if (CALL(SCENE_MODEL_HELI, model) || CALL(SCENE_MODEL_PLANE, model)) return TRIP_AIR;
+    if (CALL(SCENE_MODEL_BIKE, model) || CALL(SCENE_MODEL_BICYCLE, model) || CALL(SCENE_MODEL_QUAD, model))
+        return TRIP_SOLO;
+    return TRIP_NONE;
+}
 
 typedef struct {
     uint32_t camera, player, car, attacker, civilian, start;
     unsigned shot;
     uint8_t transform_stage;
-    bool parked, walking, turned, scripted_task, final_leg, bitten;
+    bool parked, walking, turned, scripted_task, final_leg, bitten, by_air;
     uint32_t parked_at, walk_at, bitten_at, radio_at;
 } ArrivalScene;
 static ArrivalScene arrival_scene;
@@ -170,6 +190,7 @@ static bool scene_start(uint32_t time, uint32_t player, uint32_t car)
     arrival_scene.car = car;
     arrival_scene.start = time;
     arrival_scene.scripted_task = false;
+    arrival_scene.by_air = trip_kind(CALL(PED_MODEL, car)) == TRIP_AIR;
     const uint32_t driver_model = CALL(PED_MODEL, player);
     const SceneLeg *legs = driver_model == MICHAEL ? coast_legs : NULL;
     if (legs != scene_legs) scene_leg = 0;  // si se retoma el viaje, el GPS sigue donde iba
@@ -227,13 +248,18 @@ static bool scene_drive(uint32_t car)
             break;
         }
     }
-    if (!CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(SANDY_X), lsz_float(SANDY_Y), lsz_float(SANDY_Z),
-              lsz_float(40), lsz_float(40), lsz_float(10), 0, 1, 0)) return false;
+    // V2.63: por aire vale aterrizar en cualquier parte del aeródromo de Sandy Shores (el punto está en su extremo).
+    if (arrival_scene.by_air
+            ? !CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(SANDY_X), lsz_float(SANDY_Y), lsz_float(SANDY_Z),
+                    lsz_float(400), lsz_float(200), lsz_float(40), 0, 1, 0)
+            : !CALL(LSZ_ENTITY_AT_COORD, car, lsz_float(SANDY_X), lsz_float(SANDY_Y), lsz_float(SANDY_Z),
+                    lsz_float(40), lsz_float(40), lsz_float(10), 0, 1, 0)) return false;
     if (!arrival_scene.final_leg) {
         arrival_scene.final_leg = true;
         lsz_trace_event("viaje: llego a Sandy Shores; falta detenerse");
-        sandy_objective("Deten el vehiculo.");
+        sandy_objective(arrival_scene.by_air ? "Aterriza y detente." : "Deten el vehiculo.");
     }
+    if (arrival_scene.by_air && CALL(SCENE_IN_AIR, car)) return false;  // sobrevolando no cuenta
     if (CALL(SCENE_ENTITY_SPEED, car) > lsz_float(2)) return false;
     (void)CALL(SCENE_SPEED, car, 0);
     return true;

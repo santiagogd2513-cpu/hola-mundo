@@ -86,6 +86,11 @@ bool lsz_phase_chaser(uint32_t time, uint32_t anchor, uint32_t player, float sid
 /* V2.49: convierte en zombi a un personaje que ya existe (no hace nada si ya lo es). */
 bool lsz_phase_infect(uint32_t time, uint32_t ped, uint32_t player);
 
+/* V2.63: la huida avisa cada fotograma si hay una cinemática en pantalla y si hay una huida en marcha. En las
+ * cinemáticas los zombis no muerden, no pegan ni rompen vidrios, y el jugador no recibe daño; en las huidas no
+ * aparece Pepito (le caía encima a Michael en el hangar). */
+void lsz_phase_scene(bool cinematic, bool escape_running);
+
 /* V2.46: «Huida de Sandy Shores» de Trevor (escape.c). */
 bool lsz_escape_signatures(bool (*exact_code)(uint32_t, uint32_t));
 void lsz_escape_reset(void);

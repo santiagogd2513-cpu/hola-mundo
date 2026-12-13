@@ -71,6 +71,7 @@ static int ahead, stopped, controls_blocked;
 static uint32_t gps_x;
 static unsigned radio_off, camera_id, active_camera, live_cameras;
 static int desert, chop_in, enter_orders, warps;
+static int test_vehicle, test_in_air;  // V2.63: 0 carro, 1 helicóptero, 2 moto
 LszVector lsz_vector_native(uint32_t entry, const uint32_t *args, unsigned count)
 {
     assert(entry == LSZ_WAYPOINT_OFFSET && count == 4 && (args[0] == PLAYER || args[0] == 99));
@@ -105,7 +106,11 @@ static uint32_t fake_native(uint32_t entry, const uintptr_t *args, unsigned coun
         chop_in = 1;
         return (uint32_t)++warps;
     case REMOVE_PED_FROM_GROUP: assert(args[0] == TRACEY); return (uint32_t)++family_removed;
-    case ROAD_CAR_MODEL: return 1;
+    case SCENE_MODEL_CAR: return test_vehicle == 0;
+    case SCENE_MODEL_HELI: return test_vehicle == 1;
+    case SCENE_MODEL_BIKE: return test_vehicle == 2;
+    case SCENE_MODEL_PLANE: case SCENE_MODEL_BICYCLE: case SCENE_MODEL_QUAD: return 0;
+    case SCENE_IN_AIR: return test_in_air;
     case LSZ_PED_IN_VEHICLE: return seated;
     case SCENE_LEAVE:
         assert(count == 3 && args[0] == PLAYER && args[1] == 99);
@@ -337,6 +342,54 @@ int main(void)
     assert(scene_tick(180100,PLAYER)==0 && scene_tick(900100,PLAYER)==0);  // V2.58: sin límite de tiempo
     scene_clear(false);
     assert(!game.rendering && !music);
+
+    /* V2.63: Trevor en moto sí viaja; en helicóptero, sobrevolando Sandy no cuenta: hay que aterrizar. */
+    reset();
+    game.model = TREVOR;
+    test_vehicle = 2;
+    game.driving = true;
+    seated = true;
+    sandy_route_update(100, PLAYER);
+    assert(arrival_scene.camera && !arrival_scene.by_air);
+    scene_clear(false);
+    reset();
+    game.model = TREVOR;
+    test_vehicle = 1;
+    game.driving = true;
+    seated = true;
+    sandy_route_update(100, PLAYER);
+    seated = false;
+    assert(arrival_scene.camera && arrival_scene.by_air);
+    ahead = 0;
+    test_in_air = 1;
+    assert(scene_tick(200, PLAYER) == 0 && arrival_scene.final_leg && !arrival_scene.parked);
+    assert(strstr(game.text, "Aterriza"));
+    test_in_air = 0;
+    assert(scene_tick(300, PLAYER) == 0 && arrival_scene.parked);
+    scene_clear(false);
+    /* Franklin con Chop en moto: no arranca y avisa que hace falta un vehículo con asientos. */
+    reset();
+    game.model = FRANKLIN;
+    test_vehicle = 2;
+    enter_orders = warps = 0;
+    sandy_route_update(1000, PLAYER);  // primero sale el objetivo
+    game.at_home = true;
+    game.existing_chop = true;
+    sandy_route_update(2000, PLAYER);
+    assert(chop_picked_up);
+    game.at_home = false;
+    game.driving = true;
+    seated = true;
+    sandy_route_update(2100, PLAYER);
+    sandy_route_update(2200, PLAYER);
+    assert(!arrival_scene.camera && enter_orders == 0 && strstr(game.text, "asientos"));
+    test_vehicle = 0;
+    seated = false;
+    game.driving = false;
+    game.existing_chop = false;
+    ahead = 1;
+    puts("V2.63: viaje en moto (Trevor) y en helicoptero (aterrizar); Franklin con Chop necesita asientos: OK");
+
     sandy_storm_start(100);
     sandy_storm_start(220000); // Retrying the arrival keeps the original deadline.
     sandy_storm_update(300099);

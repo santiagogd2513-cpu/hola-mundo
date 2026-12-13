@@ -1,4 +1,18 @@
-# Los Santos Zombi V2.62
+# Los Santos Zombi V2.63
+
+**V2.63 (fallos de las huidas):**
+- **Cinemáticas sin ataques:** mientras una cinemática de huida está en pantalla, los zombis no muerden ni pegan ni
+  rompen vidrios, nadie de la historia (el jugador, Chop, la familia) puede contagiarse y el jugador no recibe daño
+  (a Trevor lo contagiaban en plena huida). **Pepito** no aparece mientras haya una huida en marcha (le caía encima a
+  Michael desde el hangar); si ya esperaba en un borde, se queda como un zombi más.
+- **Salto de Chop:** el Buffalo ya no frena en seco: Franklin sigue manejando a unos 50 km/h, Chop sale por la puerta
+  del copiloto y corre de una vez hacia la horda, y la última toma, desde Chop, ve alejarse el Buffalo. Al terminar
+  la carrera, Chop se planta a ladrarle a la horda en vez de quedarse como estatua.
+- **Chop vuelve a subir:** al llegar a Sandy y camino a Paleto, si Franklin se sube a un vehículo, Chop también (a los
+  3 s, si no lo logró solo, se le mete en el asiento del copiloto).
+- **Viaje por aire y en moto:** el viaje a Sandy empieza también en helicóptero o avión (hay que aterrizar en el
+  aeródromo de Sandy Shores: sobrevolar no cuenta). En moto, bicicleta o cuatrimoto solo con Trevor; con Chop o con
+  la familia avisa que hace falta un vehículo con asientos.
 
 **V2.62 (paquetes DLC arreglados):** el juego decía «uno o más de tus contenidos descargables está dañado» aun con el
 Content Patch de Dash Launch. No era la firma: era el armado. Cada bloque de un archivo debe apuntar al siguiente
