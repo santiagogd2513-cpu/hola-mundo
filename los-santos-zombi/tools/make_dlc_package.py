@@ -19,6 +19,10 @@ Cada entrada de la tabla de hashes guarda también el siguiente bloque del archi
 0xFFFFFF = último bloque). Hasta la V2.62 todos decían «último», así que los archivos de más de un bloque y la
 tabla de archivos de más de un bloque quedaban rotos para la consola («el orden de los archivos está dañado»).
 `check` ahora recorre esas cadenas.
+
+Además, igual que los de Rockstar: las tablas de nivel 1 y 2 guardan en 0xFF0 cuántos bloques cubren, la tabla de
+archivos va en el orden de Rockstar (cada carpeta completa y luego lo de adentro) y 0x39D/0x3A1 van en cero.
+Un paquete de Rockstar re-armado con esta herramienta sale idéntico salvo la firma, la licencia y las miniaturas.
 """
 import hashlib
 import os
@@ -77,19 +81,26 @@ def be24(value):
 
 
 def collect(folder):
-    """Entradas (directorios primero por nivel) como (ruta relativa, es_dir, datos)."""
+    """Entradas como (ruta relativa, es_dir, datos), en el orden de los paquetes de Rockstar: el contenido de
+    una carpeta seguido (carpetas y archivos juntos, por nombre) y luego, carpeta por carpeta, lo de adentro."""
     entries = []
-    for root, dirs, files in os.walk(folder):
-        dirs.sort()
-        rel = os.path.relpath(root, folder)
-        rel = '' if rel == '.' else rel.replace(os.sep, '/')
-        for name in sorted(files):
-            with open(os.path.join(root, name), 'rb') as handle:
-                entries.append(((rel + '/' if rel else '') + name, False, handle.read()))
-        for name in dirs:
-            entries.append(((rel + '/' if rel else '') + name, True, b''))
-    # El orden de la tabla: cada entrada debe ir después de su carpeta.
-    entries.sort(key=lambda e: (e[0].count('/'), not e[1], e[0]))
+
+    def walk(rel):
+        here = os.path.join(folder, rel) if rel else folder
+        names = sorted(os.listdir(here), key=lambda n: n.lower())
+        subdirs = []
+        for name in names:
+            path = (rel + '/' if rel else '') + name
+            if os.path.isdir(os.path.join(here, name)):
+                entries.append((path, True, b''))
+                subdirs.append(path)
+            else:
+                with open(os.path.join(here, name), 'rb') as handle:
+                    entries.append((path, False, handle.read()))
+        for path in subdirs:
+            walk(path)
+
+    walk('')
     return entries
 
 
@@ -167,6 +178,8 @@ def build(folder, out_dir, display_name):
             table = bytearray(BLOCK)
             for k, sub in enumerate(level0[group1 * PER_TABLE:(group1 + 1) * PER_TABLE]):
                 table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(sub).digest()
+            # al final de las tablas de nivel 1 y 2: cuántos bloques de datos cubren (como en los de Rockstar)
+            struct.pack_into('>I', table, 0xFF0, min(allocated - group1 * PER_L1, PER_L1))
             at = level1_backing(group1) * BLOCK
             image[at:at + BLOCK] = table
             level1.append(bytes(table))
@@ -175,6 +188,7 @@ def build(folder, out_dir, display_name):
         table = bytearray(BLOCK)
         for k, sub in enumerate(level1):
             table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(sub).digest()
+        struct.pack_into('>I', table, 0xFF0, allocated)
         at = level2_backing() * BLOCK
         image[at:at + BLOCK] = table
         top = hashlib.sha1(table).digest()
@@ -185,7 +199,7 @@ def build(folder, out_dir, display_name):
         header[4:6] = struct.pack('>H', 0x01A8)
     else:
         header[0:4] = b'LIVE'  # 0x004-0x104: la firma (en blanco); 0x104-0x22C: relleno
-    header[0x22C:0x234] = b'\xff' * 8  # licencia: cualquier perfil y cualquier consola
+    header[0x22C:0x234] = LICENSE  # licencia
     if KIND == 'LIVE': struct.pack_into('>I', header, 0x238, 1)  # banderas de la licencia, como los de Rockstar
     struct.pack_into('>I', header, 0x340, HEADER_SIZE)
     struct.pack_into('>I', header, 0x344, CONTENT_TYPE)
@@ -200,8 +214,7 @@ def build(folder, out_dir, display_name):
     volume[8:0x1C] = top
     volume[0x1C:0x20] = struct.pack('>I', allocated)
     header[0x379:0x379 + 0x24] = volume
-    struct.pack_into('>I', header, 0x39D, total_files)
-    struct.pack_into('>Q', header, 0x3A1, total_size)
+    # 0x39D (cuántos archivos) y 0x3A1 (cuánto pesan) van en cero, como en los paquetes de Rockstar.
     title = display_name.encode('utf-16-be')[:0x7E]
     header[0x411:0x411 + len(title)] = title
     header[0xD11:0xD11 + len(title)] = title
@@ -253,6 +266,8 @@ def check(path):
             for k, table in enumerate(tables[group1 * PER_TABLE:(group1 + 1) * PER_TABLE]):
                 if hashlib.sha1(table).digest() != table1[k * 0x18:k * 0x18 + 20]:
                     raise SystemExit('hash incorrecto en la tabla de nivel 0 %d' % (group1 * PER_TABLE + k))
+            if struct.unpack('>I', table1[0xFF0:0xFF4])[0] != min(allocated - group1 * PER_L1, PER_L1):
+                raise SystemExit('la tabla de nivel 1 %d no dice cuántos bloques cubre' % group1)
             tables1.append(table1)
         top_table = tables1[0]
         if allocated > PER_L1:
@@ -261,6 +276,8 @@ def check(path):
             for k, table1 in enumerate(tables1):
                 if hashlib.sha1(table1).digest() != top_table[k * 0x18:k * 0x18 + 20]:
                     raise SystemExit('hash incorrecto en la tabla de nivel 1 %d' % k)
+            if struct.unpack('>I', top_table[0xFF0:0xFF4])[0] != allocated:
+                raise SystemExit('la tabla de nivel 2 no dice cuántos bloques cubre')
     check_chains(data, first, volume, nexts, block)
     if hashlib.sha1(top_table).digest() != volume[8:0x1C]:
         raise SystemExit('hash raíz incorrecto')
@@ -301,13 +318,18 @@ def check_chains(data, first, volume, nexts, block):
 
 
 KIND = 'LIVE'
+LICENSE = b'\xff' * 8  # cualquier perfil y cualquier consola; --license <16 hex> para otra
 
 
 def main():
-    global KIND
+    global KIND, LICENSE
     if '--con' in sys.argv:
         KIND = 'CON'
         sys.argv.remove('--con')
+    if '--license' in sys.argv:
+        i = sys.argv.index('--license')
+        LICENSE = bytes.fromhex(sys.argv[i + 1])
+        del sys.argv[i:i + 2]
     if len(sys.argv) >= 3 and sys.argv[1] == 'check':
         check(sys.argv[2])
     elif len(sys.argv) >= 4 and sys.argv[1] == 'build':
