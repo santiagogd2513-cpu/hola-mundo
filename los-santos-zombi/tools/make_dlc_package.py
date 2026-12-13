@@ -14,6 +14,11 @@ El formato se comprobó contra un paquete oficial de Rockstar: tablas de hashes 
 nivel 1 cuando hay más de 170 bloques), hash raíz en el descriptor del volumen y Content ID = SHA-1 de la
 cabecera desde 0x344 hasta el primer bloque de datos. Por encima de 28900 bloques (unos 118 MB) se añade el
 nivel 2, con las mismas fórmulas de posición del formato STFS.
+
+Cada entrada de la tabla de hashes guarda también el siguiente bloque del archivo (una cadena, como en una FAT;
+0xFFFFFF = último bloque). Hasta la V2.62 todos decían «último», así que los archivos de más de un bloque y la
+tabla de archivos de más de un bloque quedaban rotos para la consola («el orden de los archivos está dañado»).
+`check` ahora recorre esas cadenas.
 """
 import hashlib
 import os
@@ -26,6 +31,8 @@ HEADER_SIZE = 0xAD0E
 FIRST_BLOCK = (HEADER_SIZE + 0xFFF) & ~0xFFF  # 0xB000
 BLOCK = 0x1000
 PER_TABLE = 0xAA
+END = 0xFFFFFF
+STAMP = bytes.fromhex('2d6f0020')  # fecha de los archivos (la misma que traen los de Rockstar)
 SEX = 0  # separación de bloques 1 -> una sola copia de cada tabla (como los paquetes de Rockstar)
 
 
@@ -92,6 +99,7 @@ def build(folder, out_dir, display_name):
         raise SystemExit('demasiados archivos para esta herramienta')
     table_blocks = max(1, (len(entries) + 0x3F) // 0x40)
     blocks = [bytearray(BLOCK) for _ in range(table_blocks)]  # la tabla de archivos va primero
+    chain = list(range(1, table_blocks)) + [END]  # siguiente bloque de cada bloque (como en una FAT)
     index = {}
     raw_table = []
     total_files = 0
@@ -107,6 +115,7 @@ def build(folder, out_dir, display_name):
         for i in range(count):
             chunk = data[i * BLOCK:(i + 1) * BLOCK]
             blocks.append(bytearray(chunk.ljust(BLOCK, b'\0')))
+            chain.append(len(blocks) if i + 1 < count else END)
         if not is_dir:
             total_files += 1
             total_size += len(data)
@@ -118,6 +127,7 @@ def build(folder, out_dir, display_name):
         entry[0x2F:0x32] = le24(start)
         entry[0x32:0x34] = struct.pack('>h', index[parent] if parent else -1)
         entry[0x34:0x38] = struct.pack('>I', len(data))
+        entry[0x38:0x40] = STAMP * 2
         raw_table.append(entry)
     for number, entry in enumerate(raw_table):
         block, slot = divmod(number, 0x40)
@@ -146,7 +156,7 @@ def build(folder, out_dir, display_name):
                 break
             table[k * 0x18:k * 0x18 + 20] = hashlib.sha1(blocks[number]).digest()
             table[k * 0x18 + 20] = 0x80
-            table[k * 0x18 + 21:k * 0x18 + 24] = be24(0xFFFFFF)
+            table[k * 0x18 + 21:k * 0x18 + 24] = be24(chain[number])
         at = level0_backing(group) * BLOCK
         image[at:at + BLOCK] = table
         level0.append(bytes(table))
@@ -221,6 +231,7 @@ def check(path):
     block = lambda n: data[first + backing(n) * BLOCK:first + backing(n) * BLOCK + BLOCK]
     groups = (allocated + PER_TABLE - 1) // PER_TABLE
     tables = []
+    nexts = {}
     for group in range(groups):
         at = first + level0_backing(group) * BLOCK
         table = data[at:at + BLOCK]
@@ -230,6 +241,7 @@ def check(path):
                 break
             if hashlib.sha1(block(number)).digest() != table[k * 0x18:k * 0x18 + 20]:
                 raise SystemExit('hash incorrecto en el bloque %d' % number)
+            nexts[number] = int.from_bytes(table[k * 0x18 + 21:k * 0x18 + 24], 'big')
         tables.append(table)
     top_table = tables[0]
     if allocated > PER_TABLE:
@@ -249,12 +261,43 @@ def check(path):
             for k, table1 in enumerate(tables1):
                 if hashlib.sha1(table1).digest() != top_table[k * 0x18:k * 0x18 + 20]:
                     raise SystemExit('hash incorrecto en la tabla de nivel 1 %d' % k)
+    check_chains(data, first, volume, nexts, block)
     if hashlib.sha1(top_table).digest() != volume[8:0x1C]:
         raise SystemExit('hash raíz incorrecto')
     if hashlib.sha1(data[0x344:first]).digest() != data[0x32C:0x340]:
         raise SystemExit('Content ID incorrecto')
     print('%s: %s, tipo %08X, juego %08X, %d bloques; hashes y Content ID correctos' % (
         os.path.basename(path), data[:4].decode('latin1').strip(), u32(0x344), u32(0x360), allocated))
+
+
+def check_chains(data, first, volume, nexts, block):
+    """Cada archivo debe poder leerse siguiendo la cadena de bloques, como lo hace la consola."""
+    def walk(start, count, what):
+        got = []
+        n = start
+        while n != END:
+            if n in got or n not in nexts or len(got) > count:
+                raise SystemExit('cadena de bloques rota en ' + what)
+            got.append(n)
+            n = nexts[n]
+        if len(got) != count or (count and got != list(range(start, start + count))):
+            raise SystemExit('cadena de bloques rota en ' + what)
+    table_blocks = struct.unpack('<H', volume[3:5])[0]
+    table_start = int.from_bytes(volume[5:8], 'little')
+    walk(table_start, table_blocks, 'la tabla de archivos')
+    table = b''.join(block(table_start + i) for i in range(table_blocks))
+    for i in range(0, len(table), 0x40):
+        e = table[i:i + 0x40]
+        if e[0] == 0:
+            break
+        name = e[:e[0x28] & 0x3F].decode('latin1')
+        if e[0x28] & 0x80:
+            continue
+        count = int.from_bytes(e[0x2C:0x2F], 'little')
+        if count != (struct.unpack('>I', e[0x34:0x38])[0] + BLOCK - 1) // BLOCK:
+            raise SystemExit('tamaño y bloques no coinciden en ' + name)
+        if count:
+            walk(int.from_bytes(e[0x2F:0x32], 'little'), count, name)
 
 
 KIND = 'LIVE'
