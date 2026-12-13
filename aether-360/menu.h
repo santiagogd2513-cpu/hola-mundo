@@ -98,8 +98,8 @@ static uint32_t bits(float f)
 #include "gameplay.h"
 #include "travel.h"
 #include "fuel.h"
-#include "chaos.h"
 #include "placement.h"
+#include "chaos.h"  // usa cm_bits y place_sine de placement.h
 #include "satellite.h"
 
 static void menu_suspend(void)

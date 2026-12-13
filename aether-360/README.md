@@ -1,5 +1,13 @@
 # Aether 360
 
+**Novedades de la V2.5:**
+- **Empuje** con zona por delante: va delante del carro, 1 m más ancha por cada lado y más larga entre más rápido
+  vas (3 m más un tercio de segundo de camino). Lo que entre ahí sale disparado antes de tocarlo, así que a toda
+  velocidad ya no alcanzas a chocar. Sirve con cualquier vehículo: si le das al remolque de una tractomula, sale la
+  tractomula con su remolque. «Normal» lo lanza un 30 % más rápido que tú; «Bestia», al doble y hacia arriba.
+- **Carro perrito** en helicópteros y aviones: vuelan hacia ti y se quedan flotando encima, cada uno más alto que el
+  anterior.
+
 **Novedades de la V2.4:** la **gasolina viene apagada** desde el principio, con todas sus opciones (indicador e
 iconos de gasolineras). Se enciende en Menú principal → Gasolina. Así no se cruza con la gasolina de Los Santos Zombi.
 

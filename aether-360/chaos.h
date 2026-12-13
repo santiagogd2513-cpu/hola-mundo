@@ -1,27 +1,38 @@
 /*
- * Aether 360 V2.1: «Empuje» y «Carro perrito».
+ * Aether 360 V2.5: «Empuje» y «Carro perrito».
  *
- * Empuje: al chocar con un carro o una persona, lo golpeado sale con la velocidad que llevaba tu carro y tu carro la
- * conserva (en GTA el choque te frena). «Bestia» además lo lanza al doble y hacia arriba.
- * Carro perrito: los últimos carros en los que te subiste (de 1 a 10) te siguen solos, sin conductor: se giran hacia
- * ti y el juego los empuja hacia delante, así que si saltas por un barranco, saltan detrás.
+ * Empuje: delante de tu carro va una zona más ancha que el carro y que se alarga con la velocidad (un tercio de
+ * segundo de camino, más 3 m). Lo que entre ahí (cualquier vehículo o persona) sale disparado antes de que lo
+ * toques, así que ni a toda velocidad alcanzas a chocar. Si le das al remolque de una tractomula, sale la tractomula
+ * con todo y remolque (y al revés). «Normal» lo lanza un 30 % más rápido que tú; «Bestia», al doble y hacia arriba.
+ * Carro perrito: los últimos vehículos en los que te subiste (de 1 a 10) te siguen solos, sin conductor. Los de
+ * tierra se giran hacia ti y el juego los empuja hacia delante; los helicópteros y aviones vuelan hacia ti y se quedan
+ * flotando encima, uno sobre otro.
  *
- * Sin coma flotante (el plugin no la puede usar): las velocidades se copian tal cual como bits de float, un float
- * positivo se compara como entero, y las distancias se calculan en metros enteros con bits_int.
+ * Sin coma flotante (el plugin no la puede usar): las velocidades y posiciones se pasan a centímetros enteros con
+ * bits_cm y se devuelven con cm_bits.
  */
 
 enum PushMode { PUSH_OFF, PUSH_NORMAL, PUSH_BEAST };
 enum {
     PUPPY_MAX = 10, PUPPY_DEFAULT = 3,
     PUSH_COOLDOWN_MS = 700,   // el mismo objetivo no se vuelve a lanzar enseguida
-    PUPPY_STEER_MS = 100,     // cada cuánto se giran los carros perrito
+    PUSH_RECENT = 8,          // cuántos lanzados recientes se recuerdan
+    PUSH_CARS = 16, PUSH_PEDS = 12,
+    PUSH_SIZES = 8,           // medidas de modelos guardadas
+    PUPPY_STEER_MS = 100,     // cada cuánto se giran los carros perrito de tierra
     PUPPY_STOP_M = 7,         // a esta distancia ya no empujan: no te aplastan
+    PUPPY_AIR_STOP_M = 3,     // los voladores se quedan flotando al llegar
 };
 
 static struct {
     uint8_t push;
-    uint32_t push_car, last_velocity[3], last_speed, last_target, target_until, quiet_until;
-    bool primed, puppy;
+    uint32_t recent[PUSH_RECENT], recent_until[PUSH_RECENT];
+    unsigned recent_next;
+    uint32_t size_model[PUSH_SIZES];
+    int size_length[PUSH_SIZES], size_width[PUSH_SIZES];  // medio largo y medio ancho, en cm
+    unsigned size_next;
+    bool puppy;
     unsigned puppy_limit, puppy_count;
     uint32_t puppies[PUPPY_MAX], last_ride, next_steer;
 } chaos;
@@ -49,6 +60,22 @@ static void entity_point(uint32_t entity, int out[3])
 
 static int absolute(int value) { return value < 0 ? -value : value; }
 
+static unsigned square_root(unsigned value)
+{
+    unsigned root = 0, bit = 1u << 30;
+    while (bit > value) bit >>= 2;
+    while (bit) {
+        if (value >= root + bit) {
+            value -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return root;
+}
+
 /* Doble de un float, sumando 1 al exponente (solo números normales; el resto se deja igual). */
 static uint32_t doubled(uint32_t raw)
 {
@@ -58,72 +85,122 @@ static uint32_t doubled(uint32_t raw)
 
 /* ---------------------------------------------------------------- empuje */
 
-/* La persona más cercana a [front] (a 3 m o menos), entre las que el juego tiene alrededor del jugador. */
-static uint32_t ped_at(uint32_t player, const int front[3])
+/* Medio largo y medio ancho del modelo de un vehículo, en cm (se guardan los últimos que se midieron). */
+static void model_size(uint32_t entity, int *length, int *width)
 {
-    uint32_t nearby[1 + 8] = {8};
-    unsigned count = CALL(NEARBY_PEDS, player, (uintptr_t)nearby, UINT32_MAX);
-    for (unsigned i = 1; i <= count && i <= 8; ++i) {
-        uint32_t ped = nearby[i];
-        if (!alive_entity(ped)) continue;
-        int at[3];
-        entity_point(ped, at);
-        if (absolute(at[0] - front[0]) <= 3 && absolute(at[1] - front[1]) <= 3 && absolute(at[2] - front[2]) <= 3)
-            return ped;
-    }
-    return 0;
+    uint32_t model = CALL(ENTITY_MODEL, entity);
+    for (unsigned i = 0; i < PUSH_SIZES; ++i)
+        if (chaos.size_model[i] == model) {
+            *length = chaos.size_length[i];
+            *width = chaos.size_width[i];
+            return;
+        }
+    uint32_t low[4] = {0}, high[4] = {0};
+    CALL(MODEL_SIZE, model, (uintptr_t)low, (uintptr_t)high);
+    int l = (bits_cm(high[1]) - bits_cm(low[1])) / 2, w = (bits_cm(high[0]) - bits_cm(low[0])) / 2;
+    if (l < 100 || l > 3000) l = 250;  // medidas raras: un carro normal
+    if (w < 50 || w > 1000) w = 100;
+    unsigned slot = chaos.size_next++ % PUSH_SIZES;
+    chaos.size_model[slot] = model;
+    chaos.size_length[slot] = *length = l;
+    chaos.size_width[slot] = *width = w;
 }
 
-static void push_hit(uint32_t time, uint32_t car, uint32_t player)
+/* La zona de empuje, en cm y vista desde tu carro: x de lado, y hacia delante. */
+struct PushZone {
+    uint32_t car;
+    int heading, back, reach, side;
+};
+
+/* ¿Algún pedazo de [target] (de medio largo [length] y medio ancho [width]) cae dentro de la zona? */
+static bool in_zone(const struct PushZone *zone, uint32_t target, int length, int width)
 {
-    uint32_t front_raw[4] = {0};
-    invoke_with_result(LOCAL_OFFSET, (uint32_t[]){car, 0, bits(3.0f), 0}, 4, front_raw);
-    uint32_t target = CALL(NEAR_CAR, front_raw[0], front_raw[1], front_raw[2], bits(4.5f), 0, 70);
-    bool ped = false;
-    if (target == car || !alive_entity(target)) target = 0;
-    if (!target) {
-        int front[3];
-        for (unsigned i = 0; i < 3; ++i) front[i] = bits_int(front_raw[i]);
-        target = ped_at(player, front);
-        ped = target != 0;
-    }
-    // Contra una pared o un poste no se hace nada: ahí sí se frena como siempre.
-    if (!target || (target == chaos.last_target && (int32_t)(time - chaos.target_until) < 0)) return;
-    uint32_t velocity[3] = {chaos.last_velocity[0], chaos.last_velocity[1], chaos.last_velocity[2]};
-    if (chaos.push == PUSH_BEAST) {
-        velocity[0] = doubled(velocity[0]);
-        velocity[1] = doubled(velocity[1]);
-        velocity[2] = bits(9.0f);  // y para arriba
-    }
-    if (ped) CALL(PED_RAGDOLL, target, 3000, 4000, 0, 1, 1, 0);
+    uint32_t world[4] = {0}, local[4] = {0};
+    invoke_with_result(COORDS, (uint32_t[]){target, 0}, 2, world);
+    invoke_with_result(WORLD_TO_LOCAL, (uint32_t[]){zone->car, world[0], world[1], world[2]}, 4, local);
+    int x = bits_cm(local[0]), y = bits_cm(local[1]), z = bits_cm(local[2]);
+    if (absolute(z) > 500 || y < -3000 || y > zone->reach + 3000 || absolute(x) > zone->side + 3000) return false;
+    // Lo que mide el objetivo hacia delante y de lado, según cómo esté girado respecto a ti.
+    int turn = bits_int(CALL(HEADING, target)) - zone->heading;
+    int s = absolute(place_sine(turn)), c = absolute(place_cosine(turn));
+    int along = (c * length + s * width) / 10000, across = (s * length + c * width) / 10000;
+    return y + along >= zone->back && y - along <= zone->reach && absolute(x) - across <= zone->side;
+}
+
+static bool recently_pushed(uint32_t time, uint32_t target)
+{
+    for (unsigned i = 0; i < PUSH_RECENT; ++i)
+        if (chaos.recent[i] == target && (int32_t)(time - chaos.recent_until[i]) < 0) return true;
+    return false;
+}
+
+static void launch(uint32_t time, uint32_t target, const uint32_t velocity[3])
+{
+    if (!target || recently_pushed(time, target)) return;
     CALL(SET_VELOCITY, target, velocity[0], velocity[1], velocity[2]);
-    CALL(FORWARD_SPEED, car, chaos.last_speed);  // tu carro no pierde velocidad
-    chaos.last_target = target;
-    chaos.target_until = time + PUSH_COOLDOWN_MS;
-    chaos.quiet_until = time + 150;  // el choque sigue unos fotogramas: que no cuente otra vez
+    unsigned slot = chaos.recent_next++ % PUSH_RECENT;
+    chaos.recent[slot] = target;
+    chaos.recent_until[slot] = time + PUSH_COOLDOWN_MS;
+}
+
+static uint32_t trailer_of(uint32_t vehicle)
+{
+    uint32_t trailer = 0;
+    return CALL(TRAILER_OF, vehicle, (uintptr_t)&trailer) && alive_entity(trailer) ? trailer : 0;
 }
 
 static void push_tick(uint32_t time, uint32_t player)
 {
     uint32_t car = vehicles.car;  // solo al volante
-    if (!chaos.push || !car) {
-        chaos.primed = false;
-        return;
+    if (!chaos.push || !car) return;
+    uint32_t speed = CALL(ENTITY_SPEED, car);
+    if (speed <= bits(4.0f)) return;  // un float positivo se compara como entero: más de unos 15 km/h
+
+    uint32_t raw[4] = {0}, velocity[3];
+    invoke_with_result(GET_VELOCITY, (uint32_t[]){car}, 1, raw);
+    if (chaos.push == PUSH_BEAST) {
+        velocity[0] = doubled(raw[0]);
+        velocity[1] = doubled(raw[1]);
+        velocity[2] = bits(9.0f);  // y para arriba
+    } else {
+        for (unsigned i = 0; i < 3; ++i) velocity[i] = cm_bits(bits_cm(raw[i]) * 13 / 10);
     }
-    if (chaos.push_car != car) {
-        chaos.push_car = car;
-        chaos.primed = false;
+
+    int length, width;
+    model_size(car, &length, &width);
+    struct PushZone zone = {car, bits_int(CALL(HEADING, car)), length - 150,
+                            length + 300 + bits_cm(speed) / 3, width + 100};
+    uint32_t own_trailer = trailer_of(car);
+
+    uint32_t cars[1 + PUSH_CARS] = {PUSH_CARS};
+    unsigned count = CALL(NEARBY_CARS, player, (uintptr_t)cars);
+    if (count > PUSH_CARS) count = PUSH_CARS;
+    bool hit = false;
+    for (unsigned i = 1; i <= count; ++i) {
+        uint32_t target = cars[i];
+        if (target == car || target == own_trailer || !alive_entity(target) || recently_pushed(time, target)) continue;
+        int l, w;
+        model_size(target, &l, &w);
+        if (!in_zone(&zone, target, l, w)) continue;
+        launch(time, target, velocity);
+        launch(time, trailer_of(target), velocity);  // la tractomula se lleva su remolque
+        for (unsigned j = 1; j <= count; ++j)       // y si era el remolque, sale también la tractomula
+            if (cars[j] != car && cars[j] != target && trailer_of(cars[j]) == target) launch(time, cars[j], velocity);
+        hit = true;
     }
-    // Un float positivo se compara como entero: más de 4 m/s (unos 15 km/h) antes del golpe.
-    if (chaos.primed && (int32_t)(time - chaos.quiet_until) >= 0 && chaos.last_speed > bits(4.0f) &&
-        CALL(COLLIDED, car))
-        push_hit(time, car, player);
-    if ((int32_t)(time - chaos.quiet_until) < 0) return;  // se guarda la velocidad de antes del golpe
-    uint32_t velocity[4] = {0};
-    invoke_with_result(GET_VELOCITY, (uint32_t[]){car}, 1, velocity);
-    for (unsigned i = 0; i < 3; ++i) chaos.last_velocity[i] = velocity[i];
-    chaos.last_speed = CALL(ENTITY_SPEED, car);
-    chaos.primed = true;
+
+    uint32_t peds[1 + PUSH_PEDS] = {PUSH_PEDS};
+    count = CALL(NEARBY_PEDS, player, (uintptr_t)peds, UINT32_MAX);
+    if (count > PUSH_PEDS) count = PUSH_PEDS;
+    for (unsigned i = 1; i <= count; ++i) {
+        uint32_t ped = peds[i];
+        if (!alive_entity(ped) || recently_pushed(time, ped) || CALL(CURRENT_CAR, ped, 0)) continue;
+        if (!in_zone(&zone, ped, 40, 40)) continue;
+        CALL(PED_RAGDOLL, ped, 3000, 4000, 0, 1, 1, 0);
+        launch(time, ped, velocity);
+        hit = true;
+    }
+    if (hit) CALL(FORWARD_SPEED, car, speed);  // si alcanzaste a rozarlo, tu carro no pierde velocidad
 }
 
 /* ---------------------------------------------------------------- carro perrito */
@@ -176,25 +253,50 @@ static void puppy_follow(uint32_t car, const int player_at[3])
     CALL(FORWARD_SPEED, car, far > 60 ? bits(35.0f) : far > 25 ? bits(22.0f) : far > 14 ? bits(12.0f) : bits(6.0f));
 }
 
+/* Helicópteros y aviones: vuelan derecho hacia un punto encima de ti (cada uno más alto) y ahí se quedan flotando. */
+static void puppy_fly(uint32_t car, const int player_at[3], unsigned slot, bool heli)
+{
+    int at[3];
+    entity_point(car, at);
+    int dx = player_at[0] - at[0], dy = player_at[1] - at[1], dz = player_at[2] + 12 + 9 * (int)slot - at[2];
+    CALL(ENGINE_ON, car, 1, 1);
+    if (heli) CALL(HELI_BLADES, car, bits(1.0f));
+    if (absolute(dx) > 12 || absolute(dy) > 12)  // encima de ti ya no se gira: no da vueltas en el sitio
+        CALL(SET_HEADING, car, CALL(HEADING_2D, int_bits(dx), int_bits(dy)));
+    unsigned far = square_root((unsigned)(dx * dx + dy * dy + dz * dz));
+    if (far <= PUPPY_AIR_STOP_M) {
+        CALL(SET_VELOCITY, car, 0, 0, 0);  // flotando (cada fotograma, si no se cae)
+        return;
+    }
+    int speed = (int)far * 2;  // frena al acercarse
+    if (speed > (far > 200 ? 70 : 45)) speed = far > 200 ? 70 : 45;
+    CALL(SET_VELOCITY, car, cm_bits(dx * speed * 100 / (int)far), cm_bits(dy * speed * 100 / (int)far),
+         cm_bits(dz * speed * 100 / (int)far));
+}
+
 static void puppy_tick(uint32_t time, uint32_t player)
 {
     if (!chaos.puppy || !player) return;
     uint32_t ride = CALL(CURRENT_CAR, player, 0);
     if (ride && ride != chaos.last_ride) puppy_remember(ride);
     chaos.last_ride = ride;
-    if ((int32_t)(time - chaos.next_steer) < 0) return;
-    chaos.next_steer = time + PUPPY_STEER_MS;
+    bool steer = (int32_t)(time - chaos.next_steer) >= 0;
+    if (steer) chaos.next_steer = time + PUPPY_STEER_MS;
     int player_at[3];
     entity_point(player, player_at);
+    unsigned flyers = 0;
     for (unsigned i = 0; i < chaos.puppy_count;) {
         uint32_t car = chaos.puppies[i];
         if (!alive_entity(car)) {  // destruido o borrado: se olvida
             puppy_release(i);
             continue;
         }
-        // El que vas usando no te sigue, y si alguien más lo maneja, tampoco.
-        if (car != ride && !CALL(DRIVER, car, UINT32_MAX)) puppy_follow(car, player_at);
         ++i;
+        // El que vas usando no te sigue, y si alguien más lo maneja, tampoco.
+        if (car == ride || CALL(DRIVER, car, UINT32_MAX)) continue;
+        unsigned kind = CALL(VEHICLE_CLASS, car);
+        if (kind == 15 || kind == 16) puppy_fly(car, player_at, flyers++, kind == 15);  // cada fotograma
+        else if (steer) puppy_follow(car, player_at);
     }
 }
 
