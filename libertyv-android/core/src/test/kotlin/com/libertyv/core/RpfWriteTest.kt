@@ -14,6 +14,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Assert.assertSame
 import org.junit.Test
 import java.io.File
 import java.io.RandomAccessFile
@@ -174,5 +175,20 @@ class RpfWriteTest {
         // Reemplazar un recurso con algo que no es RSC7.
         expectError { a.putFile(a.root, "adder.xft", ByteArraySource(ByteArray(100))) }
         assertFalse(a.isModified)
+    }
+
+    /** GTA V no distingue mayúsculas en las rutas: importar «RADIO_02_POP/...» debe usar «radio_02_pop». */
+    @Test
+    fun namesIgnoreCase() {
+        val a = sampleArchive(ConsolePlatform.XBOX360)
+        val common = a.root.get("common") as RpfDirectory
+        assertSame(common, a.root.get("COMMON"))
+        assertSame(common, a.ensureFolders(a.root, "COMMON"))
+        val before = common.children.size
+        a.putFile(a.ensureFolders(a.root, "Common"), "RAW.BIN", ByteArraySource(ByteArray(7)))
+        assertEquals(before, common.children.size)
+        assertEquals(7L, (common.get("raw.bin") as RpfRegularFile).size)
+        assertEquals("raw.bin", common.get("RAW.BIN")!!.name)
+        try { a.createFolder(a.root, "COMMON"); fail() } catch (_: RpfException) {}
     }
 }

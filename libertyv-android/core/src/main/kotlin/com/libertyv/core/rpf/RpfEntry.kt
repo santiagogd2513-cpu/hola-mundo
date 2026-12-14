@@ -38,7 +38,12 @@ class RpfDirectory(name: String, children: List<RpfEntry>) : RpfEntry(name) {
     val ordinalChildren: List<RpfEntry>
         get() = items.sortedWith { a, b -> compareOrdinal(a.name, b.name) }
 
-    fun get(name: String): RpfEntry? = items.firstOrNull { it.name == name }
+    /**
+     * Busca un hijo por nombre sin distinguir mayúsculas: GTA V compara las rutas así, de modo que
+     * «RADIO_02_POP» y «radio_02_pop» son la misma carpeta (tener las dos rompe el RPF para el juego).
+     */
+    fun get(name: String): RpfEntry? =
+        items.firstOrNull { it.name == name } ?: items.firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     /** Busca por ruta relativa con "/" ("a/b/c.txt"). */
     fun resolve(path: String): RpfEntry? {

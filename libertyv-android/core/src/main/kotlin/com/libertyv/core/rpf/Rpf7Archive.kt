@@ -350,9 +350,11 @@ class Rpf7Archive private constructor(
      * Si [data] es un RSC7 válido se guarda como recurso; si no, como archivo normal.
      * [compress] = null aplica la regla de LibertyV.
      */
-    fun putFile(dir: RpfDirectory, name: String, data: DataSource, compress: Boolean? = null): RpfFileEntry {
+    fun putFile(dir: RpfDirectory, newName: String, data: DataSource, compress: Boolean? = null): RpfFileEntry {
         if (isRpf2) throw RpfException(READ_ONLY)
-        val existing = dir.get(name)
+        val existing = dir.get(newName)
+        // Si ya existe con otras mayúsculas («ADULT.awc» y «adult.awc»), se reemplaza y se conserva su nombre.
+        val name = if (existing is RpfFileEntry) existing.name else newName
         if (existing is RpfDirectory) throw RpfException("Ya existe una carpeta llamada “$name”")
         checkName(dir, name, existing)
         val rsc = RpfResource.parseRsc7(data, platform)
