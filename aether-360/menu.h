@@ -98,6 +98,18 @@ static struct {
     bool sampled, god_applied;
 } menu;
 
+/* V2.11: teclado numérico propio para «Aceleración» y «Velocidad máxima» (X en esas filas). Es del menú, no el
+ * teclado del sistema, así que sale aunque la guía de Xbox esté desactivada. */
+static const char *const pad_keys[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "Borrar", "0", "Listo"};
+enum { PAD_KEYS = 12, PAD_DELETE = 9, PAD_ZERO = 10, PAD_DONE = 11, PAD_DIGITS = 6 };
+static struct {
+    bool open;
+    uint8_t row;  // 3: aceleración, 4: velocidad máxima
+    uint8_t key, length;
+    char text[PAD_DIGITS + 1];
+    const char *warning;
+} pad;
+
 static uint32_t bits(float f)
 {
     union { float value; uint32_t raw; } u = { .value = f };
@@ -117,6 +129,7 @@ static uint32_t bits(float f)
 #include "satellite.h"
 #include "replay.h"
 #include "slowmo.h"
+#include "speed.h"
 
 static void menu_suspend(void)
 {
@@ -141,6 +154,8 @@ static void menu_reset(void)
     extras_reset();
     replay_reset();
     slowmo_reset();
+    boost_reset();
+    for (unsigned i = 0; i < sizeof pad; ++i) ((unsigned char *)&pad)[i] = 0;
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
 }
@@ -243,6 +258,73 @@ static void pin_clock(enum ClockMode mode)
     }
 }
 
+static void pad_open(unsigned row)
+{
+    pad.open = true;
+    pad.row = (uint8_t)row;
+    pad.key = 0;
+    pad.length = 0;
+    pad.text[0] = 0;
+    pad.warning = NULL;
+}
+
+static void pad_finish(void)
+{
+    if (!pad.length) {  // sin cifras: no cambia nada
+        pad.open = false;
+        return;
+    }
+    unsigned value = 0;
+    for (unsigned i = 0; i < pad.length; ++i) value = value * 10 + (unsigned)(pad.text[i] - '0');
+    if (pad.row == 3) {
+        if (value < 1 || value > TORQUE_MAX) {
+            pad.warning = "Escribe un número de 1 a 1000";
+            return;
+        }
+        vehicles.torque = value;
+    } else vehicles.kmh = value;  // 0 = libre
+    pad.open = false;
+}
+
+static void pad_type(unsigned key)
+{
+    pad.warning = NULL;
+    if (key == PAD_DONE) {
+        pad_finish();
+        return;
+    }
+    if (key == PAD_DELETE) {
+        if (pad.length) pad.text[--pad.length] = 0;
+        return;
+    }
+    unsigned limit = pad.row == 3 ? 4 : PAD_DIGITS;
+    if (pad.length >= limit) {
+        pad.warning = pad.row == 3 ? "Máximo 1000" : "Máximo 999999 km/h";
+        return;
+    }
+    if (pad.length == 1 && pad.text[0] == '0') pad.length = 0;  // sin ceros a la izquierda
+    pad.text[pad.length++] = key == PAD_ZERO ? '0' : (char)('1' + key);
+    pad.text[pad.length] = 0;
+}
+
+/* Cruceta: moverse por las teclas. A: pulsar. X: borrar. Y: listo. B: cancelar. */
+static void pad_input(uint16_t pressed)
+{
+    if (pressed & INPUT_GAMEPAD_B) {
+        pad.open = false;
+        return;
+    }
+    unsigned column = pad.key % 3, line = pad.key / 3;
+    if (pressed & INPUT_GAMEPAD_DPAD_LEFT) column = (column + 2) % 3;
+    if (pressed & INPUT_GAMEPAD_DPAD_RIGHT) column = (column + 1) % 3;
+    if (pressed & INPUT_GAMEPAD_DPAD_UP) line = (line + 3) % 4;
+    if (pressed & INPUT_GAMEPAD_DPAD_DOWN) line = (line + 1) % 4;
+    pad.key = (uint8_t)(line * 3 + column);
+    if (pressed & INPUT_GAMEPAD_A) pad_type(pad.key);
+    if (pressed & INPUT_GAMEPAD_X) pad_type(PAD_DELETE);
+    if (pressed & INPUT_GAMEPAD_Y) pad_type(PAD_DONE);
+}
+
 static void menu_input(uint32_t time, uint16_t buttons)
 {
     // V1.4: X + derecha en la cruceta, mantenidos 4 segundos.
@@ -263,6 +345,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
     } else if (!menu.consumed && now - menu.held_real >= UINT64_C(40000000)) {
         menu.consumed = true;
         menu.open = !menu.open;
+        pad.open = false;  // V2.11: el teclado no sigue abierto si cierras el menú con el atajo
         if (menu.open) {
             menu.opened_at = time;
             page_open(HOME);
@@ -270,6 +353,11 @@ static void menu_input(uint32_t time, uint16_t buttons)
         return;
     }
     if (!menu.open || held) return;
+    if (pad.open) {
+        // La X se usa para borrar, pero X + derecha es el atajo del menú: solo cuenta al soltar la cruceta.
+        pad_input(buttons & INPUT_GAMEPAD_DPAD_RIGHT ? pressed & ~INPUT_GAMEPAD_X : pressed);
+        return;
+    }
     if (pressed & INPUT_GAMEPAD_B) {
         switch (menu.page) {
         case HOME: menu.open = false; break;
@@ -313,6 +401,16 @@ static void menu_input(uint32_t time, uint16_t buttons)
             CALL(COLOR_COMBO, preview.car, preview.combo);
         }
     }
+    if (menu.page == VEHICLES && (menu.row == 3 || menu.row == 4)) {
+        // V2.11: X sola, al soltarla (con la cruceta derecha es el atajo de cerrar el menú): teclado numérico.
+        if (pressed & INPUT_GAMEPAD_X) menu.x_armed = true;
+        if (buttons & INPUT_GAMEPAD_DPAD_RIGHT) menu.x_armed = false;
+        if ((released & INPUT_GAMEPAD_X) && menu.x_armed) {
+            menu.x_armed = false;
+            pad_open(menu.row);
+            return;
+        }
+    }
     unsigned count = page_size();
     if (pressed & INPUT_GAMEPAD_DPAD_UP) menu.row = (menu.row + count - 1) % count;
     if (pressed & INPUT_GAMEPAD_DPAD_DOWN) menu.row = (menu.row + 1) % count;
@@ -346,10 +444,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         bool fast = (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) != 0;
         if (menu.row == 3) {
             int next = (int)vehicles.torque + adjust * (fast ? 50 : 1);
-            vehicles.torque = next < 1 ? 1 : next > 1000 ? 1000 : (unsigned)next;
+            vehicles.torque = next < 1 ? 1 : next > TORQUE_MAX ? TORQUE_MAX : (unsigned)next;
         } else {
             int next = (int)vehicles.kmh + adjust * (fast ? 50 : 5);
-            vehicles.kmh = next < 0 ? 0 : next > 1000 ? 1000 : (unsigned)next;
+            vehicles.kmh = next < 0 ? 0 : next > KMH_MAX ? KMH_MAX : (unsigned)next;
         }
         return;
     }
@@ -523,6 +621,42 @@ static void number(char text[14], unsigned n, unsigned width, const char *suffix
     text[i] = 0;
 }
 
+static void centered(float x, float y, float size, const char *text, bool selected, uint32_t time)
+{
+    CALL(TEXT_CENTRE, 1);
+    if (selected) selected_caption(x, y, size, text, time);
+    else caption(x, y, size, text, false);
+}
+
+/* El teclado ocupa el sitio de las filas: arriba lo escrito y debajo las 12 teclas en 4 filas de 3. */
+static void draw_pad(unsigned slide, uint32_t elapsed)
+{
+    static const float center[] = {.12f, .18f, .215f, .23f}, left[] = {-.043f, .017f, .052f, .067f};
+    static const float key_y[] = {.311f, .360f, .409f, .458f}, label_y[] = {.294f, .343f, .392f, .441f};
+    char line[24];
+    const char *name = pad.row == 3 ? "Aceleración: " : "Velocidad: ";
+    unsigned n = 0;
+    for (; name[n]; ++n) line[n] = name[n];
+    for (unsigned i = 0; pad.text[i]; ++i) line[n++] = pad.text[i];
+    line[n++] = (elapsed / 400u) % 2u ? ' ' : '_';
+    const char *unit = pad.row == 3 ? "x" : " km/h";
+    for (unsigned i = 0; unit[i] && n < sizeof line - 1; ++i) line[n++] = unit[i];
+    line[n] = 0;
+    box(center[slide], .262f, .354f, .046f, 12, 24, 59, 255);
+    caption(left[slide], .245f, .37f, line, false);
+    for (unsigned k = 0; k < PAD_KEYS; ++k) {
+        // Sin coma flotante en tiempo de ejecución: las columnas van en tabla por cada paso de la animación.
+        static const float column_x[4][3] = {{.002f, .12f, .238f}, {.062f, .18f, .298f},
+                                             {.097f, .215f, .333f}, {.112f, .23f, .348f}};
+        float x = column_x[slide][k % 3];
+        if (k == pad.key) box(x, key_y[k / 3], .112f, .044f, 12, 24, 59, 255);
+        centered(x, label_y[k / 3], .37f, pad_keys[k], k == pad.key, elapsed);
+    }
+    caption(left[slide], .500f, .31f, pad.warning ? pad.warning :
+            pad.row == 3 ? "De 1 a 1000" : "0 = libre. Sin límite: hasta 999999 km/h", true);
+    caption(left[slide], .550f, .31f, "A: pulsar  X: borrar  Y: listo  B: cancelar", false);
+}
+
 static void draw_menu(uint32_t elapsed)
 {
     static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción"};
@@ -544,6 +678,10 @@ static void draw_menu(uint32_t elapsed)
     box(center[slide], .124f, .36f, .086f, 0, 0, 0, 255);
     caption(left[slide], .096f, .53f, "AETHER 360", false);
     caption(left[slide], .181f, .38f, titles[menu.page], true);
+    if (pad.open) {
+        draw_pad(slide, elapsed);
+        return;
+    }
     unsigned start = menu.row >= VISIBLE_WEATHER ?
                      menu.row - VISIBLE_WEATHER + 1 : 0;
     for (unsigned i = start; i < page_size() && i < start + VISIBLE_WEATHER; ++i) {
@@ -706,7 +844,7 @@ static void draw_menu(uint32_t elapsed)
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
                                             menu.row == 5 ? "Iconos de las 27 gasolineras" :
                                             "A: elegir   B: volver") :
-                       menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) ? "RB: paso grande   A: restablecer" :
+                       menu.page == VEHICLES && (menu.row == 3 || menu.row == 4) ? "X: teclado  RB: paso grande  A: restablecer" :
                        menu.page == CLOCK ? "Cruceta: ajustar   B: volver" : "A: elegir   B: volver";
     if (menu.page == CATALOG && menu.row < vehicles.visible_count && !preview.camera)
         caption(left[slide], .600f, .31f,
@@ -727,6 +865,7 @@ static void menu_frame(uint32_t time)
     player_update(time);
     police_tick();
     slowmo_tick();  // V2.10
+    speed_tick(connected && !menu.open && !placing.active && !sat.stage ? &state.gamepad : NULL);  // V2.11
     // V2.3: el mapa satelital (con su cinemática) tiene el mando mientras está abierto.
     if (satellite_tick(time, connected ? &state.gamepad : NULL)) return;
     // V2.2: mientras se coloca un vehículo, el mando es del modo colocar.

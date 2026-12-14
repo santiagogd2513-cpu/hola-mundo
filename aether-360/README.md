@@ -1,5 +1,14 @@
 # Aether 360
 
+**Novedades de la V2.11:**
+- **Teclado numérico** en Vehículos → Aceleración y Velocidad máxima: pulsa **X** en esa fila y escribe el número con
+  la cruceta y A (X borra, Y es listo, B cancela). Es un teclado del propio menú, así que funciona aunque la guía de
+  Xbox esté desactivada. Aceleración va de 1 a 1000; velocidad máxima de 0 (libre) a 999999 km/h.
+- **Para todo vehículo:** en bicicletas, barcos, helicópteros y aviones (que no hacen caso del multiplicador del
+  motor) la aceleración multiplica lo que el vehículo gana de velocidad al acelerar. Y si la velocidad máxima es más
+  alta que la del vehículo, al acelerar se le sigue empujando hasta llegar a ella, en cualquier vehículo. Acelerar es
+  RT (en bicicletas también A, y en helicópteros también el stick hacia adelante).
+
 **Novedades de la V2.10:**
 - **Cámara lenta** (Jugador → Cámara lenta, y Velocidad de cámara lenta: 80, 60, 40, 20 o 10 %; viene en 40 %). Todo
   el juego va más despacio. Con el menú o el mapa satelital abiertos vuelve a la velocidad normal.
@@ -177,7 +186,7 @@ El ejecutable queda en `build/Aether360-V1.8-TU0.xex`. El Makefile comprueba que
 
 - **Vehículos → Aparecer vehículo** comprueba los modelos en el juego al abrir el catálogo. Navega con la cruceta. Izquierda y derecha saltan seis posiciones. **A** carga y genera el modelo cerca del protagonista cuando el motor lo admite.
 - **Los Santos Customs** funciona donde estés. Ponte al volante para cambiar pintura clásica, perlado, color y tipo de rines, polarizado, calcomanías, turbo, xenón, accesorios y piezas compatibles con el modelo. Los colores que carecen de etiqueta se muestran por número.
-- **Vehículo inmortal** repara el vehículo al activarse y protege carrocería y neumáticos. **Aceleración** cambia el multiplicador de par de 1× a 1000×. **Velocidad máxima** ajusta un límite manual de 5 a 1000 km/h o se puede dejar libre. Mantén **RB** para pasos grandes y pulsa **A** para restablecer cualquiera de los dos ajustes.
+- **Vehículo inmortal** repara el vehículo al activarse y protege carrocería y neumáticos. **Aceleración** cambia el multiplicador de par de 1× a 1000×. **Velocidad máxima** ajusta un límite manual (con la cruceta de 5 en 5, o con el teclado de X hasta 999999 km/h) o se puede dejar libre. Mantén **RB** para pasos grandes y pulsa **A** para restablecer cualquiera de los dos ajustes.
 - **Autoconducción** sigue las calles con la IA del juego, que toma curvas y reacciona al tráfico y a los obstáculos. El límite manual queda suspendido durante la autoconducción. Para recuperar el volante, apágala en el menú (V2.0: frenar o girar ya no la suelta).
 - **Mundo → Tráfico** regula la aparición de vehículos en circulación o estacionados. El juego aplica sus propios topes de población.
 

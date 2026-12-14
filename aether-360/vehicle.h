@@ -1,6 +1,9 @@
 #include "vehicle_catalog.h"
 
 static void destination_drive_start(void);
+static bool torque_class(unsigned vehicle_class);
+
+enum { TORQUE_MAX = 1000, KMH_MAX = 999999 };  // V2.11: la velocidad máxima se escribe con el teclado
 
 enum { MODEL_COUNT = sizeof vehicle_models / sizeof *vehicle_models };
 static const char *const categories[] = {
@@ -143,7 +146,8 @@ static void vehicle_tick(uint32_t time)
         vehicles.original_top = limited ? CALL(CAR_ESTIMATE, limited) : 0;
     }
     if (limited) CALL(ENTITY_MAX, limited, ratio_bits(vehicles.kmh * 5, 18));
-    if (vehicles.car && vehicles.torque > 1)
+    // V2.11: bicicletas, barcos, helicópteros y aviones aceleran con el empuje de speed.h.
+    if (vehicles.car && vehicles.torque > 1 && torque_class(CALL(VEHICLE_CLASS, vehicles.car)))
         CALL(ENGINE_TORQUE, vehicles.car, ratio_bits(vehicles.torque, 1));
 
     if (!vehicles.pending_model) return;
