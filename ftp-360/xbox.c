@@ -1,0 +1,618 @@
+/*
+ * FTP 360 en la consola: un plugin de Dash Launch que abre un FTP y lo deja vivo aunque cambies de juego.
+ *
+ * Red: los sockets de XAM como aplicación del sistema (XNCALLER_SYSAPP), no como juego, para que no se cierren al
+ * salir de un título; si XAM no los da así, como título. Cada socket va marcado inseguro (opción 0x5801), que es lo
+ * que deja hablar con la red de la casa, y los de datos con los búferes más grandes que XAM acepta (255 KB al recibir,
+ * 63 KB al mandar; los de serie son 16 KB, por eso el FTP de Aurora va lento).
+ *
+ * Disco: las llamadas del kernel con E/S asíncrona (un evento por archivo), para que el disco y la red trabajen a la
+ * vez. Sin libc y sin coma flotante, como todo plugin.
+ */
+#include "xsdk/plugin.h"
+
+#include "ftp.h"
+
+enum {
+    XNCALLER_SYSAPP = 2,
+    AF_INET = 2,
+    SOCK_STREAM = 1,
+    IPPROTO_TCP = 6,
+    SOL_SOCKET = 0xFFFF,
+    SO_REUSEADDR = 0x0004,
+    SO_SNDBUF = 0x1001,
+    SO_RCVBUF = 0x1002,
+    SO_SNDTIMEO = 0x1005,
+    SO_RCVTIMEO = 0x1006,
+    SO_INSECURE = 0x5801,
+    TCP_NODELAY = 0x0001,
+    XNET_STARTUP_BYPASS_SECURITY = 0x01,
+    // Hilos del sistema: siguen vivos aunque el juego cambie, pero solo corren con un hilo de hardware asignado.
+    CREATE_SYSTEM_THREAD = 0x2,
+    HARDWARE_THREAD = 2,
+    THREAD_STACK = 64 * 1024,
+    PAGE = 4096,
+    PATH_MAX_BYTES = 512,
+    PRESENCE_CACHE_MS = 3000,
+};
+
+typedef struct {
+    uint16_t family;
+    uint16_t port;      /* PowerPC es big-endian: el orden de red es el de la consola */
+    uint32_t address;
+    uint8_t zero[8];
+} SocketAddress;
+
+static uint32_t caller = XNCALLER_SYSAPP;
+static bool net_ready;
+
+/* ------------------------------------------------------------------ texto */
+
+static unsigned length_of(const char *text)
+{
+    unsigned n = 0;
+    while (text[n]) ++n;
+    return n;
+}
+
+static bool append(char *out, unsigned *used, unsigned capacity, const char *text)
+{
+    while (*text) {
+        if (*used + 1 >= capacity) return false;
+        out[(*used)++] = *text++;
+    }
+    out[*used] = 0;
+    return true;
+}
+
+static void name_of(ANSI_STRING *name, const char *path)
+{
+    unsigned n = length_of(path);
+    name->length = (uint16_t)n;
+    name->maximum_length = (uint16_t)(n + 1);
+    name->pointer = path;
+}
+
+/* ------------------------------------------------------------------ red */
+
+static void option(Socket s, int32_t level, int32_t name, int32_t value)
+{
+    NetDll_setsockopt(caller, s, level, name, &value, sizeof value);
+}
+
+static bool start_as(uint32_t who)
+{
+    /* 64 sockets TCP, 63 KB de búfer por defecto, sin la seguridad de Xbox Live. Si el sistema ya tenía la red
+       arrancada, se queda con la suya y cada socket se ajusta con setsockopt. */
+    uint8_t params[13] = {13, XNET_STARTUP_BYPASS_SECURITY, 8, 64, 63, 63, 0, 0, 0, 0, 0, 0, 0};
+    uint8_t data[400];
+    NetDll_XNetStartup(who, params);
+    if (NetDll_WSAStartup(who, 0x0202, data) != 0) return false;
+    int32_t probe = NetDll_socket(who, AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (probe < 0) return false;
+    NetDll_closesocket(who, probe);
+    caller = who;
+    return true;
+}
+
+bool net_start(void)
+{
+    if (net_ready) return true;
+    if (!start_as(XNCALLER_SYSAPP) && !start_as(XNCALLER_TITLE)) return false;
+    net_ready = true;
+    xsdk_plugin_log(caller == XNCALLER_SYSAPP ? "Red lista (sistema)" : "Red lista (como juego)");
+    return true;
+}
+
+static Socket new_socket(void)
+{
+    if (!net_start()) return NO_SOCKET;
+    Socket s = NetDll_socket(caller, AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s < 0) {
+        net_ready = false;  /* la próxima vez se arranca de nuevo */
+        return NO_SOCKET;
+    }
+    option(s, SOL_SOCKET, SO_INSECURE, 1);
+    return s;
+}
+
+Socket net_listen(uint16_t port, int backlog)
+{
+    Socket s = new_socket();
+    if (s == NO_SOCKET) return NO_SOCKET;
+    option(s, SOL_SOCKET, SO_REUSEADDR, 1);
+    SocketAddress a = {AF_INET, port, 0, {0}};
+    if (NetDll_bind(caller, s, &a, sizeof a) != 0 || NetDll_listen(caller, s, backlog) != 0) {
+        NetDll_closesocket(caller, s);
+        return NO_SOCKET;
+    }
+    return s;
+}
+
+Socket net_accept(Socket listener, uint32_t *peer)
+{
+    SocketAddress a;
+    int32_t length = sizeof a;
+    Socket s = NetDll_accept(caller, listener, &a, &length);
+    if (s < 0) return NO_SOCKET;
+    *peer = a.address;
+    option(s, SOL_SOCKET, SO_INSECURE, 1);
+    option(s, IPPROTO_TCP, TCP_NODELAY, 1);
+    return s;
+}
+
+bool net_readable(Socket s, uint32_t milliseconds)
+{
+    WSA_FD_SET set;
+    set.count = 1;
+    set.sockets[0] = s;
+    WSA_TIMEVAL wait = {(int32_t)(milliseconds / 1000), (int32_t)(milliseconds % 1000 * 1000)};
+    return NetDll_select(caller, 0, &set, 0, 0, &wait) > 0;
+}
+
+Socket net_connect(uint32_t ip, uint16_t port)
+{
+    Socket s = new_socket();
+    if (s == NO_SOCKET) return NO_SOCKET;
+    SocketAddress a = {AF_INET, port, ip, {0}};
+    if (NetDll_connect(caller, s, &a, sizeof a) != 0) {
+        NetDll_closesocket(caller, s);
+        return NO_SOCKET;
+    }
+    return s;
+}
+
+int net_recv(Socket s, void *buffer, int bytes) { return NetDll_recv(caller, s, buffer, bytes, 0); }
+int net_send(Socket s, const void *buffer, int bytes) { return NetDll_send(caller, s, buffer, bytes, 0); }
+
+bool net_local_ip(Socket s, uint32_t *ip)
+{
+    SocketAddress a;
+    int32_t length = sizeof a;
+    if (NetDll_getsockname(caller, s, &a, &length) != 0) return false;
+    *ip = a.address;
+    return true;
+}
+
+void net_fast(Socket s)
+{
+    option(s, SOL_SOCKET, SO_RCVBUF, 255 * 1024);
+    option(s, SOL_SOCKET, SO_SNDBUF, 255 * 1024);  /* XAM lo deja en 63 KB, lo más que da */
+}
+
+void net_idle_timeout(Socket s, uint32_t milliseconds)
+{
+    option(s, SOL_SOCKET, SO_RCVTIMEO, (int32_t)milliseconds);  /* Winsock: milisegundos */
+    option(s, SOL_SOCKET, SO_SNDTIMEO, (int32_t)milliseconds);
+}
+
+void net_close(Socket s)
+{
+    NetDll_shutdown(caller, s, 2);
+    NetDll_closesocket(caller, s);
+}
+
+static NTSTATUS open_file(HANDLE *handle, const char *path, uint32_t access, uint32_t share, uint32_t disposition,
+    uint32_t options, uint32_t attributes)
+{
+    ANSI_STRING name;
+    name_of(&name, path);
+    OBJECT_ATTRIBUTES object = {0, &name, 0};
+    IO_STATUS_BLOCK io;
+    return NtCreateFile(handle, access, &object, &io, 0, attributes, share, disposition, options);
+}
+
+/* ------------------------------------------------------------------ unidades */
+
+static const char *const drive_names[] = {"Hdd1", "Usb0", "Usb1", "Usb2", "UsbMu0", "UsbMu1", "UsbMu2", "Dvd"};
+static const char *const drive_devices[] = {
+    "\\Device\\Harddisk0\\Partition1",
+    "\\Device\\Mass0",
+    "\\Device\\Mass1",
+    "\\Device\\Mass2",
+    "\\Device\\Mass0PartitionFile\\Storage",
+    "\\Device\\Mass1PartitionFile\\Storage",
+    "\\Device\\Mass2PartitionFile\\Storage",
+    "\\Device\\Cdrom0",
+};
+enum { DRIVES = sizeof drive_names / sizeof *drive_names };
+static bool presence[DRIVES];
+static uint64_t presence_checked[DRIVES];
+
+unsigned drive_count(void) { return DRIVES; }
+const char *drive_name(unsigned d) { return drive_names[d]; }
+bool drive_read_only(unsigned d) { return d == DRIVES - 1; }
+
+bool platform_path(unsigned d, const char *rest, char *out, unsigned capacity)
+{
+    unsigned used = 0;
+    out[0] = 0;
+    if (!append(out, &used, capacity, drive_devices[d]) || !append(out, &used, capacity, "\\")) return false;
+    for (; *rest; ++rest) {
+        if (used + 1 >= capacity) return false;
+        out[used++] = *rest == '/' ? '\\' : *rest;
+    }
+    out[used] = 0;
+    return true;
+}
+
+bool drive_present(unsigned d)
+{
+    uint64_t now = clock_now();
+    if (presence_checked[d] && now - presence_checked[d] < (uint64_t)PRESENCE_CACHE_MS * 10000) return presence[d];
+    /* Se abre la raíz como carpeta: FATX no guarda atributos de la raíz, así que no se le pregunta por ellos. */
+    char root[64];
+    HANDLE handle;
+    presence[d] = platform_path(d, "", root, sizeof root) &&
+        NT_SUCCESS(open_file(&handle, root, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN,
+            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, 0));
+    if (presence[d]) NtClose(handle);
+    presence_checked[d] = now;
+    return presence[d];
+}
+
+/* ------------------------------------------------------------------ archivos */
+
+struct File {
+    HANDLE handle, event;
+    IO_STATUS_BLOCK io;
+    uint64_t offset;
+    NTSTATUS started;
+};
+
+bool fs_info(const char *path, Info *info)
+{
+    ANSI_STRING name;
+    name_of(&name, path);
+    OBJECT_ATTRIBUTES object = {0, &name, 0};
+    FILE_NETWORK_OPEN_INFORMATION data;
+    if (!NT_SUCCESS(NtQueryFullAttributesFile(&object, &data))) return false;
+    info->directory = (data.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    info->size = info->directory ? 0 : data.end_of_file;
+    info->modified = data.last_write_time;
+    return true;
+}
+
+static File *wrap(HANDLE handle)
+{
+    File *f = memory_take(sizeof *f);
+    if (f) {
+        uint8_t *bytes = (uint8_t *)f;
+        for (unsigned i = 0; i < sizeof *f; ++i) bytes[i] = 0;
+        if (NT_SUCCESS(NtCreateEvent(&f->event, 0, NOTIFICATION_EVENT, 0))) {
+            f->handle = handle;
+            return f;
+        }
+        memory_give(f, sizeof *f);
+    }
+    NtClose(handle);
+    return 0;
+}
+
+File *fs_open_read(const char *path, uint64_t *size)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ, FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE, 0)))
+        return 0;
+    FILE_NETWORK_OPEN_INFORMATION data;
+    IO_STATUS_BLOCK io;
+    if (!NT_SUCCESS(NtQueryInformationFile(handle, &io, &data, sizeof data, FILE_NETWORK_OPEN_INFORMATION_CLASS))) {
+        NtClose(handle);
+        return 0;
+    }
+    *size = data.end_of_file;
+    return wrap(handle);
+}
+
+File *fs_open_write(const char *path, bool keep_existing)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, 0,
+            keep_existing ? FILE_OPEN_IF : FILE_OVERWRITE_IF, FILE_NON_DIRECTORY_FILE, FILE_ATTRIBUTE_NORMAL)))
+        return 0;
+    return wrap(handle);
+}
+
+bool fs_start_read(File *f, void *buffer, uint32_t bytes, uint64_t offset)
+{
+    f->offset = offset;
+    f->io.status = STATUS_PENDING;
+    f->io.information = 0;
+    f->started = NtReadFile(f->handle, f->event, 0, 0, &f->io, buffer, bytes, &f->offset);
+    return true;  /* el resultado, bueno o malo, lo da fs_finish */
+}
+
+bool fs_start_write(File *f, const void *buffer, uint32_t bytes, uint64_t offset)
+{
+    f->offset = offset;
+    f->io.status = STATUS_PENDING;
+    f->io.information = 0;
+    f->started = NtWriteFile(f->handle, f->event, 0, 0, &f->io, buffer, bytes, &f->offset);
+    return true;
+}
+
+int64_t fs_finish(File *f)
+{
+    NTSTATUS status = f->started;
+    if (status == STATUS_PENDING) {
+        NtWaitForSingleObjectEx(f->event, USER_MODE, 0, 0);
+        status = f->io.status;
+    } else if (NT_SUCCESS(status)) {
+        status = f->io.status;
+    }
+    if (status == STATUS_END_OF_FILE) return 0;
+    return NT_SUCCESS(status) ? (int64_t)f->io.information : -1;
+}
+
+bool fs_truncate(File *f, uint64_t size)
+{
+    FILE_END_OF_FILE_INFORMATION end = {size};
+    IO_STATUS_BLOCK io;
+    return NT_SUCCESS(NtSetInformationFile(f->handle, &io, &end, sizeof end, FILE_END_OF_FILE_INFORMATION_CLASS));
+}
+
+void fs_close(File *f)
+{
+    NtClose(f->handle);
+    NtClose(f->event);
+    memory_give(f, sizeof *f);
+}
+
+enum { LISTING_BYTES = 8192 - 64 };
+
+struct Directory {
+    HANDLE handle;
+    uint32_t at, end;
+    bool started, finished;
+    uint8_t buffer[LISTING_BYTES] __attribute__((aligned(8)));
+};
+
+Directory *fs_open_directory(const char *path)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_OPEN, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, 0)))
+        return 0;
+    Directory *d = memory_take(sizeof *d);
+    if (!d) {
+        NtClose(handle);
+        return 0;
+    }
+    d->handle = handle;
+    d->at = d->end = 0;
+    d->started = d->finished = false;
+    return d;
+}
+
+bool fs_next(Directory *d, char *name, unsigned capacity, Info *info)
+{
+    for (;;) {
+        if (d->at >= d->end) {
+            if (d->finished) return false;
+            IO_STATUS_BLOCK io;
+            NTSTATUS status = NtQueryDirectoryFile(d->handle, 0, 0, 0, &io,
+                (FILE_DIRECTORY_INFORMATION *)d->buffer, LISTING_BYTES, 0, !d->started);
+            d->started = true;
+            if (!NT_SUCCESS(status) || io.information == 0) {
+                d->finished = true;
+                return false;
+            }
+            d->at = 0;
+            d->end = io.information;
+        }
+        const FILE_DIRECTORY_INFORMATION *e = (const FILE_DIRECTORY_INFORMATION *)(d->buffer + d->at);
+        d->at = e->next_entry_offset ? d->at + e->next_entry_offset : d->end;
+        unsigned n = e->file_name_length;
+        if (!n || (n == 1 && e->file_name[0] == '.') || (n == 2 && e->file_name[0] == '.' && e->file_name[1] == '.'))
+            continue;
+        if (n + 1 > capacity) n = capacity - 1;
+        for (unsigned i = 0; i < n; ++i) name[i] = e->file_name[i];
+        name[n] = 0;
+        info->directory = (e->attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        info->size = info->directory ? 0 : e->end_of_file;
+        info->modified = e->last_write_time;
+        return true;
+    }
+}
+
+void fs_close_directory(Directory *d)
+{
+    NtClose(d->handle);
+    memory_give(d, sizeof *d);
+}
+
+bool fs_make_directory(const char *path)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ, FILE_CREATE,
+            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, FILE_ATTRIBUTE_DIRECTORY)))
+        return false;
+    NtClose(handle);
+    return true;
+}
+
+bool fs_remove(const char *path, bool directory)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, DELETE | SYNCHRONIZE, 0, FILE_OPEN,
+            (directory ? FILE_DIRECTORY_FILE : FILE_NON_DIRECTORY_FILE) | FILE_SYNCHRONOUS_IO_NONALERT, 0)))
+        return false;
+    FILE_DISPOSITION_INFORMATION gone = {1};
+    IO_STATUS_BLOCK io;
+    NTSTATUS status = NtSetInformationFile(handle, &io, &gone, sizeof gone, FILE_DISPOSITION_INFORMATION_CLASS);
+    NtClose(handle);
+    return NT_SUCCESS(status);
+}
+
+bool fs_rename(const char *from, const char *to)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, from, DELETE | SYNCHRONIZE, 0, FILE_OPEN, FILE_SYNCHRONOUS_IO_NONALERT, 0)))
+        return false;
+    FILE_RENAME_INFORMATION rename;
+    rename.replace_if_exists = 1;
+    rename.root_directory = 0;
+    name_of(&rename.name, to);
+    IO_STATUS_BLOCK io;
+    NTSTATUS status = NtSetInformationFile(handle, &io, &rename, sizeof rename, FILE_RENAME_INFORMATION_CLASS);
+    NtClose(handle);
+    return NT_SUCCESS(status);
+}
+
+/* ------------------------------------------------------------------ memoria, hilos, reloj */
+
+/* Memoria física, como la toma el módulo exFAT de xsdk desde su plugin: no depende del juego que esté corriendo. */
+void *memory_take(uint32_t bytes)
+{
+    return MmAllocatePhysicalMemoryEx(0, (bytes + PAGE - 1) & ~(uint32_t)(PAGE - 1), PAGE_READWRITE, 0, 0xFFFFFFFF,
+        PAGE);
+}
+
+void memory_give(void *block, uint32_t bytes)
+{
+    (void)bytes;
+    if (block) MmFreePhysicalMemory(0, block);
+}
+
+typedef struct {
+    void (*entry)(void *);
+    void *context;
+} Start;
+
+static uint32_t thread_entry(void *parameter)
+{
+    Start start = *(Start *)parameter;
+    memory_give(parameter, sizeof start);
+    start.entry(start.context);
+    ExTerminateThread(0);
+    return 0;
+}
+
+bool thread_start(void (*entry)(void *), void *context)
+{
+    Start *start = memory_take(sizeof *start);
+    if (!start) return false;
+    start->entry = entry;
+    start->context = context;
+    HANDLE thread;
+    uint32_t id;
+    const uint32_t flags = CREATE_SYSTEM_THREAD | (1u << HARDWARE_THREAD) << 24;
+    if (!NT_SUCCESS(ExCreateThread(&thread, THREAD_STACK, &id, 0, (void *)thread_entry, start, flags))) {
+        memory_give(start, sizeof *start);
+        return false;
+    }
+    NtClose(thread);
+    return true;
+}
+
+void thread_sleep(uint32_t milliseconds)
+{
+    int64_t interval = -(int64_t)milliseconds * 10000;
+    KeDelayExecutionThread(KERNEL_MODE, 0, &interval);
+}
+
+uint64_t clock_now(void)
+{
+    uint64_t now;
+    KeQuerySystemTime(&now);
+    return now;
+}
+
+struct Lock {
+    RTL_CRITICAL_SECTION section;
+};
+
+Lock *lock_new(void)
+{
+    Lock *lock = memory_take(sizeof *lock);
+    if (lock) RtlInitializeCriticalSection(&lock->section);
+    return lock;
+}
+
+void lock_take(Lock *lock) { RtlEnterCriticalSection(&lock->section); }
+void lock_give(Lock *lock) { RtlLeaveCriticalSection(&lock->section); }
+void log_line(const char *text) { xsdk_plugin_log("%s", text); }
+
+/* ------------------------------------------------------------------ arranque */
+
+static char folder[PATH_MAX_BYTES], ini_path[PATH_MAX_BYTES], log_path[PATH_MAX_BYTES];
+
+/* La carpeta del plugin, de la ruta con que Dash Launch lo cargó; ahí van ftp.ini y ftp360.log. */
+static void plugin_folder(HANDLE module)
+{
+    const LDR_DATA_TABLE_ENTRY *entry = (const LDR_DATA_TABLE_ENTRY *)(uintptr_t)module;
+    unsigned bytes = entry->full_dll_name[0] >> 16;
+    const uint16_t *wide = (const uint16_t *)(uintptr_t)entry->full_dll_name[1];
+    unsigned used = 0, slash = 0;
+    folder[0] = 0;
+    if (!wide || !bytes) return;
+    for (unsigned i = 0; i < bytes / 2 && used + 1 < sizeof folder; ++i) {
+        char c = wide[i] < 128 ? (char)wide[i] : '_';
+        folder[used++] = c;
+        if (c == '\\') slash = used;
+    }
+    folder[slash] = 0;
+    if (folder[0] != '\\') folder[0] = 0;  /* solo rutas de dispositivo («\Device\...») */
+}
+
+static bool read_ini(const char *path)
+{
+    HANDLE handle;
+    if (!NT_SUCCESS(open_file(&handle, path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ, FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, 0)))
+        return false;
+    static char text[4096];
+    IO_STATUS_BLOCK io;
+    uint64_t offset = 0;
+    NTSTATUS status = NtReadFile(handle, 0, 0, 0, &io, text, sizeof text - 1, &offset);
+    NtClose(handle);
+    if (!NT_SUCCESS(status)) return false;
+    text[io.information < sizeof text ? io.information : sizeof text - 1] = 0;
+    ftp_config_text(text);
+    return true;
+}
+
+static bool try_folder(const char *base)
+{
+    unsigned used = 0;
+    ini_path[0] = 0;
+    if (!*base || !append(ini_path, &used, sizeof ini_path, base) ||
+        (ini_path[used - 1] != '\\' && !append(ini_path, &used, sizeof ini_path, "\\")) ||
+        !append(ini_path, &used, sizeof ini_path, "ftp.ini") || !read_ini(ini_path))
+        return false;
+    used = 0;
+    append(log_path, &used, sizeof log_path, ini_path);
+    log_path[used - 3] = 0;  /* «ftp.ini» -> «ftp.» */
+    used -= 3;
+    append(log_path, &used, sizeof log_path, "log");
+    return true;
+}
+
+void plugin_main(HANDLE module)
+{
+    static const char *const fallbacks[] = {
+        "\\Device\\Harddisk0\\Partition1",
+        "\\Device\\Harddisk0\\Partition1\\Plugins",
+        "\\Device\\Mass0",
+        "\\Device\\Mass0\\Plugins",
+        "\\Device\\Mass1",
+        "\\Device\\Mass1\\Plugins",
+    };
+    plugin_folder(module);
+    /* Al prender la consola los USB tardan en aparecer: se busca el ftp.ini hasta 20 s. */
+    bool found = false;
+    for (unsigned tries = 0; tries < 10 && !found; ++tries) {
+        found = try_folder(folder);
+        for (unsigned i = 0; i < sizeof fallbacks / sizeof *fallbacks && !found; ++i) found = try_folder(fallbacks[i]);
+        if (!found) thread_sleep(2000);
+    }
+    if (!found) {
+        unsigned used = 0;
+        append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
+    }
+    xsdk_plugin_log_open(log_path);
+    xsdk_plugin_log(found ? "FTP 360 V1.0: configuracion de %s" : "FTP 360 V1.0: sin ftp.ini%s, usuario y clave xbox",
+        found ? ini_path : "");
+    ftp_serve();
+}

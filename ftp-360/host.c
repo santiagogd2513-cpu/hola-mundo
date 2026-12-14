@@ -1,0 +1,285 @@
+/*
+ * La plataforma en Linux, solo para probar el protocolo con clientes FTP de verdad.
+ * Uso: ftp-host <carpeta> [ftp.ini]. Dentro de la carpeta, cada subcarpeta Hdd1, Usb0, Usb1, Usb2 y Dvd es una unidad
+ * (Dvd es de solo lectura, como en la consola).
+ */
+#define _GNU_SOURCE
+#include "ftp.h"
+
+#include <arpa/inet.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+static const char *root;
+static const char *const names[] = {"Hdd1", "Usb0", "Usb1", "Usb2", "Dvd"};
+
+bool net_start(void) { return true; }
+
+Socket net_listen(uint16_t port, int backlog)
+{
+    int s = socket(AF_INET, SOCK_STREAM, 0), one = 1;
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port)};
+    setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    if (bind(s, (void *)&a, sizeof a) || listen(s, backlog)) {
+        close(s);
+        return NO_SOCKET;
+    }
+    return s;
+}
+
+Socket net_accept(Socket listener, uint32_t *peer)
+{
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    int s = accept(listener, (void *)&a, &n);
+    if (s >= 0) *peer = ntohl(a.sin_addr.s_addr);
+    return s < 0 ? NO_SOCKET : s;
+}
+
+bool net_readable(Socket s, uint32_t ms)
+{
+    struct pollfd p = {.fd = s, .events = POLLIN};
+    return poll(&p, 1, (int)ms) > 0;
+}
+
+Socket net_connect(uint32_t ip, uint16_t port)
+{
+    int s = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = htonl(ip)};
+    if (connect(s, (void *)&a, sizeof a)) {
+        close(s);
+        return NO_SOCKET;
+    }
+    return s;
+}
+
+int net_recv(Socket s, void *b, int n) { return (int)recv(s, b, (size_t)n, 0); }
+int net_send(Socket s, const void *b, int n) { return (int)send(s, b, (size_t)n, MSG_NOSIGNAL); }
+
+bool net_local_ip(Socket s, uint32_t *ip)
+{
+    struct sockaddr_in a;
+    socklen_t n = sizeof a;
+    if (getsockname(s, (void *)&a, &n)) return false;
+    *ip = ntohl(a.sin_addr.s_addr);
+    return true;
+}
+
+void net_fast(Socket s)
+{
+    int size = 255 * 1024;
+    setsockopt(s, SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+}
+
+void net_idle_timeout(Socket s, uint32_t ms)
+{
+    struct timeval t = {ms / 1000, (ms % 1000) * 1000};
+    setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+}
+
+void net_close(Socket s) { close(s); }
+
+unsigned drive_count(void) { return 5; }
+const char *drive_name(unsigned d) { return names[d]; }
+bool drive_read_only(unsigned d) { return d == 4; }
+
+bool drive_present(unsigned d)
+{
+    char p[1024];
+    struct stat st;
+    snprintf(p, sizeof p, "%s/%s", root, names[d]);
+    return !stat(p, &st) && S_ISDIR(st.st_mode);
+}
+
+bool platform_path(unsigned d, const char *rest, char *out, unsigned cap)
+{
+    return (unsigned)snprintf(out, cap, "%s/%s/%s", root, names[d], rest) < cap;
+}
+
+static uint64_t to_nt(time_t t) { return ((uint64_t)t + 11644473600ull) * 10000000ull; }
+
+static void fill(const struct stat *st, Info *info)
+{
+    info->size = (uint64_t)st->st_size;
+    info->modified = to_nt(st->st_mtime);
+    info->directory = S_ISDIR(st->st_mode);
+}
+
+bool fs_info(const char *path, Info *info)
+{
+    struct stat st;
+    if (stat(path, &st)) return false;
+    fill(&st, info);
+    return true;
+}
+
+/* El «asíncrono» de Linux es síncrono: basta para probar el protocolo. */
+struct File {
+    int fd;
+    int64_t result;
+};
+
+static File *wrap(int fd)
+{
+    if (fd < 0) return 0;
+    File *f = calloc(1, sizeof *f);
+    f->fd = fd;
+    return f;
+}
+
+File *fs_open_read(const char *path, uint64_t *size)
+{
+    struct stat st;
+    if (stat(path, &st) || S_ISDIR(st.st_mode)) return 0;
+    *size = (uint64_t)st.st_size;
+    return wrap(open(path, O_RDONLY));
+}
+
+File *fs_open_write(const char *path, bool keep)
+{
+    return wrap(open(path, O_WRONLY | O_CREAT | (keep ? 0 : O_TRUNC), 0644));
+}
+
+bool fs_start_read(File *f, void *b, uint32_t n, uint64_t at)
+{
+    f->result = pread(f->fd, b, n, (off_t)at);
+    return true;
+}
+
+bool fs_start_write(File *f, const void *b, uint32_t n, uint64_t at)
+{
+    f->result = pwrite(f->fd, b, n, (off_t)at) == (ssize_t)n ? (int64_t)n : -1;
+    return true;
+}
+
+int64_t fs_finish(File *f) { return f->result; }
+bool fs_truncate(File *f, uint64_t size) { return !ftruncate(f->fd, (off_t)size); }
+
+void fs_close(File *f)
+{
+    close(f->fd);
+    free(f);
+}
+
+struct Directory {
+    DIR *dir;
+    char path[1024];
+};
+
+Directory *fs_open_directory(const char *path)
+{
+    DIR *dir = opendir(path);
+    if (!dir) return 0;
+    Directory *d = calloc(1, sizeof *d);
+    d->dir = dir;
+    snprintf(d->path, sizeof d->path, "%s", path);
+    return d;
+}
+
+bool fs_next(Directory *d, char *name, unsigned cap, Info *info)
+{
+    struct dirent *e;
+    while ((e = readdir(d->dir))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char p[2048];
+        struct stat st;
+        snprintf(p, sizeof p, "%s/%s", d->path, e->d_name);
+        if (stat(p, &st)) continue;
+        fill(&st, info);
+        snprintf(name, cap, "%s", e->d_name);
+        return true;
+    }
+    return false;
+}
+
+void fs_close_directory(Directory *d)
+{
+    closedir(d->dir);
+    free(d);
+}
+
+bool fs_make_directory(const char *path) { return !mkdir(path, 0755); }
+bool fs_remove(const char *path, bool dir) { return dir ? !rmdir(path) : !unlink(path); }
+bool fs_rename(const char *from, const char *to) { return !rename(from, to); }
+
+void *memory_take(uint32_t n) { return malloc(n); }
+void memory_give(void *b, uint32_t n) { (void)n; free(b); }
+
+typedef struct {
+    void (*entry)(void *);
+    void *context;
+} Start;
+
+static void *trampoline(void *p)
+{
+    Start s = *(Start *)p;
+    free(p);
+    s.entry(s.context);
+    return 0;
+}
+
+bool thread_start(void (*entry)(void *), void *context)
+{
+    Start *s = malloc(sizeof *s);
+    s->entry = entry;
+    s->context = context;
+    pthread_t t;
+    if (pthread_create(&t, 0, trampoline, s)) {
+        free(s);
+        return false;
+    }
+    pthread_detach(t);
+    return true;
+}
+
+void thread_sleep(uint32_t ms) { usleep(ms * 1000); }
+uint64_t clock_now(void) { return to_nt(time(0)); }
+
+struct Lock {
+    pthread_mutex_t m;
+};
+
+Lock *lock_new(void)
+{
+    Lock *l = calloc(1, sizeof *l);
+    pthread_mutex_init(&l->m, 0);
+    return l;
+}
+
+void lock_take(Lock *l) { pthread_mutex_lock(&l->m); }
+void lock_give(Lock *l) { pthread_mutex_unlock(&l->m); }
+void log_line(const char *text) { fprintf(stderr, "%s\n", text); }
+
+int main(int argc, char **argv)
+{
+    if (argc < 2) {
+        fprintf(stderr, "uso: %s <carpeta> [ftp.ini]\n", argv[0]);
+        return 2;
+    }
+    signal(SIGPIPE, SIG_IGN);
+    root = argv[1];
+    if (argc > 2) {
+        FILE *f = fopen(argv[2], "rb");
+        if (f) {
+            static char text[4096];
+            text[fread(text, 1, sizeof text - 1, f)] = 0;
+            fclose(f);
+            ftp_config_text(text);
+        }
+    }
+    ftp_serve();
+}

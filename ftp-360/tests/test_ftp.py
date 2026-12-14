@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Pruebas del protocolo con ftplib contra la versión de Linux (build/ftp-host)."""
+import ftplib
+import hashlib
+import io
+import os
+import random
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SERVER = os.path.join(HERE, '..', 'build', 'ftp-host')
+PORT = 25565 + random.randint(1000, 20000)
+
+
+def wait_port(port):
+    for _ in range(100):
+        try:
+            socket.create_connection(('127.0.0.1', port), 0.2).close()
+            return
+        except OSError:
+            time.sleep(0.05)
+    raise RuntimeError('el servidor no abrió el puerto')
+
+
+def login(user='yo', password='clave', passive=True):
+    f = ftplib.FTP()
+    f.connect('127.0.0.1', PORT, timeout=20)
+    f.login(user, password)
+    f.set_pasv(passive)
+    return f
+
+
+def main():
+    root = tempfile.mkdtemp()
+    for d in ('Hdd1', 'Usb0', 'Dvd'):
+        os.mkdir(os.path.join(root, d))
+    with open(os.path.join(root, 'Dvd', 'default.xex'), 'wb') as f:
+        f.write(b'x' * 1000)
+    ini = os.path.join(root, 'ftp.ini')
+    with open(ini, 'w') as f:
+        f.write('[ftp]\nusuario=yo\ncontraseña=clave\npuerto=%d\nsolo_lectura=0\n' % PORT)
+    server = subprocess.Popen([SERVER, root, ini])
+    failures = []
+
+    def check(name, condition):
+        print(('ok   ' if condition else 'FALLA ') + name)
+        if not condition:
+            failures.append(name)
+
+    try:
+        wait_port(PORT)
+        try:
+            login(password='mala')
+            check('contraseña mala rechazada', False)
+        except ftplib.error_perm:
+            check('contraseña mala rechazada', True)
+
+        f = login()
+        check('raíz lista unidades', sorted(f.nlst()) == ['Dvd', 'Hdd1', 'Usb0'])
+        lines = []
+        f.retrlines('LIST', lines.append)
+        check('LIST de raíz estilo unix', all(l.startswith('drwxr-xr-x') for l in lines) and len(lines) == 3)
+
+        data = os.urandom(23 * 1024 * 1024 + 12345)
+        start = time.time()
+        f.storbinary('STOR /Hdd1/grande.bin', io.BytesIO(data), 1 << 20)
+        up = time.time() - start
+        check('STOR grande', open(os.path.join(root, 'Hdd1', 'grande.bin'), 'rb').read() == data)
+        out = io.BytesIO()
+        start = time.time()
+        f.retrbinary('RETR /Hdd1/grande.bin', out.write, 1 << 20)
+        down = time.time() - start
+        check('RETR grande', out.getvalue() == data)
+        print('     (local: subida %.0f MB/s, bajada %.0f MB/s)' % (len(data) / up / 1e6, len(data) / down / 1e6))
+        check('SIZE', f.size('/Hdd1/grande.bin') == len(data))
+        check('MDTM', f.sendcmd('MDTM /Hdd1/grande.bin').startswith('213 20'))
+
+        out = io.BytesIO()
+        f.retrbinary('RETR /Hdd1/grande.bin', out.write, rest=1000000)
+        check('REST + RETR', out.getvalue() == data[1000000:])
+
+        f.storbinary('STOR /Hdd1/parcial.bin', io.BytesIO(data[:500000]))
+        f.storbinary('STOR /Hdd1/parcial.bin', io.BytesIO(data[500000:900000]), rest=500000)
+        check('REST + STOR (reanudar subida)',
+              open(os.path.join(root, 'Hdd1', 'parcial.bin'), 'rb').read() == data[:900000])
+        f.storbinary('APPE /Hdd1/parcial.bin', io.BytesIO(b'fin'))
+        check('APPE', open(os.path.join(root, 'Hdd1', 'parcial.bin'), 'rb').read() == data[:900000] + b'fin')
+        f.storbinary('STOR /Hdd1/parcial.bin', io.BytesIO(b'corto'))
+        check('STOR recorta lo viejo', open(os.path.join(root, 'Hdd1', 'parcial.bin'), 'rb').read() == b'corto')
+
+        f.cwd('/Hdd1')
+        f.mkd('Juegos')
+        f.cwd('Juegos')
+        check('PWD', f.pwd() == '/Hdd1/Juegos')
+        f.storbinary('STOR nombre con espacios ñ.txt', io.BytesIO(b'hola'))
+        check('nombre con espacios y ñ', os.path.exists(os.path.join(root, 'Hdd1', 'Juegos', 'nombre con espacios ñ.txt')))
+        f.cwd('..')
+        check('CWD ..', f.pwd() == '/Hdd1')
+        f.cwd('../../..')
+        check('no sale de la raíz', f.pwd() == '/')
+        f.cwd('/Hdd1')
+        lines = []
+        f.retrlines('LIST -la /Hdd1', lines.append)
+        names = sorted(l.split(None, 8)[8] for l in lines)
+        check('LIST -la ruta', names == ['Juegos', 'grande.bin', 'parcial.bin'])
+        check('LIST tamaño', any(l.startswith('-rw-r--r--') and (' %d ' % len(data)) in l for l in lines))
+        entries = dict(f.mlsd('/Hdd1'))
+        check('MLSD', entries['Juegos']['type'] == 'dir' and entries['grande.bin']['size'] == str(len(data)))
+
+        f.rename('/Hdd1/Juegos/nombre con espacios ñ.txt', '/Hdd1/movido.txt')
+        check('RNFR/RNTO', os.path.exists(os.path.join(root, 'Hdd1', 'movido.txt')))
+        f.delete('/Hdd1/movido.txt')
+        check('DELE', not os.path.exists(os.path.join(root, 'Hdd1', 'movido.txt')))
+        f.rmd('/Hdd1/Juegos')
+        check('RMD', not os.path.exists(os.path.join(root, 'Hdd1', 'Juegos')))
+
+        try:
+            f.storbinary('STOR /Dvd/x.bin', io.BytesIO(b'no'))
+            check('Dvd de solo lectura', False)
+        except ftplib.error_perm:
+            check('Dvd de solo lectura', True)
+        out = io.BytesIO()
+        f.retrbinary('RETR /Dvd/default.xex', out.write)
+        check('leer del Dvd', out.getvalue() == b'x' * 1000)
+        try:
+            f.retrbinary('RETR /Hdd1/no-existe', out.write)
+            check('archivo que no existe', False)
+        except ftplib.error_perm:
+            check('archivo que no existe', True)
+
+        f.sendcmd('EPSV')  # EPSV suelto, luego el modo activo
+        f2 = login(passive=False)
+        out = io.BytesIO()
+        f2.retrbinary('RETR /Dvd/default.xex', out.write)
+        check('modo activo (PORT)', out.getvalue() == b'x' * 1000)
+        f2.quit()
+
+        # Varios clientes a la vez.
+        digest = hashlib.md5(data).hexdigest()
+        results = []
+
+        def worker():
+            g = login()
+            buf = io.BytesIO()
+            g.retrbinary('RETR /Hdd1/grande.bin', buf.write, 1 << 20)
+            results.append(hashlib.md5(buf.getvalue()).hexdigest() == digest)
+            g.quit()
+
+        threads = [threading.Thread(target=worker) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        check('6 clientes a la vez', results == [True] * 6)
+
+        # Cliente que se corta a mitad de una bajada: el servidor sigue vivo.
+        g = login()
+        conn = g.transfercmd('RETR /Hdd1/grande.bin')
+        conn.recv(1000)
+        conn.close()
+        g.sock.close()
+        time.sleep(0.5)
+        h = login()
+        check('sigue vivo tras un corte', h.size('/Hdd1/grande.bin') == len(data))
+        h.quit()
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
+        shutil.rmtree(root)
+    print('%d fallas' % len(failures))
+    sys.exit(1 if failures else 0)
+
+
+main()

@@ -1,0 +1,45 @@
+# FTP 360
+
+Plugin de Dash Launch (Xbox 360 RGH) que deja un servidor FTP siempre activo en el puerto 25565, también dentro de
+los juegos.
+
+## Instalar
+
+1. Copia `FTP360-V1.0.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
+2. Edita `ftp.ini`: pon tu usuario y contraseña.
+3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V1.0.xex`.
+4. Reinicia la consola. Conéctate con tu cliente FTP a la IP de la consola, puerto 25565, modo pasivo.
+
+**No abras el puerto 25565 en el router**: es solo para tu red de la casa.
+
+Para quitarlo: primero borra la línea de `launch.ini` y reinicia; después borra el `.xex` (borrarlo mientras está
+cargado congela la consola).
+
+## Qué ves
+
+En `/` salen las unidades conectadas: `Hdd1`, `Usb0`-`Usb2`, `UsbMu0`-`UsbMu2` y `Dvd` (solo lectura). La memoria
+flash no se muestra.
+
+Órdenes: USER, PASS, LIST (acepta `-la`), NLST, MLSD, MLST, SIZE, MDTM, RETR, STOR, APPE, REST (reanudar en ambos
+sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT.
+Hasta 8 conexiones a la vez.
+
+## Por qué va más rápido que el de Aurora
+
+- Sockets de datos con 255 KB de búfer al recibir y 63 KB al mandar (XAM da 16 KB si no se pide más).
+- Dos búferes de 256 KB por transferencia: el disco lee o escribe uno mientras la red mueve el otro.
+- Si la consola anda corta de memoria (con un juego pesado), baja a búferes de 128, 64 o 32 KB en vez de fallar.
+
+## Archivos
+
+- `ftp.c`: el protocolo, sin biblioteca de C.
+- `xbox.c`: red de XAM, disco del kernel, hilos del sistema. El log queda en `ftp.log` junto al `ftp.ini`.
+- `host.c` y `tests/test_ftp.py`: la misma lógica en Linux, probada con `ftplib` (`make test`).
+
+## Compilar
+
+```
+PATH=$HOME/xsdk-gcc/bin:$PATH make XSDK_DIR=/ruta/a/xsdk XSDK_TOOLCHAIN=$HOME/xsdk-gcc
+```
+
+Base del plugin 0x91500000, límite 0x91540000: no choca con LSZ (0x91540000) ni con Aether (0x91600000).
