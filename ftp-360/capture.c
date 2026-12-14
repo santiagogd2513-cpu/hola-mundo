@@ -81,33 +81,12 @@ static bool free_name(char *path, unsigned capacity)
     return false;
 }
 
-bool capture_save(const Screen *screen, char *path, unsigned capacity)
+static void write_header(uint8_t *header, uint32_t width, uint32_t height, uint32_t row_bytes)
 {
-    uint32_t width = screen->width, height = screen->height;
-    uint32_t row_bytes = (width * 3 + 3) & ~3u;
-    if (!width || !height || width > screen->pitch || !free_name(path, capacity)) return false;
-
-    /* Lo ideal es copiar la pantalla entera de una (sale sin cortes aunque el juego siga moviéndose); si la consola
-       no tiene 2.7 MB libres, va por pedazos. */
-    uint64_t total = capture_bytes(width, height);
-    uint32_t chunk = (uint32_t)total;
-    uint8_t *buffer = memory_take(chunk);
-    if (!buffer) {
-        chunk = SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
-        buffer = memory_take(chunk);
-        if (!buffer) return false;
-    }
-    File *file = fs_open_write(path, false);
-    if (!file) {
-        memory_give(buffer, chunk);
-        return false;
-    }
-
-    uint8_t *header = buffer;
     for (unsigned i = 0; i < HEADER_BYTES; ++i) header[i] = 0;
     header[0] = 'B';
     header[1] = 'M';
-    put32(header + 2, (uint32_t)total);
+    put32(header + 2, (uint32_t)capture_bytes(width, height));
     put32(header + 10, HEADER_BYTES);
     put32(header + 14, 40);
     put32(header + 18, width);
@@ -117,33 +96,117 @@ bool capture_save(const Screen *screen, char *path, unsigned capacity)
     put32(header + 34, row_bytes * height);
     put32(header + 38, 2835);     /* 72 ppp */
     put32(header + 42, 2835);
+}
 
-    uint32_t used = HEADER_BYTES;
-    uint64_t offset = 0;
-    bool ok = true;
-    for (uint32_t row = 0; row < height && ok; ++row) {
-        uint32_t y = height - 1 - row;
-        uint8_t *out = buffer + used;
-        for (uint32_t x = 0; x < width; ++x) {
-            uint32_t index = screen->tiled ? tiled_index(x, y, screen->pitch) : y * screen->pitch + x;
-            const uint8_t *pixel = screen->pixels + (uint64_t)index * 4;
-            /* La pantalla guarda cada palabra como B, G, R, A, el mismo orden de un BMP. */
-            out[0] = pixel[screen->blue];
-            out[1] = pixel[screen->green];
-            out[2] = pixel[screen->red];
-            out += 3;
+/* Una fila de la pantalla a una fila del BMP. La pantalla guarda cada punto como B, G, R, A. */
+static void convert_row(const Screen *screen, uint32_t y, uint8_t *out, uint32_t row_bytes)
+{
+    for (uint32_t x = 0; x < screen->width; ++x) {
+        uint32_t index = screen->tiled ? tiled_index(x, y, screen->pitch) : y * screen->pitch + x;
+        const uint8_t *pixel = screen->pixels + (uint64_t)index * 4;
+        out[0] = pixel[screen->blue];
+        out[1] = pixel[screen->green];
+        out[2] = pixel[screen->red];
+        out += 3;
+    }
+    for (uint32_t pad = screen->width * 3; pad < row_bytes; ++pad) *out++ = 0;
+}
+
+static bool showing(const Screen *screen)
+{
+    return !screen->shown || screen->shown() == screen->address;
+}
+
+enum { STRIPE_ROWS = 32, MAX_STRIPES = 4096 / STRIPE_ROWS, WAIT_LIMIT_MS = 1500 };
+
+/*
+ * Los juegos alternan dos o tres imágenes: la tele muestra una mientras el juego dibuja en otra. Una imagen solo se
+ * puede leer entera mientras está en la tele, y leerla toda tarda más que un cuadro. Así que se lee por franjas de 32
+ * filas, y cada franja vale solo si la imagen siguió en la tele de principio a fin; si no, se repite la próxima vez
+ * que vuelva. Con el juego en pausa todas las vueltas muestran lo mismo; en movimiento pueden quedar costuras
+ * pequeñas entre franjas de cuadros distintos, pero no basura.
+ * Devuelve cuántas franjas hubo que leer sin esa garantía (0 es una captura limpia).
+ */
+static uint32_t read_stripes(const Screen *screen, uint8_t *rows, uint32_t row_bytes)
+{
+    uint32_t height = screen->height, stripes = (height + STRIPE_ROWS - 1) / STRIPE_ROWS, left = stripes;
+    bool done[MAX_STRIPES];
+    for (uint32_t i = 0; i < stripes; ++i) done[i] = false;
+    uint64_t last_seen = clock_now();
+    while (left) {
+        bool progress = false;
+        for (uint32_t stripe = 0; stripe < stripes; ++stripe) {
+            if (done[stripe] || !showing(screen)) continue;
+            uint32_t first = stripe * STRIPE_ROWS, end = first + STRIPE_ROWS < height ? first + STRIPE_ROWS : height;
+            for (uint32_t y = first; y < end; ++y)
+                convert_row(screen, y, rows + (uint64_t)(height - 1 - y) * row_bytes, row_bytes);
+            if (!showing(screen)) continue;  /* el juego la cambió a mitad: no vale */
+            done[stripe] = true;
+            --left;
+            progress = true;
         }
-        for (uint32_t pad = width * 3; pad < row_bytes; ++pad) *out++ = 0;
-        used += row_bytes;
-        if (used + row_bytes > chunk || row + 1 == height) {
-            ok = fs_start_write(file, buffer, used, offset) && fs_finish(file) == (int64_t)used;
-            offset += used;
-            used = 0;
+        if (progress) {
+            last_seen = clock_now();
+        } else if (clock_now() - last_seen > (uint64_t)WAIT_LIMIT_MS * 10000) {
+            /* Esa imagen no volvió a la tele (cambió de modo, o el juego dejó de usarla): lo que falte se lee así. */
+            uint32_t forced = 0;
+            for (uint32_t stripe = 0; stripe < stripes; ++stripe) {
+                if (done[stripe]) continue;
+                uint32_t first = stripe * STRIPE_ROWS, end = first + STRIPE_ROWS < height ? first + STRIPE_ROWS : height;
+                for (uint32_t y = first; y < end; ++y)
+                    convert_row(screen, y, rows + (uint64_t)(height - 1 - y) * row_bytes, row_bytes);
+                ++forced;
+            }
+            return forced;
+        } else {
+            thread_sleep(1);
         }
     }
-    if (ok) fs_truncate(file, offset);
+    return 0;
+}
+
+bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t *unsure)
+{
+    uint32_t width = screen->width, height = screen->height;
+    uint32_t row_bytes = (width * 3 + 3) & ~3u;
+    *unsure = 0;
+    if (!width || !height || width > screen->pitch || height > MAX_STRIPES * STRIPE_ROWS ||
+        !free_name(path, capacity))
+        return false;
+    uint32_t total = (uint32_t)capture_bytes(width, height);
+    File *file = fs_open_write(path, false);
+    if (!file) return false;
+    bool ok;
+    uint8_t *image = memory_take(total);
+    if (image) {
+        /* La imagen entera en memoria: se arma por franjas y se escribe de una. */
+        write_header(image, width, height, row_bytes);
+        *unsure = read_stripes(screen, image + HEADER_BYTES, row_bytes);
+        ok = fs_start_write(file, image, total, 0) && fs_finish(file) == (int64_t)total;
+        memory_give(image, total);
+    } else {
+        /* Sin 2.7 MB libres: por pedazos, de abajo hacia arriba, sin poder esperar a la tele (puede salir con
+           franjas si el juego se está moviendo). */
+        uint32_t chunk = SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
+        uint8_t *buffer = memory_take(chunk);
+        ok = buffer != 0;
+        *unsure = height;
+        uint32_t used = HEADER_BYTES;
+        uint64_t offset = 0;
+        if (buffer) write_header(buffer, width, height, row_bytes);
+        for (uint32_t row = 0; row < height && ok; ++row) {
+            convert_row(screen, height - 1 - row, buffer + used, row_bytes);
+            used += row_bytes;
+            if (used + row_bytes > chunk || row + 1 == height) {
+                ok = fs_start_write(file, buffer, used, offset) && fs_finish(file) == (int64_t)used;
+                offset += used;
+                used = 0;
+            }
+        }
+        if (buffer) memory_give(buffer, chunk);
+    }
+    if (ok) fs_truncate(file, total);
     fs_close(file);
-    memory_give(buffer, chunk);
     if (!ok) fs_remove(path, false);
     return ok;
 }

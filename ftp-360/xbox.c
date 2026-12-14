@@ -516,6 +516,8 @@ static const uint8_t *map_surface(uint32_t address, uint32_t bytes)
     return 0;
 }
 
+static uint32_t shown_address(void) { return gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS]; }
+
 bool screen_capture(bool tiled, char *path, unsigned capacity)
 {
     Surface s;
@@ -531,9 +533,16 @@ bool screen_capture(bool tiled, char *path, unsigned capacity)
         (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch, (unsigned)s.control, tiled ? "baldosas" : "lineal",
         (unsigned)(uintptr_t)pixels);
     if (!pixels) return false;
-    Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2};
-    bool ok = capture_save(&screen, path, capacity);
-    xsdk_plugin_log(ok ? "Captura guardada en %s" : "Captura: no se pudo guardar%s", ok ? path : "");
+    Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2, s.address, shown_address};
+    uint64_t started = clock_now();
+    uint32_t unsure = 0;
+    bool ok = capture_save(&screen, path, capacity, &unsure);
+    uint32_t ms = (uint32_t)((clock_now() - started) / 10000);
+    if (ok)
+        xsdk_plugin_log("Captura guardada en %s (%u ms, %u franjas sin garantia)", path, (unsigned)ms,
+            (unsigned)unsure);
+    else
+        xsdk_plugin_log("Captura: no se pudo guardar");
     return ok;
 }
 
@@ -689,7 +698,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.1: configuracion de %s" : "FTP 360 V1.1: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.2: configuracion de %s" : "FTP 360 V1.2: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

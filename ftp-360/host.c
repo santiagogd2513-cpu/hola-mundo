@@ -269,24 +269,63 @@ void log_line(const char *text) { fprintf(stderr, "%s\n", text); }
 enum { FAKE_W = 1280, FAKE_H = 720 };
 static uint8_t fake_screen[FAKE_W * ((FAKE_H + 31) & ~31) * 4];  /* las baldosas llenan filas de 32 */
 
-static void paint_fake_screen(void)
+static void paint_fake_screen(bool picture)
 {
     for (uint32_t y = 0; y < FAKE_H; ++y)
         for (uint32_t x = 0; x < FAKE_W; ++x) {
             uint8_t *p = fake_screen + (uint64_t)tiled_index(x, y, FAKE_W) * 4;
-            p[0] = (uint8_t)(x + y);   /* B */
-            p[1] = (uint8_t)y;         /* G */
-            p[2] = (uint8_t)x;         /* R */
+            p[0] = picture ? (uint8_t)(x + y) : 0x55;   /* B */
+            p[1] = picture ? (uint8_t)y : 0xAA;         /* G */
+            p[2] = picture ? (uint8_t)x : 0x33;         /* R */
             p[3] = 255;
         }
+}
+
+/* Como un juego con dos imágenes: otro hilo cambia la tele de una a otra cada pocos milisegundos y, mientras la
+   nuestra no está en la tele, la llena de basura (primero cambia la tele, después dibuja, como un juego de verdad).
+   La captura nunca debe sacar esa basura. */
+static volatile uint32_t shown_now = 1;
+static volatile bool game_running;
+
+static void *fake_game(void *unused)
+{
+    (void)unused;
+    while (game_running) {
+        usleep(3000);
+        shown_now = 2;
+        __sync_synchronize();
+        paint_fake_screen(false);
+        usleep(3000);
+        paint_fake_screen(true);
+        __sync_synchronize();
+        shown_now = 1;
+    }
+    return 0;
+}
+
+static uint32_t fake_shown(void)
+{
+    __sync_synchronize();
+    return shown_now;
 }
 
 uint64_t screen_capture_bytes(void) { return capture_bytes(FAKE_W, FAKE_H); }
 
 bool screen_capture(bool tiled, char *path, unsigned capacity)
 {
-    Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2};
-    return capture_save(&screen, path, capacity);
+    paint_fake_screen(true);
+    shown_now = 1;
+    game_running = true;
+    pthread_t game;
+    pthread_create(&game, 0, fake_game, 0);
+    Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2, 1, fake_shown};
+    uint32_t unsure;
+    bool ok = capture_save(&screen, path, capacity, &unsure);
+    game_running = false;
+    pthread_join(game, 0);
+    paint_fake_screen(true);
+    fprintf(stderr, "captura: %u franjas sin garantia\n", unsure);
+    return ok && unsure == 0;
 }
 
 int main(int argc, char **argv)
@@ -297,7 +336,7 @@ int main(int argc, char **argv)
     }
     signal(SIGPIPE, SIG_IGN);
     root = argv[1];
-    paint_fake_screen();
+    paint_fake_screen(true);
     if (argc > 2) {
         FILE *f = fopen(argv[2], "rb");
         if (f) {
