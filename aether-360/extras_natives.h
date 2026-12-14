@@ -11,4 +11,6 @@
     X(ATTACH, 0x82d78030, 0x8f2073ef) \
     X(CHUTE_STATE, 0x82dd20b0, 0x15f9113b) \
     X(OPEN_CHUTE, 0x82dd1f20, 0xddf70a41) \
+    X(GET_QUATERNION, 0x82d776f0, 0xbd8136e1) \
+    X(SET_HEALTH, 0x82d78408, 0x42c9c1d0) \
     X(CLEAR_NOW, 0x82de69a8, 0xf2d69a2a)

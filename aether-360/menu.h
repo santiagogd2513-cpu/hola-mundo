@@ -113,6 +113,7 @@ static uint32_t bits(float f)
 #include "driving.h"
 #include "extras.h"
 #include "satellite.h"
+#include "replay.h"
 
 static void menu_suspend(void)
 {
@@ -135,6 +136,7 @@ static void menu_reset(void)
     powers_reset();
     drive_reset();
     extras_reset();
+    replay_reset();
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
 }
@@ -178,7 +180,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 11, 3, WEATHER_COUNT, 4, 17, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
+    static const unsigned sizes[] = {6, 12, 3, WEATHER_COUNT, 4, 17, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -371,6 +373,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else if (menu.row == 7) powers.jump = !powers.jump;
         else if (menu.row == 8) powers.jump_m = powers.jump_m >= JUMP_MAX ? JUMP_MIN : powers.jump_m + 1;
         else if (menu.row == 9) powers.run = !powers.run;
+        else if (menu.row == 11) replay.enabled = !replay.enabled;
         else powers.run_kmh = powers.run_kmh >= RUN_MAX ? RUN_MIN : powers.run_kmh + RUN_STEP;
         break;
     case WEATHER:
@@ -514,7 +517,7 @@ static void draw_menu(uint32_t elapsed)
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
-                                         "Súper corrida", "Velocidad de la corrida"};
+                                         "Súper corrida", "Velocidad de la corrida", "Rebobinado"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
     static const float y[] = {.245f,.294f,.343f,.392f,.441f,.490f};
@@ -548,6 +551,7 @@ static void draw_menu(uint32_t elapsed)
                 value = (i == 5 ? powers.punch : i == 6 ? powers.fire_punch : i == 7 ? powers.jump : powers.run) ? "Sí" : "No";
             if (i == 8) { number(digits, powers.jump_m, 1, " m"); value = digits; }
             if (i == 10) { number(digits, powers.run_kmh, 1, " km/h"); value = digits; }
+            if (i == 11) value = replay.enabled ? "Sí" : "No";
             break;
         case WORLD: label = world[i]; break;
         case WEATHER:
@@ -680,6 +684,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == PLAYER && menu.row == 8 ? "Izq/der: de 2 a 40 m (RB: de 5 en 5)" :
                        menu.page == PLAYER && menu.row == 9 ? "Corre (A) a la velocidad elegida" :
                        menu.page == PLAYER && menu.row == 10 ? "Izq/der: de 10 a 80 km/h" :
+                       menu.page == PLAYER && menu.row == 11 ? "Mantén LB+RB: hasta 30 s atrás" :
                        menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
                                             menu.row == 5 ? "Iconos de las 27 gasolineras" :
@@ -717,6 +722,7 @@ static void menu_frame(uint32_t time)
     powers_tick(time);
     drive_tick(time, connected ? &state.gamepad : NULL);
     extras_tick(time, free_buttons, free_play);
+    replay_tick(time, free_buttons, free_play);
     if (placing.active) {
         placement_tick(time, connected ? &state.gamepad : NULL);
         return;

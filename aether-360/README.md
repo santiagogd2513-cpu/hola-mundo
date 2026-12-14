@@ -1,5 +1,12 @@
 # Aether 360
 
+**Novedades de la V2.8:** **rebobinado de 30 segundos** (Jugador → Rebobinado, viene en Sí). El mod guarda 10 veces
+por segundo dónde estabas tú y tu vehículo (posición, giro, velocidad) y tu vida. Mantén **LB+RB** (sin X) medio
+segundo y vas hacia atrás al doble de rápido mientras lo mantengas; arriba sale cuánto te queda. Al soltar sigues
+desde ahí con la velocidad de ese momento (y la vida, si tenías más). Si ibas en un carro te vuelve a montar; si ibas
+a pie, te baja. Solo se rebobinan tú y tu vehículo: el resto del mundo sigue igual. Si ese carro ya no existe, el
+rebobinado se corta ahí. Al morir se borra lo grabado.
+
 **Novedades de la V2.7** (en Vehículos, al final de la lista):
 - **Autorreparación**: el vehículo que manejas se repara solo cada segundo si tiene daño (motor, carrocería, llantas).
 - **Paracaídas del vehículo**: con el carro en el aire (a más de 4 m del suelo), A abre un paracaídas encima y baja
