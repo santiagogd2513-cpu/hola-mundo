@@ -1,5 +1,20 @@
 # Aether 360
 
+**Novedades de la V2.6:**
+- **Vehículos → Conducción** (un modo a la vez, A para Sí/No):
+  - **Por el aire**: el carro sube 4 m y vuela. RT acelera, LT frena y da reversa, el stick izquierdo gira y
+    sube/baja.
+  - **Por paredes y techos** (carro Spider-Man): la gravedad del carro apunta a sus llantas. Maneja de frente contra
+    una pared y el carro se acomoda sobre ella; al llegar arriba pasa al techo. Si se queda sin nada debajo, cae normal.
+  - **Sobre el agua**: al entrar al agua se queda en la superficie y se maneja con RT, LT y el stick; en la orilla
+    vuelve a manejarse normal.
+  - No aplican a lanchas, helicópteros ni aviones.
+- **Jugador**:
+  - **Súper puño**: el golpe (B, o RT sin arma) lanza lejísimos a la persona o el carro que tengas delante.
+  - **Puño de fuego**: lo que golpees se prende, y alrededor también. Mientras está activo, el fuego no te quema.
+  - **Súper salto** + **Altura del salto** (2 a 40 m, empieza en 10; RB de 5 en 5): la caída no te hace daño.
+  - **Súper corrida** + **Velocidad de la corrida** (10 a 80 km/h, de 10 en 10, empieza en 30): al correr con A.
+
 **Novedades de la V2.5:**
 - **Empuje** con zona por delante: va delante del carro, 1 m más ancha por cada lado y más larga entre más rápido
   vas (3 m más un tercio de segundo de camino). Lo que entre ahí sale disparado antes de tocarlo, así que a toda

@@ -7,6 +7,8 @@
 #include "chaos_natives.h"
 #include "placement_natives.h"
 #include "satellite_natives.h"
+#include "powers_natives.h"
+#include "driving_natives.h"
 
 #define MENU_NATIVES(X) \
     X(CAN_RAGDOLL, 0x82dd4110, 0xb5767fd8) \
@@ -47,6 +49,8 @@ GAMEPLAY_NATIVES(ADDRESS)
 CHAOS_NATIVES(ADDRESS)
 PLACEMENT_NATIVES(ADDRESS)
 SATELLITE_NATIVES(ADDRESS)
+POWERS_NATIVES(ADDRESS)
+DRIVING_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -61,11 +65,13 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     CHAOS_NATIVES(CHECK)
     PLACEMENT_NATIVES(CHECK)
     SATELLITE_NATIVES(CHECK)
+    POWERS_NATIVES(CHECK)
+    DRIVING_NATIVES(CHECK)
 #undef CHECK
     return fuel_signatures(exact_code);
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -100,6 +106,8 @@ static uint32_t bits(float f)
 #include "fuel.h"
 #include "placement.h"
 #include "chaos.h"  // usa cm_bits y place_sine de placement.h
+#include "powers.h"
+#include "driving.h"
 #include "satellite.h"
 
 static void menu_suspend(void)
@@ -120,6 +128,8 @@ static void menu_reset(void)
     for (unsigned i = 0; i < sizeof travel; ++i) ((unsigned char *)&travel)[i] = 0;
     fuel_reset();
     chaos_reset();
+    powers_reset();
+    drive_reset();
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
 }
@@ -163,7 +173,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 5, 3, WEATHER_COUNT, 4, 12, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS};
+    static const unsigned sizes[] = {6, 11, 3, WEATHER_COUNT, 4, 13, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -265,6 +275,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case MECHANICS: page_open(VEHICLES); menu.row = 6; break;
         case TELEPORT: page_open(HOME); menu.row = 3; break;
         case FUEL: page_open(HOME); menu.row = 4; break;
+        case DRIVING: page_open(VEHICLES); menu.row = 12; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -303,6 +314,11 @@ static void menu_input(uint32_t time, uint16_t buttons)
     }
     if (menu.page == VEHICLES && menu.row == 8 && adjust) {
         chaos.push = (uint8_t)((chaos.push + 3 + adjust) % 3);
+        return;
+    }
+    if (menu.page == PLAYER && (menu.row == 8 || menu.row == 10) && adjust) {
+        if (menu.row == 8) jump_adjust(adjust * ((buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) ? 5 : 1));
+        else run_adjust(adjust);
         return;
     }
     if (menu.page == VEHICLES && menu.row == 10 && adjust) {
@@ -344,7 +360,13 @@ static void menu_input(uint32_t time, uint16_t buttons)
             menu.infinite = !menu.infinite;
             menu.next_fill = time;
         } else if (menu.row == 3) gameplay.no_police = !gameplay.no_police;
-        else page_open(WEAPONS);
+        else if (menu.row == 4) page_open(WEAPONS);
+        else if (menu.row == 5) powers.punch = !powers.punch;
+        else if (menu.row == 6) powers.fire_punch = !powers.fire_punch;
+        else if (menu.row == 7) powers.jump = !powers.jump;
+        else if (menu.row == 8) powers.jump_m = powers.jump_m >= JUMP_MAX ? JUMP_MIN : powers.jump_m + 1;
+        else if (menu.row == 9) powers.run = !powers.run;
+        else powers.run_kmh = powers.run_kmh >= RUN_MAX ? RUN_MIN : powers.run_kmh + RUN_STEP;
         break;
     case WEATHER:
         menu.weather_choice = menu.row;
@@ -366,6 +388,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 9: puppy_toggle(); break;
         case 10: puppy_limit_adjust(1); break;
         case 11: puppy_release_all(); break;
+        case 12: page_open(DRIVING); break;
         }
         break;
     case CATALOG:
@@ -384,6 +407,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         page_open(CATALOG);
         break;
     case TRAFFIC: vehicles.traffic = menu.row; break;
+    case DRIVING: drive_choose(menu.row); break;
     case SHOP: break;
     case TELEPORT:
         teleport_start(time, menu.row);
@@ -475,9 +499,11 @@ static void number(char text[14], unsigned n, unsigned width, const char *suffix
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina"};
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción"};
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
-    static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas"};
+    static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
+                                         "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
+                                         "Súper corrida", "Velocidad de la corrida"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
     static const float y[] = {.245f,.294f,.343f,.392f,.441f,.490f};
@@ -507,6 +533,10 @@ static void draw_menu(uint32_t elapsed)
             label = player[i];
             if (i < 4) value = (i == 0 ? menu.no_ragdoll : i == 1 ? menu.god :
                                i == 2 ? menu.infinite : gameplay.no_police) ? "Sí" : "No";
+            if (i == 5 || i == 6 || i == 7 || i == 9)
+                value = (i == 5 ? powers.punch : i == 6 ? powers.fire_punch : i == 7 ? powers.jump : powers.run) ? "Sí" : "No";
+            if (i == 8) { number(digits, powers.jump_m, 1, " m"); value = digits; }
+            if (i == 10) { number(digits, powers.run_kmh, 1, " km/h"); value = digits; }
             break;
         case WORLD: label = world[i]; break;
         case WEATHER:
@@ -533,6 +563,10 @@ static void draw_menu(uint32_t elapsed)
                                  i == 4 ? travel.keep : travel.quick_limit) ? "Sí" : "No";
             break;
         case TELEPORT: label = places[i].label; break;
+        case DRIVING:
+            label = drive_names[i];
+            value = drive.mode == i + 1 ? "Sí" : "No";
+            break;
         case FUEL:
             label = fuel_rows[i];
             if (i == 2) value = fuel_mode_names[fuel.mode];
@@ -614,11 +648,20 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == SHOP ? (vehicles.car ? "Izq/der: ajustar   B: volver" : "Ponte al volante para personalizar") :
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
                        menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
-                       menu.page == VEHICLES && menu.row == 8 ? "Al chocar, lo golpeado sale con tu velocidad" :
+                       menu.page == VEHICLES && menu.row == 8 ? "Lo que tengas delante sale disparado" :
                        menu.page == VEHICLES && menu.row == 9 ? "Tus últimos carros te siguen solos" :
                        menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
                        menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == DRIVING ? (menu.row == 0 ? "RT/LT: acelerar/frenar  Stick: girar, subir y bajar" :
+                                               menu.row == 1 ? "Maneja de frente contra una pared para subirte" :
+                                               "Al entrar al agua: RT/LT y el stick") :
+                       menu.page == PLAYER && menu.row == 5 ? "Tu golpe lanza lejísimos lo que tengas delante" :
+                       menu.page == PLAYER && menu.row == 6 ? "Lo que golpees se prende (a ti no te quema)" :
+                       menu.page == PLAYER && menu.row == 7 ? "Salta con X; la caída no te hace daño" :
+                       menu.page == PLAYER && menu.row == 8 ? "Izq/der: de 2 a 40 m (RB: de 5 en 5)" :
+                       menu.page == PLAYER && menu.row == 9 ? "Corre (A) a la velocidad elegida" :
+                       menu.page == PLAYER && menu.row == 10 ? "Izq/der: de 10 a 80 km/h" :
                        menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
                                             menu.row == 5 ? "Iconos de las 27 gasolineras" :
@@ -653,6 +696,8 @@ static void menu_frame(uint32_t time)
     ammo_tick(time, free_play);
     fuel_frame(time, CALL0(PLAYER_PED_ID), free_buttons, free_play);
     chaos_tick(time);
+    powers_tick(time);
+    drive_tick(time, connected ? &state.gamepad : NULL);
     if (placing.active) {
         placement_tick(time, connected ? &state.gamepad : NULL);
         return;
