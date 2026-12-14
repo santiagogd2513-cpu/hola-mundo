@@ -202,7 +202,9 @@ class AwcFile(private val source: DataSource, val platform: ConsolePlatform) {
                 p += s
             }
             if (p - position > bigChunkSize) throw AwcException("Bloques demasiado grandes")
-            if (totalChunks == 0 || position + bigChunkSize > dataLen) throw AwcException("Estructura multicanal inesperada")
+            // Los AWC de Rockstar (y los de algunos conversores) recortan el último bloque: no se rellena hasta
+            // bigChunkSize. Basta con que sus datos quepan en el bloque de datos.
+            if (totalChunks == 0 || p > dataLen) throw AwcException("Estructura multicanal inesperada")
             position += bigChunkSize
         }
         return (0 until channels).map { k ->

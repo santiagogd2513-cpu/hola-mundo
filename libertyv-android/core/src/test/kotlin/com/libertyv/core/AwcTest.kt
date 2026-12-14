@@ -63,22 +63,30 @@ class AwcTest {
     }
 
     @Test
-    fun multiChannel() {
+    fun multiChannel() = checkMultiChannel(trimLastBlock = false)
+
+    /** Como los AWC de Rockstar: el último bloque grande va recortado, primer chunk -1 y marcas (0xBD). */
+    @Test
+    fun multiChannelTrimmedLastBlock() = checkMultiChannel(trimLastBlock = true)
+
+    private fun checkMultiChannel(trimLastBlock: Boolean) {
         // 2 canales, 2 bloques grandes de 8192 bytes; cada canal 1 paquete por bloque.
         val big = 8192
-        val b = ByteBuffer.allocate(2048 + 2 * big)
+        val dataLen = if (trimLastBlock) big + 3 * 2048 else 2 * big
+        val b = ByteBuffer.allocate(2048 + dataLen)
         b.put("TADA".toByteArray())
         b.putInt(((0xFF00 or 4) shl 16) or 1)
         b.putInt(3)
         b.putInt(0)
         b.putInt((2 shl 29) or 0) // pista 0: info + data
         b.putInt((0 shl 29) or 77)
-        b.putInt((0 shl 29) or 78)
+        b.putInt(((if (trimLastBlock) 1 else 0) shl 29) or 78)
         val infoOff = 256L
         val dataOff = 2048L
         fun chunk(tag: Int, off: Long, size: Long) = b.putLong((tag.toLong() shl 56) or (size shl 28) or off)
         chunk(0x48, infoOff, 12 + 32)
-        chunk(AwcFile.tag("data"), dataOff, 2L * big)
+        chunk(AwcFile.tag("data"), dataOff, dataLen.toLong())
+        if (trimLastBlock) chunk(0xBD, 512, 16)
         b.position(infoOff.toInt())
         b.putInt(0); b.putInt(big); b.putInt(2)
         for (k in 0 until 2) {
@@ -88,7 +96,7 @@ class AwcTest {
             val base = dataOff.toInt() + blk * big
             b.position(base)
             for (ch in 0 until 2) {
-                b.putInt(0); b.putInt(1); b.putInt(if (blk == 0) 10 else 0); b.putInt(if (blk == 0) 85 else 75)
+                b.putInt(if (trimLastBlock) -1 else 0); b.putInt(1); b.putInt(if (blk == 0) 10 else 0); b.putInt(if (blk == 0) 85 else 75)
             }
             // cabecera: 2 chunks*4 + 2*16 = 40 -> redondeado a 2048
             for (ch in 0 until 2) {
