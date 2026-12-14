@@ -50,6 +50,14 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Descarga desde enlaces directos.
 - MediaFire y Mega: ver las notas dentro de la app.
 
+**Disco duro de Xbox 360 (FATX)**
+- En «Memorias USB», «Abrir disco de Xbox 360» lee el disco de la consola conectado por USB (adaptador SATA a USB)
+  y lo abre como una pestaña más: Hdd1 (Content, juegos, Aurora…) y las particiones de sistema que tengan FATX.
+  También abre una imagen de una sola partición FATX.
+- **Solo lectura:** se puede navegar y copiar al celular, pero no cambiar nada dentro del disco.
+- Espera hasta 30 segundos a que el disco arranque. Un disco duro necesita más corriente que la que da el celular
+  por OTG: si hace clic o no arranca, hace falta un adaptador o hub con alimentación propia.
+
 **Permisos**
 - Con **Shizuku**: dar y quitar permisos de almacenamiento a otras apps (emuladores y
   demás), igual que haría `adb shell pm grant`, y entrar en carpetas del sistema.

@@ -48,7 +48,8 @@ class UsbMassStorage private constructor(
             return null
         }
 
-        fun open(usb: UsbManager, device: UsbDevice): UsbMassStorage {
+        /** [readyMs]: cuánto esperar a que esté lista (un disco duro tarda unos segundos en arrancar). */
+        fun open(usb: UsbManager, device: UsbDevice, readyMs: Long = 3_000): UsbMassStorage {
             val iface = findInterface(device) ?: throw IOException("Este dispositivo USB no es una memoria")
             var inEp: UsbEndpoint? = null
             var outEp: UsbEndpoint? = null
@@ -61,9 +62,11 @@ class UsbMassStorage private constructor(
             if (inEp == null || outEp == null) throw IOException("La memoria no tiene los canales esperados")
             val conn = usb.openDevice(device) ?: throw IOException("No se pudo abrir la memoria (¿falta el permiso?)")
             if (!conn.claimInterface(iface, true)) { conn.close(); throw IOException("No se pudo tomar el control de la memoria") }
+            // Los adaptadores de disco suelen traer el modo rápido (UAS) y este (Bulk-Only) como ajuste alternativo.
+            if (iface.alternateSetting != 0) runCatching { conn.setInterface(iface) }
             val tmp = UsbMassStorage(conn, iface, inEp, outEp, 512, 0)
             try {
-                tmp.ready()
+                tmp.ready(readyMs)
                 val (last, size) = tmp.readCapacity()
                 tmp.sectorSize = size
                 tmp.sectorCount = last + 1
@@ -122,8 +125,9 @@ class UsbMassStorage private constructor(
         clearHalt(epIn); clearHalt(epOut)
     }
 
-    private fun ready() {
-        for (i in 0 until 10) {
+    private fun ready(waitMs: Long) {
+        val tries = maxOf(1L, waitMs / 300).toInt()
+        for (i in 0 until tries) {
             try {
                 command(ByteArray(6), false, null, 0, 0) // TEST UNIT READY
                 return
@@ -132,7 +136,7 @@ class UsbMassStorage private constructor(
                 Thread.sleep(300)
             }
         }
-        throw IOException("La memoria no está lista")
+        throw IOException("La memoria no está lista. Si es un disco duro, puede que no le llegue suficiente corriente para arrancar.")
     }
 
     private fun readCapacity(): Pair<Long, Int> {

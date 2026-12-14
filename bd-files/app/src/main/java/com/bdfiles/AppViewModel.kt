@@ -131,6 +131,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ?: throw UserError("No está guardado el servidor “$name”")
                 FtpSource(cfg)
             }
+            id == com.bdfiles.usb.FatxSource.ID ->
+                throw UserError("Vuelve a abrir el disco de la Xbox 360 desde «Memorias USB»")
             id.startsWith("arc:") -> {
                 val file = File(id.removePrefix("arc:"))
                 if (!file.isFile) throw UserError("Ya no existe “${file.name}”")
@@ -1668,6 +1670,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Detalle de la última conexión FTP que falló, para poder enseñarlo. */
     var lastFtpLog by mutableStateOf<String?>(null)
+
+    /** Abre el disco duro de una Xbox 360 (FATX) conectado por USB, en una pestaña nueva y solo para leer. */
+    fun openXboxDisk(device: android.hardware.usb.UsbDevice) {
+        runTask {
+            _progress.value = OpProgress("Abriendo el disco de la Xbox 360", "Esperando a que el disco arranque…", indeterminate = true)
+            sources.remove(com.bdfiles.usb.FatxSource.ID)?.let { runCatching { it.close() } }
+            val usb = ctx.getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
+            val dev = com.bdfiles.usb.UsbMassStorage.open(usb, device, readyMs = 30_000)
+            val s = try {
+                com.bdfiles.usb.FatxSource(dev, "Disco Xbox 360")
+            } catch (e: Exception) {
+                runCatching { dev.close() }
+                throw e
+            }
+            val parts = s.list("/").joinToString(", ") { it.name }
+            sources[com.bdfiles.usb.FatxSource.ID] = s
+            withContext(Dispatchers.Main + NonCancellable) {
+                _progress.value = null
+                newTab(com.bdfiles.usb.FatxSource.ID, "/")
+                screen = Screen.BROWSER
+                message = "Disco de Xbox 360 abierto (solo lectura): $parts"
+            }
+        }
+    }
 
     fun connectServer(config: FtpServerConfig) {
         runTask {

@@ -126,6 +126,21 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
             ) { Text("Formatear…", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             OutlinedButton(onClick = { showInfo = true }, modifier = Modifier.fillMaxWidth(), enabled = device != null || volume != null) { Text("Información") }
             OutlinedButton(onClick = { showTest = true }, modifier = Modifier.fillMaxWidth(), enabled = volume != null) { Text("Detectar tamaño real") }
+            OutlinedButton(
+                onClick = {
+                    val d = device ?: return@OutlinedButton
+                    UsbHost.requestPermission(ctx, d) { granted ->
+                        if (granted) { vm.openXboxDisk(d); onBack() }
+                        else vm.message = "Sin el permiso del USB no se puede leer el disco."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(), enabled = device != null,
+            ) { Text("Abrir disco de Xbox 360 (FATX, solo lectura)") }
+            Text(
+                "Un disco duro necesita más corriente de la que da el celular por OTG. Si hace clic o no arranca, " +
+                    "conéctalo con un adaptador o hub que tenga su propia alimentación.",
+                style = MaterialTheme.typography.bodySmall, color = BD.TextLow,
+            )
             Spacer(Modifier.height(24.dp))
         }
     }
