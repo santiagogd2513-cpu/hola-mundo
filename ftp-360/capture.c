@@ -165,11 +165,74 @@ static uint32_t read_stripes(const Screen *screen, uint8_t *rows, uint32_t row_b
     return 0;
 }
 
+uint32_t capture_copy_ms, capture_copy_tries;
+bool capture_whole = true;
+
+enum { SNAPSHOT_TRIES = 12, SNAPSHOT_MAX_MS = 30 };
+
+/*
+ * V1.3: la imagen entera de un tirón. Copiar los bytes tal cual es mucho más rápido que convertirlos; si la copia
+ * cupo en menos de un cuadro (30 ms) y la imagen siguió en la tele de principio a fin, es un solo cuadro, sin costuras
+ * aunque la cámara se esté moviendo. Más de 30 ms no vale: en ese tiempo la imagen pudo irse y volver.
+ */
+static bool snapshot(const Screen *screen, uint32_t *copy, uint32_t words)
+{
+    const uint32_t *source = (const uint32_t *)(const void *)screen->pixels;
+    capture_copy_ms = 0;
+    for (capture_copy_tries = 1; capture_copy_tries <= SNAPSHOT_TRIES; ++capture_copy_tries) {
+        uint64_t waited = clock_now();
+        while (!showing(screen)) {
+            if (clock_now() - waited > (uint64_t)WAIT_LIMIT_MS * 10000) return false;
+            thread_sleep(1);
+        }
+        uint64_t started = clock_now();
+        uint32_t i = 0;
+        for (; i + 8 <= words; i += 8) {
+            uint32_t a = source[i], b = source[i + 1], c = source[i + 2], d = source[i + 3];
+            uint32_t e = source[i + 4], f = source[i + 5], g = source[i + 6], h = source[i + 7];
+            copy[i] = a, copy[i + 1] = b, copy[i + 2] = c, copy[i + 3] = d;
+            copy[i + 4] = e, copy[i + 5] = f, copy[i + 6] = g, copy[i + 7] = h;
+        }
+        for (; i < words; ++i) copy[i] = source[i];
+        uint64_t took = clock_now() - started;
+        capture_copy_ms = (uint32_t)(took / 10000);
+        if (!showing(screen)) continue;
+        if (took <= (uint64_t)SNAPSHOT_MAX_MS * 10000) return true;
+        if (capture_copy_tries >= 3) return false;  /* la consola copia más lento que un cuadro: no va a salir */
+    }
+    return false;
+}
+
+/* El BMP por pedazos, de abajo hacia arriba, leyendo de una imagen que ya no cambia. */
+static bool write_rows(const Screen *screen, File *file, uint32_t row_bytes)
+{
+    uint32_t height = screen->height;
+    uint32_t chunk = SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
+    uint8_t *buffer = memory_take(chunk);
+    if (!buffer) return false;
+    write_header(buffer, screen->width, height, row_bytes);
+    bool ok = true;
+    uint32_t used = HEADER_BYTES;
+    uint64_t offset = 0;
+    for (uint32_t row = 0; row < height && ok; ++row) {
+        convert_row(screen, height - 1 - row, buffer + used, row_bytes);
+        used += row_bytes;
+        if (used + row_bytes > chunk || row + 1 == height) {
+            ok = fs_start_write(file, buffer, used, offset) && fs_finish(file) == (int64_t)used;
+            offset += used;
+            used = 0;
+        }
+    }
+    memory_give(buffer, chunk);
+    return ok;
+}
+
 bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t *unsure)
 {
     uint32_t width = screen->width, height = screen->height;
     uint32_t row_bytes = (width * 3 + 3) & ~3u;
     *unsure = 0;
+    capture_copy_ms = capture_copy_tries = 0;
     if (!width || !height || width > screen->pitch || height > MAX_STRIPES * STRIPE_ROWS ||
         !free_name(path, capacity))
         return false;
@@ -177,33 +240,30 @@ bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t 
     File *file = fs_open_write(path, false);
     if (!file) return false;
     bool ok;
-    uint8_t *image = memory_take(total);
-    if (image) {
-        /* La imagen entera en memoria: se arma por franjas y se escribe de una. */
-        write_header(image, width, height, row_bytes);
-        *unsure = read_stripes(screen, image + HEADER_BYTES, row_bytes);
-        ok = fs_start_write(file, image, total, 0) && fs_finish(file) == (int64_t)total;
-        memory_give(image, total);
+
+    uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
+    uint32_t raw_bytes = screen->pitch * rows * 4;
+    uint32_t *raw = memory_take(raw_bytes);
+    if (raw && capture_whole && snapshot(screen, raw, raw_bytes / 4)) {
+        Screen still = *screen;
+        still.pixels = (const uint8_t *)raw;
+        still.shown = 0;
+        ok = write_rows(&still, file, row_bytes);
+        memory_give(raw, raw_bytes);
     } else {
-        /* Sin 2.7 MB libres: por pedazos, de abajo hacia arriba, sin poder esperar a la tele (puede salir con
-           franjas si el juego se está moviendo). */
-        uint32_t chunk = SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
-        uint8_t *buffer = memory_take(chunk);
-        ok = buffer != 0;
-        *unsure = height;
-        uint32_t used = HEADER_BYTES;
-        uint64_t offset = 0;
-        if (buffer) write_header(buffer, width, height, row_bytes);
-        for (uint32_t row = 0; row < height && ok; ++row) {
-            convert_row(screen, height - 1 - row, buffer + used, row_bytes);
-            used += row_bytes;
-            if (used + row_bytes > chunk || row + 1 == height) {
-                ok = fs_start_write(file, buffer, used, offset) && fs_finish(file) == (int64_t)used;
-                offset += used;
-                used = 0;
-            }
+        if (raw) memory_give(raw, raw_bytes);
+        uint8_t *image = memory_take(total);
+        if (image) {
+            /* Por franjas: cada una de un cuadro en que la imagen estaba en la tele. */
+            write_header(image, width, height, row_bytes);
+            *unsure = read_stripes(screen, image + HEADER_BYTES, row_bytes);
+            ok = fs_start_write(file, image, total, 0) && fs_finish(file) == (int64_t)total;
+            memory_give(image, total);
+        } else {
+            /* Sin memoria: directo, sin poder esperar a la tele (puede salir con franjas si el juego se mueve). */
+            *unsure = height;
+            ok = write_rows(screen, file, row_bytes);
         }
-        if (buffer) memory_give(buffer, chunk);
     }
     if (ok) fs_truncate(file, total);
     fs_close(file);

@@ -539,8 +539,8 @@ bool screen_capture(bool tiled, char *path, unsigned capacity)
     bool ok = capture_save(&screen, path, capacity, &unsure);
     uint32_t ms = (uint32_t)((clock_now() - started) / 10000);
     if (ok)
-        xsdk_plugin_log("Captura guardada en %s (%u ms, %u franjas sin garantia)", path, (unsigned)ms,
-            (unsigned)unsure);
+        xsdk_plugin_log("Captura guardada en %s (%u ms; copia de un tiron: %u ms, %u intentos; %u franjas sin garantia)",
+            path, (unsigned)ms, (unsigned)capture_copy_ms, (unsigned)capture_copy_tries, (unsigned)unsure);
     else
         xsdk_plugin_log("Captura: no se pudo guardar");
     return ok;
@@ -698,7 +698,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.2: configuracion de %s" : "FTP 360 V1.2: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.3: configuracion de %s" : "FTP 360 V1.3: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

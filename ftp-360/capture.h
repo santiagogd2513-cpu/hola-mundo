@@ -19,5 +19,9 @@ uint64_t capture_bytes(uint32_t width, uint32_t height);
 /* Guarda la pantalla en Capturas/captura-NNNN.bmp de la primera unidad escribible y da su ruta. unsure: cuántas
    franjas de 32 filas no se pudieron leer mientras esa imagen estaba en la tele (0: limpia). */
 bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t *unsure);
+/* De la última captura: cuánto tardó la copia entera de un tirón y cuántas veces se intentó (para el log). */
+extern uint32_t capture_copy_ms, capture_copy_tries;
+/* false: siempre por franjas (las pruebas lo usan para probar ese camino). */
+extern bool capture_whole;
 
 #endif

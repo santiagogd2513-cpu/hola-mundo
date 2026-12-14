@@ -286,16 +286,17 @@ static void paint_fake_screen(bool picture)
    La captura nunca debe sacar esa basura. */
 static volatile uint32_t shown_now = 1;
 static volatile bool game_running;
+static unsigned flip_us = 3000, captures;  /* cada cuánto cambia la tele */
 
 static void *fake_game(void *unused)
 {
     (void)unused;
     while (game_running) {
-        usleep(3000);
+        usleep(flip_us);
         shown_now = 2;
         __sync_synchronize();
         paint_fake_screen(false);
-        usleep(3000);
+        usleep(flip_us);
         paint_fake_screen(true);
         __sync_synchronize();
         shown_now = 1;
@@ -313,6 +314,8 @@ uint64_t screen_capture_bytes(void) { return capture_bytes(FAKE_W, FAKE_H); }
 
 bool screen_capture(bool tiled, char *path, unsigned capacity)
 {
+    /* La tercera captura, siempre por franjas, para probar también ese camino. */
+    capture_whole = ++captures % 3 != 0;
     paint_fake_screen(true);
     shown_now = 1;
     game_running = true;
@@ -324,7 +327,7 @@ bool screen_capture(bool tiled, char *path, unsigned capacity)
     game_running = false;
     pthread_join(game, 0);
     paint_fake_screen(true);
-    fprintf(stderr, "captura: %u franjas sin garantia\n", unsure);
+    fprintf(stderr, "captura: copia %u ms, %u intentos, %u franjas sin garantia\n", capture_copy_ms, capture_copy_tries, unsure);
     return ok && unsure == 0;
 }
 

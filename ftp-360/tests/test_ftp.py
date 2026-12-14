@@ -154,6 +154,9 @@ def main():
               open(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0001.bmp'), 'rb').read() == bmp)
         out = io.BytesIO()
         f.retrbinary('RETR /captura-lineal.bmp', out.write, 1 << 20)
+        out2 = io.BytesIO()
+        f.retrbinary('RETR /captura.bmp', out2.write, 1 << 20)  # la tercera: por franjas
+        check('captura por franjas también sale derecha', out2.getvalue() == bmp)
         check('captura lineal es otra imagen', len(out.getvalue()) == len(bmp) and out.getvalue() != bmp and
               os.path.exists(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0002.bmp')))
 
