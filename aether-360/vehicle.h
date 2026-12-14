@@ -2,6 +2,7 @@
 
 static void destination_drive_start(void);
 static bool torque_class(unsigned vehicle_class);
+static void garage_apply(uint32_t car, unsigned slot);
 
 enum { TORQUE_MAX = 1000, KMH_MAX = 999999 };  // V2.11: la velocidad máxima se escribe con el teclado
 
@@ -21,7 +22,8 @@ static const char *const vehicle_names[] = {
     "Aparecer vehículo", "Los Santos Customs", "Vehículo inmortal",
     "Aceleración", "Velocidad máxima", "Autoconducción", "Mecánicas", "Reparar",
     "Empuje", "Carro perrito", "Carros que recuerda", "Soltar carros perrito", "Conducción",
-    "Autorreparación", "Paracaídas del vehículo", "Paracaídas de emergencia", "Lluvia de carros"
+    "Autorreparación", "Paracaídas del vehículo", "Paracaídas de emergencia", "Lluvia de carros",
+    "Garaje", "Salto del vehículo"
 };
 
 enum ShopRow {
@@ -59,6 +61,7 @@ static struct {
     // V2.2: color de fábrica elegido (+1; 0 = el del juego), sitio elegido con «colocar», aparecer montado.
     uint32_t place_x, place_y, place_z, place_heading;
     uint8_t spawn_combo;
+    uint8_t garage_slot;  // V2.12: +1 del puesto del garaje que se está sacando (0: ninguno)
     bool placed, mount;
 } vehicles = {.torque = 1, .traffic = 2};
 
@@ -167,7 +170,8 @@ static void vehicle_tick(uint32_t time)
         vehicles.status = spawned ? "Vehículo generado" : "Busca un sitio con espacio";
         if (spawned) {
             if (vehicles.spawn_combo) CALL(COLOR_COMBO, spawned, vehicles.spawn_combo - 1u);
-            if (vehicles.mount) CALL(WARP_INTO, ped, spawned, UINT32_MAX);  // -1: el asiento del conductor
+            if (vehicles.garage_slot) garage_apply(spawned, vehicles.garage_slot - 1u);
+            if (vehicles.mount || vehicles.garage_slot) CALL(WARP_INTO, ped, spawned, UINT32_MAX);  // -1: el asiento del conductor
             fuel_new_vehicle(spawned);
             CALL(RELEASE_CAR, (uintptr_t)&spawned);
         }
@@ -176,6 +180,7 @@ static void vehicle_tick(uint32_t time)
     vehicles.pending_model = 0;
     vehicles.placed = false;
     vehicles.spawn_combo = 0;
+    vehicles.garage_slot = 0;
 }
 
 static void category_filter(unsigned category)

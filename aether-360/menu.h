@@ -75,7 +75,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     return fuel_signatures(exact_code);
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -130,6 +130,7 @@ static uint32_t bits(float f)
 #include "replay.h"
 #include "slowmo.h"
 #include "speed.h"
+#include "garage.h"
 
 static void menu_suspend(void)
 {
@@ -155,6 +156,8 @@ static void menu_reset(void)
     replay_reset();
     slowmo_reset();
     boost_reset();
+    car_jump_reset();
+    garage_status = NULL;
     for (unsigned i = 0; i < sizeof pad; ++i) ((unsigned char *)&pad)[i] = 0;
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
@@ -199,7 +202,8 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 14, 3, WEATHER_COUNT, 4, 17, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
+    static const unsigned sizes[] = {6, 14, 3, WEATHER_COUNT, 4, 19, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
+                                     GARAGE_SLOTS + 1};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -380,6 +384,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case TELEPORT: page_open(HOME); menu.row = 3; break;
         case FUEL: page_open(HOME); menu.row = 4; break;
         case DRIVING: page_open(VEHICLES); menu.row = 12; break;
+        case GARAGE: page_open(VEHICLES); menu.row = 17; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -424,6 +429,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
     if (menu.page == CATALOG && adjust) menu.row = wrapped(menu.row, 6 * adjust, count);
     if (menu.page == SHOP && (adjust || (pressed & INPUT_GAMEPAD_A))) {
         shop_adjust(menu.row, adjust ? adjust : 1);
+        return;
+    }
+    if (menu.page == GARAGE && menu.row > 0 && (pressed & INPUT_GAMEPAD_Y)) {
+        garage_delete(menu.row - 1);
+        return;
+    }
+    if (menu.page == VEHICLES && menu.row == 18 && adjust) {
+        car_jump.choice = (uint8_t)wrapped(car_jump.choice, adjust, JUMP_CHOICES);
         return;
     }
     if (menu.page == VEHICLES && menu.row == 8 && adjust) {
@@ -511,6 +524,8 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 14: extras.chute = !extras.chute; break;
         case 15: extras.eject = !extras.eject; break;
         case 16: extras.rain = !extras.rain; break;
+        case 17: garage_status = NULL; page_open(GARAGE); break;
+        case 18: car_jump.choice = (uint8_t)wrapped(car_jump.choice, 1, JUMP_CHOICES); break;
         }
         break;
     case CATALOG:
@@ -530,6 +545,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
         break;
     case TRAFFIC: vehicles.traffic = menu.row; break;
     case DRIVING: drive_choose(menu.row); break;
+    case GARAGE:
+        if (menu.row == 0) garage_store();
+        else if (garage.cars[menu.row - 1].used) {
+            preview_clear();
+            garage_take(menu.row - 1, time);
+            menu.open = false;  // sale montado: se cierra el menú
+        }
+        break;
     case SHOP: break;
     case TELEPORT:
         teleport_start(time, menu.row);
@@ -659,7 +682,7 @@ static void draw_pad(unsigned slide, uint32_t elapsed)
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción"};
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje"};
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
@@ -724,6 +747,10 @@ static void draw_menu(uint32_t elapsed)
             if (i == 9) value = chaos.puppy ? "Sí" : "No";
             if (i == 10) { number(digits, chaos.puppy_limit, 1, ""); value = digits; }
             if (i == 11) { number(digits, chaos.puppy_count, 1, " ahora"); value = digits; }
+            if (i == 18) {
+                number(digits, jump_heights[car_jump.choice], 1, " m");
+                value = car_jump.choice ? digits : "No";
+            }
             if (i >= 13 && i <= 16)
                 value = (i == 13 ? extras.repair : i == 14 ? extras.chute : i == 15 ? extras.eject : extras.rain) ? "Sí" : "No";
             break;
@@ -733,6 +760,12 @@ static void draw_menu(uint32_t elapsed)
                                  i == 4 ? travel.keep : travel.quick_limit) ? "Sí" : "No";
             break;
         case TELEPORT: label = places[i].label; break;
+        case GARAGE:
+            if (i == 0) { label = "Guardar el vehículo actual"; break; }
+            label = garage_name(i - 1);
+            number(digits, i, 1, "");
+            value = digits;
+            break;
         case DRIVING:
             label = drive_names[i];
             value = drive.mode == i + 1 ? "Sí" : "No";
@@ -823,6 +856,12 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
                        menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == GARAGE ? (garage_status ? garage_status :
+                                              menu.row == 0 ? "Guarda colores, piezas y placa (10 puestos)" :
+                                              garage.cars[menu.row - 1].used ? "A: sacarlo y montarte   Y: borrar" :
+                                              "Puesto vacío") :
+                       menu.page == VEHICLES && menu.row == 17 ? "Tus vehículos guardados, aunque apagues" :
+                       menu.page == VEHICLES && menu.row == 18 ? "Al volante, L3 (hundir el stick izquierdo): saltar" :
                        menu.page == VEHICLES && menu.row == 12 ? "Aire, paredes y agua" :
                        menu.page == VEHICLES && menu.row == 13 ? "Tu vehículo se repara solo" :
                        menu.page == VEHICLES && menu.row == 14 ? "En el aire, A: abrir o cortar el paracaídas" :
@@ -879,6 +918,7 @@ static void menu_frame(uint32_t time)
     powers_tick(time);
     drive_tick(time, connected ? &state.gamepad : NULL);
     extras_tick(time, free_buttons, free_play);
+    car_jump_tick(time, free_buttons, free_play);  // V2.12
     replay_tick(time, free_buttons, free_play);
     if (placing.active) {
         placement_tick(time, connected ? &state.gamepad : NULL);

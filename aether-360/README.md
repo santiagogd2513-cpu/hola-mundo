@@ -1,5 +1,13 @@
 # Aether 360
 
+**Novedades de la V2.12** (en Vehículos, al final de la lista):
+- **Garaje:** 10 puestos. «Guardar el vehículo actual» guarda el modelo con colores, rines, polarizado, decoración,
+  piezas de Los Santos Customs, turbo, xenón, accesorios y placa. En un puesto, **A** lo saca frente a ti y te monta;
+  **Y** lo borra. Se guarda en `Aether-garaje.bin`, en la misma carpeta del plugin, así que sigue ahí al apagar.
+- **Salto del vehículo:** No, 2, 5, 10 o 20 m. Al volante, **L3** (hundir el stick izquierdo hasta que haga clic)
+  hace saltar el vehículo si tiene las llantas en el suelo. Mientras está activo, L3 ya no toca el pito. Sirve en
+  carros, motos, bicicletas y barcos (no en helicópteros ni aviones).
+
 **Novedades de la V2.11:**
 - **Teclado numérico** en Vehículos → Aceleración y Velocidad máxima: pulsa **X** en esa fila y escribe el número con
   la cruceta y A (X borra, Y es listo, B cancela). Es un teclado del propio menú, así que funciona aunque la guía de

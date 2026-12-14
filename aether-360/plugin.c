@@ -48,7 +48,7 @@ _Static_assert(sizeof(uintptr_t) == 4, "Xbox 360 pointers");
 static unsigned char callback_busy;
 static uint32_t callback_count;
 static uint32_t title_generation, last_generation;
-static const uint16_t boot_text[] = u"Aether 360 V2.11 | X + derecha (4 s) para abrir";
+static const uint16_t boot_text[] = u"Aether 360 V2.12 | X + derecha (4 s) para abrir";
 
 static void *xam_export(unsigned ordinal)
 {
@@ -344,7 +344,6 @@ static bool matching_title(TitleId current_title, ExecutionId execution)
 
 void plugin_main(HANDLE module)
 {
-    (void)module;
     unsigned boot_polls = 0;
     bool boot_queued = false;
     const int64_t interval = -20000000;
@@ -357,6 +356,7 @@ void plugin_main(HANDLE module)
     bool title_wait_logged = false;
     for (;;) {
         (void)KeDelayExecutionThread(KERNEL_MODE, 0, &interval);
+        garage_thread_tick(module);  // V2.12: lee y guarda Aether-garaje.bin
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
             if (boot_queued) xsdk_plugin_log("Aether 1.0: aviso de arranque en cola.");
