@@ -61,6 +61,13 @@ bool fs_make_directory(const char *path);
 bool fs_remove(const char *path, bool directory);
 bool fs_rename(const char *from, const char *to);
 
+/* ---- pantalla ---- */
+/* Toma lo que se ve en la tele, lo guarda como BMP y deja en path la ruta de la plataforma del archivo guardado.
+   tiled=false lee la imagen como si no tuviera baldosas: solo sirve para calibrar. */
+bool screen_capture(bool tiled, char *path, unsigned capacity);
+/* Lo que pesaría el BMP ahora; 0 si no hay imagen. */
+uint64_t screen_capture_bytes(void);
+
 /* ---- memoria, hilos y reloj ---- */
 void *memory_take(uint32_t bytes);
 void memory_give(void *block, uint32_t bytes);

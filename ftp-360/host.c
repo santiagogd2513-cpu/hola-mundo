@@ -4,6 +4,7 @@
  * (Dvd es de solo lectura, como en la consola).
  */
 #define _GNU_SOURCE
+#include "capture.h"
 #include "ftp.h"
 
 #include <arpa/inet.h>
@@ -264,6 +265,30 @@ void lock_take(Lock *l) { pthread_mutex_lock(&l->m); }
 void lock_give(Lock *l) { pthread_mutex_unlock(&l->m); }
 void log_line(const char *text) { fprintf(stderr, "%s\n", text); }
 
+/* Una pantalla de mentiras de 1280x720 en baldosas, con un dibujo que las pruebas reconocen. */
+enum { FAKE_W = 1280, FAKE_H = 720 };
+static uint8_t fake_screen[FAKE_W * ((FAKE_H + 31) & ~31) * 4];  /* las baldosas llenan filas de 32 */
+
+static void paint_fake_screen(void)
+{
+    for (uint32_t y = 0; y < FAKE_H; ++y)
+        for (uint32_t x = 0; x < FAKE_W; ++x) {
+            uint8_t *p = fake_screen + (uint64_t)tiled_index(x, y, FAKE_W) * 4;
+            p[0] = (uint8_t)(x + y);   /* B */
+            p[1] = (uint8_t)y;         /* G */
+            p[2] = (uint8_t)x;         /* R */
+            p[3] = 255;
+        }
+}
+
+uint64_t screen_capture_bytes(void) { return capture_bytes(FAKE_W, FAKE_H); }
+
+bool screen_capture(bool tiled, char *path, unsigned capacity)
+{
+    Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2};
+    return capture_save(&screen, path, capacity);
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -272,6 +297,7 @@ int main(int argc, char **argv)
     }
     signal(SIGPIPE, SIG_IGN);
     root = argv[1];
+    paint_fake_screen();
     if (argc > 2) {
         FILE *f = fopen(argv[2], "rb");
         if (f) {

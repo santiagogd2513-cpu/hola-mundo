@@ -38,7 +38,7 @@ typedef struct {
     uint32_t chunk;  /* CHUNK_BYTES, o menos si la consola anda corta de memoria */
 } Session;
 
-static Lock *sessions_lock;
+static Lock *sessions_lock, *capture_lock;
 static unsigned sessions_open, next_passive;
 
 /* ------------------------------------------------------------------ cadenas */
@@ -402,6 +402,17 @@ static bool take_buffers(Session *s)
     return false;
 }
 
+/* ------------------------------------------------------------------ capturas */
+
+/* «/captura.bmp» no es un archivo: al bajarlo se toma la foto de lo que se ve en la tele, se guarda en
+   Hdd1/Capturas y se manda esa. «/captura-lineal.bmp» lee la pantalla sin las baldosas de la GPU: solo para calibrar. */
+static unsigned capture_kind(const char *path)
+{
+    if (same_text(path, "/captura.bmp")) return 1;
+    if (same_text(path, "/captura-lineal.bmp")) return 2;
+    return 0;
+}
+
 /* ------------------------------------------------------------------ listados */
 
 static void add_list_line(Builder *b, const char *name, const Info *info, uint64_t now, bool machine)
@@ -487,6 +498,13 @@ static void send_listing(Session *s, const char *argument, unsigned kind)
             else add_list_line(&b, drive_name(i), &folder, now, kind == 2);
             ok = flush_if_full(s, &b, false);
         }
+        Info picture = {screen_capture_bytes(), now, false};
+        if (picture.size && kind != 2)  /* MLSD solo muestra lo que se puede listar de verdad */
+            for (unsigned i = 0; i < 2; ++i) {
+                const char *name = i ? "captura-lineal.bmp" : "captura.bmp";
+                if (kind == 1) { add(&b, name); add(&b, "\r\n"); }
+                else add_list_line(&b, name, &picture, now, false);
+            }
     } else if (file) {
         if (kind == 1) { add(&b, base_name(path)); add(&b, "\r\n"); }
         else add_list_line(&b, base_name(path), &single, now, kind == 2);
@@ -542,7 +560,21 @@ static void send_file(Session *s, const char *argument)
     char path[PATH_BYTES], real[PATH_BYTES];
     uint64_t size = 0, offset = s->restart_at;
     s->restart_at = 0;
-    File *file = resolve(s, argument, path) && real_path(path, real, 0) ? fs_open_read(real, &size) : 0;
+    bool valid = resolve(s, argument, path);
+    unsigned capture = valid ? capture_kind(path) : 0;
+    if (capture) {
+        lock_take(capture_lock);
+        bool taken = screen_capture(capture == 1, real, sizeof real);
+        lock_give(capture_lock);
+        if (!taken) {
+            reply(s, "550 No hay imagen en pantalla para capturar (mira ftp.log)");
+            return;
+        }
+        valid = true;
+    } else {
+        valid = valid && real_path(path, real, 0);
+    }
+    File *file = valid ? fs_open_read(real, &size) : 0;
     if (!file) {
         reply(s, "550 No se pudo abrir el archivo");
         return;
@@ -748,6 +780,11 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "SIZE") || same_text(verb, "MDTM") || same_text(verb, "MLST")) {
         Info info;
         bool found = resolve(s, argument, path) && real_path(path, real, 0) && fs_info(real, &info);
+        if (!found && resolve(s, argument, path) && capture_kind(path) && (info.size = screen_capture_bytes())) {
+            found = true;
+            info.directory = false;
+            info.modified = clock_now();
+        }
         if (!found && resolve(s, argument, path) && is_folder(path)) {
             found = true;
             info.directory = true;
@@ -851,6 +888,7 @@ static void session_run(void *context)
 void ftp_serve(void)
 {
     sessions_lock = lock_new();
+    capture_lock = lock_new();
     char line[96];
     while (!net_start()) thread_sleep(3000);  /* al arrancar la consola la red tarda */
     for (;;) {

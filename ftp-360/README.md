@@ -24,6 +24,15 @@ flash no se muestra.
 sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT.
 Hasta 8 conexiones a la vez.
 
+## Capturas de pantalla (V1.1)
+
+En la raíz aparece `captura.bmp`. Al bajarlo, el plugin copia lo que se ve en la tele en ese momento y te lo manda
+(1280×720, BMP de 24 bits, unos 2.7 MB). No usa botones, así que no choca con otros plugins. Cada captura también
+queda guardada en `Hdd1\Capturas\captura-0001.bmp`, `-0002`... Lo mejor es pausar el juego antes.
+
+`captura-lineal.bmp` es la misma lectura sin las baldosas de la GPU: solo sirve para calibrar si la normal sale
+revuelta. Cada captura deja una línea en `ftp.log` con los datos de la pantalla.
+
 ## Por qué va más rápido que el de Aurora
 
 - Sockets de datos con 255 KB de búfer al recibir y 63 KB al mandar (XAM da 16 KB si no se pide más).
@@ -33,6 +42,7 @@ Hasta 8 conexiones a la vez.
 ## Archivos
 
 - `ftp.c`: el protocolo, sin biblioteca de C.
+- `capture.c`: de la imagen de la pantalla a BMP.
 - `xbox.c`: red de XAM, disco del kernel, hilos del sistema. El log queda en `ftp.log` junto al `ftp.ini`.
 - `host.c` y `tests/test_ftp.py`: la misma lógica en Linux, probada con `ftplib` (`make test`).
 

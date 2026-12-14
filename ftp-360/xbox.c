@@ -11,6 +11,7 @@
  */
 #include "xsdk/plugin.h"
 
+#include "capture.h"
 #include "ftp.h"
 
 enum {
@@ -460,6 +461,82 @@ bool fs_rename(const char *from, const char *to)
     return NT_SUCCESS(status);
 }
 
+/* ------------------------------------------------------------------ pantalla */
+
+/* Los registros de la pantalla, por índice (libxenon:drivers/xenos/xenos.h; xsdk los probó en la consola). */
+static volatile uint32_t *const gpu_registers = (volatile uint32_t *)0x7FC80000;
+enum {
+    D1GRPH_CONTROL = 0x1841,
+    D1GRPH_PRIMARY_SURFACE_ADDRESS = 0x1844,
+    D1GRPH_PITCH = 0x1848,
+    D1GRPH_X_END = 0x184D,
+    D1GRPH_Y_END = 0x184E,
+    MAX_SIDE = 4096,
+};
+
+typedef struct {
+    uint32_t address, pitch, width, height, control;
+} Surface;
+
+static bool read_surface(Surface *s)
+{
+    s->control = gpu_registers[D1GRPH_CONTROL];
+    s->address = gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS];
+    s->pitch = gpu_registers[D1GRPH_PITCH];
+    s->width = gpu_registers[D1GRPH_X_END];
+    s->height = gpu_registers[D1GRPH_Y_END];
+    return s->address && s->width && s->height && s->width <= s->pitch && s->pitch <= MAX_SIDE &&
+        s->height <= MAX_SIDE;
+}
+
+uint64_t screen_capture_bytes(void)
+{
+    Surface s;
+    return read_surface(&s) ? capture_bytes(s.width, s.height) : 0;
+}
+
+/* La memoria física se ve en varias ventanas según el tamaño de página con que se reservó; se busca una en la que
+   toda la imagen esté presente y apunte a esa dirección. Leer una dirección que no existe congelaría la consola. */
+static const uint8_t *map_surface(uint32_t address, uint32_t bytes)
+{
+    const uint32_t candidates[] = {
+        0xA0000000u | address,
+        0xC0000000u | address,
+        0xE0000000u + address - 0x1000,
+        0xE0000000u | address,
+    };
+    for (unsigned c = 0; c < sizeof candidates / sizeof *candidates; ++c) {
+        const uint8_t *view = (const uint8_t *)(uintptr_t)candidates[c];
+        if (!MmIsAddressValid(view) || MmGetPhysicalAddress(view) != (address & 0x1FFFFFFF)) continue;
+        bool whole = true;
+        for (uint32_t at = 0; at < bytes && whole; at += PAGE)
+            whole = MmIsAddressValid(view + at) && MmGetPhysicalAddress(view + at) == ((address + at) & 0x1FFFFFFF);
+        if (whole && MmIsAddressValid(view + bytes - 1)) return view;
+    }
+    return 0;
+}
+
+bool screen_capture(bool tiled, char *path, unsigned capacity)
+{
+    Surface s;
+    if (!read_surface(&s)) {
+        xsdk_plugin_log("Captura: no hay imagen (direccion %08X, %ux%u, pitch %u)", (unsigned)s.address,
+            (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch);
+        return false;
+    }
+    uint32_t rows = tiled ? (s.height + 31) & ~31u : s.height;
+    uint32_t bytes = s.pitch * rows * 4;
+    const uint8_t *pixels = map_surface(s.address, bytes);
+    xsdk_plugin_log("Captura: direccion %08X, %ux%u, pitch %u, control %08X, %s, vista %08X", (unsigned)s.address,
+        (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch, (unsigned)s.control, tiled ? "baldosas" : "lineal",
+        (unsigned)(uintptr_t)pixels);
+    if (!pixels) return false;
+    Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2};
+    bool ok = capture_save(&screen, path, capacity);
+    xsdk_plugin_log(ok ? "Captura guardada en %s" : "Captura: no se pudo guardar%s", ok ? path : "");
+    return ok;
+}
+
 /* ------------------------------------------------------------------ memoria, hilos, reloj */
 
 /* Memoria física, como la toma el módulo exFAT de xsdk desde su plugin: no depende del juego que esté corriendo. */
@@ -612,7 +689,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.0: configuracion de %s" : "FTP 360 V1.0: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.1: configuracion de %s" : "FTP 360 V1.1: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

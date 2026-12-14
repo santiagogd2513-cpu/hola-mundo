@@ -62,10 +62,12 @@ def main():
             check('contraseña mala rechazada', True)
 
         f = login()
-        check('raíz lista unidades', sorted(f.nlst()) == ['Dvd', 'Hdd1', 'Usb0'])
+        check('raíz lista unidades y capturas',
+              sorted(f.nlst()) == ['Dvd', 'Hdd1', 'Usb0', 'captura-lineal.bmp', 'captura.bmp'])
         lines = []
         f.retrlines('LIST', lines.append)
-        check('LIST de raíz estilo unix', all(l.startswith('drwxr-xr-x') for l in lines) and len(lines) == 3)
+        check('LIST de raíz estilo unix', len(lines) == 5 and sum(l.startswith('drwxr-xr-x') for l in lines) == 3 and
+              sum(l.startswith('-rw-r--r--') for l in lines) == 2)
 
         data = os.urandom(23 * 1024 * 1024 + 12345)
         start = time.time()
@@ -133,6 +135,27 @@ def main():
             check('archivo que no existe', False)
         except ftplib.error_perm:
             check('archivo que no existe', True)
+
+        # Captura de pantalla: la pantalla de mentiras de host.c, en baldosas, debe salir derecha en el BMP.
+        import struct
+        check('raíz muestra captura.bmp', 'captura.bmp' in f.nlst('/'))
+        check('SIZE de captura', f.size('/captura.bmp') == 54 + 1280 * 3 * 720)
+        out = io.BytesIO()
+        f.retrbinary('RETR /captura.bmp', out.write, 1 << 20)
+        bmp = out.getvalue()
+        w, h = struct.unpack('<ii', bmp[18:26])
+        bits = struct.unpack('<H', bmp[28:30])[0]
+        good = bmp[:2] == b'BM' and (w, h, bits) == (1280, 720, 24) and len(bmp) == 54 + 1280 * 3 * 720
+        for x, y in ((0, 0), (5, 9), (31, 31), (640, 360), (1279, 719), (700, 17)):
+            at = 54 + (719 - y) * 1280 * 3 + x * 3
+            good = good and bmp[at:at + 3] == bytes(((x + y) & 255, y & 255, x & 255))
+        check('captura.bmp sale derecha', good)
+        check('captura guardada en Hdd1/Capturas',
+              open(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0001.bmp'), 'rb').read() == bmp)
+        out = io.BytesIO()
+        f.retrbinary('RETR /captura-lineal.bmp', out.write, 1 << 20)
+        check('captura lineal es otra imagen', len(out.getvalue()) == len(bmp) and out.getvalue() != bmp and
+              os.path.exists(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0002.bmp')))
 
         f.sendcmd('EPSV')  # EPSV suelto, luego el modo activo
         f2 = login(passive=False)
