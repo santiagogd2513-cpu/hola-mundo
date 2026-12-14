@@ -888,7 +888,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun importFolder(treeUri: Uri) {
+    /**
+     * Importa una carpeta del teléfono. Con [contentsOnly] no se crea la carpeta elegida: lo que tiene dentro
+     * (subcarpetas y archivos) se mezcla con la carpeta actual del RPF; las subcarpetas que ya existen se reutilizan.
+     */
+    fun importFolder(treeUri: Uri, contentsOnly: Boolean = false) {
         val open = current ?: return
         val dir = currentDir ?: return
         runTask("Preparando carpeta") {
@@ -900,16 +904,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 for (f in d.listFiles()) {
                     scope.ensureActive()
                     val n = f.name ?: continue
-                    if (f.isDirectory) walk(f, "$prefix/$n") else found.add("$prefix/$n" to f)
+                    val rel = if (prefix.isEmpty()) n else "$prefix/$n"
+                    if (f.isDirectory) walk(f, rel) else found.add(rel to f)
                 }
             }
-            walk(root, rootName)
+            walk(root, if (contentsOnly) "" else rootName)
             if (found.isEmpty()) throw UserMessage("La carpeta “$rootName” está vacía.")
             val items = found.mapIndexed { i, (rel, doc) ->
                 progress("Preparando carpeta", rel, i.toFloat() / found.size)
                 planItem(open.archive, dir, rel, copyToCache(doc.uri, doc.name ?: "f", scope))
             }
-            withContext(Dispatchers.Main) { importPlan = ImportPlan(dir, items, rootName) }
+            withContext(Dispatchers.Main) { importPlan = ImportPlan(dir, items, if (contentsOnly) null else rootName) }
         }
     }
 

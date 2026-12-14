@@ -83,7 +83,7 @@ import com.libertyv.core.rpf.RpfFileEntry
 import com.libertyv.core.rpf.RpfRegularFile
 import com.libertyv.core.rpf.RpfResource
 
-private enum class FolderPick { EXPORT, AWC, IMPORT, FSB }
+private enum class FolderPick { EXPORT, AWC, IMPORT, IMPORT_CONTENTS, FSB }
 
 @Composable
 fun AppRoot(vm: AppViewModel) {
@@ -106,6 +106,7 @@ fun AppRoot(vm: AppViewModel) {
             FolderPick.AWC -> if (uri != null) vm.exportAwcToFolder(uri)
             FolderPick.FSB -> if (uri != null) vm.exportFsbToFolder(uri)
             FolderPick.IMPORT -> if (uri != null) vm.importFolder(uri)
+            FolderPick.IMPORT_CONTENTS -> if (uri != null) vm.importFolder(uri, contentsOnly = true)
             FolderPick.EXPORT -> {
                 val many = vm.pendingExportMany
                 vm.pendingExportMany = null
@@ -167,6 +168,10 @@ fun AppRoot(vm: AppViewModel) {
             importFiles = { importFiles.safe(arrayOf("*/*")) },
             importFolder = {
                 folderPick = FolderPick.IMPORT
+                pickFolder.safe(null)
+            },
+            importFolderContents = {
+                folderPick = FolderPick.IMPORT_CONTENTS
                 pickFolder.safe(null)
             },
             replaceFile = { e ->
@@ -300,6 +305,8 @@ class BrowserActions(
     val exportMany: (List<RpfEntry>) -> Unit,
     val importFiles: () -> Unit,
     val importFolder: () -> Unit,
+    /** Importa lo que hay dentro de una carpeta (sin crear la carpeta), mezclándolo con la actual. */
+    val importFolderContents: () -> Unit,
     val replaceFile: (RpfFileEntry) -> Unit,
     val saveAs: (String) -> Unit,
     val exportListing: (RpfDirectory) -> Unit = {},
@@ -556,6 +563,10 @@ private fun BrowserScreen(vm: AppViewModel, actions: BrowserActions) {
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 DropdownMenuItem(text = { Text("Importar archivos…") }, onClick = { menu = false; actions.importFiles() })
                                 DropdownMenuItem(text = { Text("Importar carpeta…") }, onClick = { menu = false; actions.importFolder() })
+                                DropdownMenuItem(
+                                    text = { Text("Importar contenido de carpeta…") },
+                                    onClick = { menu = false; actions.importFolderContents() },
+                                )
                                 DropdownMenuItem(text = { Text("Nueva carpeta") }, onClick = { menu = false; vm.creatingFolder = true })
                                 HorizontalDivider()
                                 if (open.isNested) {
