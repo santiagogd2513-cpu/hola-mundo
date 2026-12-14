@@ -9,6 +9,7 @@
 #include "satellite_natives.h"
 #include "powers_natives.h"
 #include "driving_natives.h"
+#include "extras_natives.h"
 
 #define MENU_NATIVES(X) \
     X(CAN_RAGDOLL, 0x82dd4110, 0xb5767fd8) \
@@ -51,6 +52,7 @@ PLACEMENT_NATIVES(ADDRESS)
 SATELLITE_NATIVES(ADDRESS)
 POWERS_NATIVES(ADDRESS)
 DRIVING_NATIVES(ADDRESS)
+EXTRAS_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
@@ -67,6 +69,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     SATELLITE_NATIVES(CHECK)
     POWERS_NATIVES(CHECK)
     DRIVING_NATIVES(CHECK)
+    EXTRAS_NATIVES(CHECK)
 #undef CHECK
     return fuel_signatures(exact_code);
 }
@@ -108,6 +111,7 @@ static uint32_t bits(float f)
 #include "chaos.h"  // usa cm_bits y place_sine de placement.h
 #include "powers.h"
 #include "driving.h"
+#include "extras.h"
 #include "satellite.h"
 
 static void menu_suspend(void)
@@ -130,6 +134,7 @@ static void menu_reset(void)
     chaos_reset();
     powers_reset();
     drive_reset();
+    extras_reset();
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
 }
@@ -173,7 +178,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 11, 3, WEATHER_COUNT, 4, 13, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
+    static const unsigned sizes[] = {6, 11, 3, WEATHER_COUNT, 4, 17, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -389,6 +394,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 10: puppy_limit_adjust(1); break;
         case 11: puppy_release_all(); break;
         case 12: page_open(DRIVING); break;
+        case 13: extras.repair = !extras.repair; break;
+        case 14: extras.chute = !extras.chute; break;
+        case 15: extras.eject = !extras.eject; break;
+        case 16: extras.rain = !extras.rain; break;
         }
         break;
     case CATALOG:
@@ -419,7 +428,9 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else if (menu.row == 3) travel.instant = !travel.instant;
         else if (menu.row == 4) travel.keep = !travel.keep;
         else if (menu.row == 5) travel.quick_limit = !travel.quick_limit;
-        else if (vehicles.car) {
+        else if (vehicles.car && (CALL(VEHICLE_CLASS, vehicles.car) == 15 || CALL(VEHICLE_CLASS, vehicles.car) == 16)) {
+            hatch_toggle(vehicles.car);  // V2.7: aviones y helicópteros, todas sus puertas y compuertas
+        } else if (vehicles.car) {
             for (unsigned door = 0; door < 6; ++door)
                 if (door_bone(vehicles.car, door) >= 0) CALL(DOOR_OPEN, vehicles.car, door, 0, 0);
         }
@@ -556,6 +567,8 @@ static void draw_menu(uint32_t elapsed)
             if (i == 9) value = chaos.puppy ? "Sí" : "No";
             if (i == 10) { number(digits, chaos.puppy_limit, 1, ""); value = digits; }
             if (i == 11) { number(digits, chaos.puppy_count, 1, " ahora"); value = digits; }
+            if (i >= 13 && i <= 16)
+                value = (i == 13 ? extras.repair : i == 14 ? extras.chute : i == 15 ? extras.eject : extras.rain) ? "Sí" : "No";
             break;
         case MECHANICS:
             label = mechanical_names[i];
@@ -641,7 +654,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.row == 3 ? "Arranca sin esperar al subirte" :
                        menu.row == 4 ? "El motor y las luces siguen al bajarte" :
                        menu.row == 5 ? "Al volante: RB + arriba / abajo" :
-                       vehicles.car ? "A: abrir las puertas" : "Ponte al volante para abrir las puertas") :
+                       vehicles.car ? "A: abrir las puertas (aviones: abrir o cerrar todas)" : "Ponte al volante para abrir las puertas") :
                        menu.page == CATALOG ? (vehicles.status ? vehicles.status :
                                               menu.row >= vehicles.visible_count ? "A: Sí / No (al generar, quedas al volante)" :
                                               "Izq/der: página  LB/RB: color  X: colocar  A: generar") :
@@ -653,6 +666,11 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
                        menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == VEHICLES && menu.row == 12 ? "Aire, paredes y agua" :
+                       menu.page == VEHICLES && menu.row == 13 ? "Tu vehículo se repara solo" :
+                       menu.page == VEHICLES && menu.row == 14 ? "En el aire, A: abrir o cortar el paracaídas" :
+                       menu.page == VEHICLES && menu.row == 15 ? "A más de 15 m del suelo, Y: saltar con paracaídas" :
+                       menu.page == VEHICLES && menu.row == 16 ? "Caen carros del cielo a tu alrededor" :
                        menu.page == DRIVING ? (menu.row == 0 ? "RT/LT: acelerar/frenar  Stick: girar, subir y bajar" :
                                                menu.row == 1 ? "Maneja de frente contra una pared para subirte" :
                                                "Al entrar al agua: RT/LT y el stick") :
@@ -698,6 +716,7 @@ static void menu_frame(uint32_t time)
     chaos_tick(time);
     powers_tick(time);
     drive_tick(time, connected ? &state.gamepad : NULL);
+    extras_tick(time, free_buttons, free_play);
     if (placing.active) {
         placement_tick(time, connected ? &state.gamepad : NULL);
         return;

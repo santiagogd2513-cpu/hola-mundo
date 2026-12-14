@@ -1,5 +1,17 @@
 # Aether 360
 
+**Novedades de la V2.7** (en Vehículos, al final de la lista):
+- **Autorreparación**: el vehículo que manejas se repara solo cada segundo si tiene daño (motor, carrocería, llantas).
+- **Paracaídas del vehículo**: con el carro en el aire (a más de 4 m del suelo), A abre un paracaídas encima y baja
+  despacio; al tocar el suelo se suelta solo, o lo cortas con A. El TU0 no trae paracaídas de carro, así que se usa
+  el de persona.
+- **Paracaídas de emergencia**: en cualquier vehículo a más de 15 m del suelo, Y te saca disparado hacia arriba y abre
+  tu paracaídas.
+- **Lluvia de carros**: caen carros del cielo a tu alrededor, 2 por segundo, máximo 15 (los más viejos se borran).
+- **Compuertas de aviones y helicópteros**: montado (en cualquier asiento), mantén derecha en la cruceta medio segundo
+  para abrir o cerrar todas las puertas, bodega del avión de carga incluida. Mecánicas → abrir puertas también las
+  abre y cierra.
+
 **Novedades de la V2.6:**
 - **Vehículos → Conducción** (un modo a la vez, A para Sí/No):
   - **Por el aire**: el carro sube 4 m y vuela. RT acelera, LT frena y da reversa, el stick izquierdo gira y
