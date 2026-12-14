@@ -1,5 +1,11 @@
 # Aether 360
 
+**Novedades de la V2.10:**
+- **Cámara lenta** (Jugador → Cámara lenta, y Velocidad de cámara lenta: 80, 60, 40, 20 o 10 %; viene en 40 %). Todo
+  el juego va más despacio. Con el menú o el mapa satelital abiertos vuelve a la velocidad normal.
+- **Mapa satelital sin nubes:** por encima de unos 600 m el juego pinta capas de nubes de altura que tapaban el mapa.
+  Mientras el mapa está abierto se quitan, y al cerrarlo vuelve una capa de nubes acorde al clima.
+
 **Novedades de la V2.9:**
 - Los **4 segundos** de X + derecha para abrir el menú se cuentan con el reloj de la consola, no con el del juego, así
   que la cámara lenta de Michael (o cualquier cosa que frene el juego) ya no los alarga.

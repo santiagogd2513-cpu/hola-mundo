@@ -12,6 +12,9 @@
  * cero; hay que añadirlo al RPF, ver el README). Si no está, el juego lo ignora. Además se pone el mediodía y al
  * cerrar se devuelve la hora que había.
  *
+ * Las nubes (V2.10): por encima de unos 600 m el juego pinta capas de nubes «de altura» (clouds.xml) que tapaban el
+ * mapa. Mientras está abierto se quitan todas (UNLOAD_ALL_CLOUD_HATS) y al cerrar se carga una acorde al clima.
+ *
  * Sin coma flotante: posición y altura en centímetros enteros (cm_bits/bits_cm de placement.h).
  */
 
@@ -30,10 +33,25 @@ static struct {
     uint8_t stage;
     bool teleport, marked;
     uint16_t buttons;
-    uint32_t started, frozen, from_cam, cam, teleport_at, marked_until;
+    uint32_t started, frozen, from_cam, cam, teleport_at, marked_until, clouds_at;
     unsigned hour, minute;
     int x, y, ground, height;  // cm
 } sat;
+
+/* La capa de nubes que se vuelve a poner al cerrar: una que pegue con el clima de ahora. */
+static const char *satellite_cloud_hat(void)
+{
+    switch (CALL0(PREV_WEATHER)) {
+    case 0x97AA0A79u: case 0x36A83D84u: return "Clear 01";      // EXTRASUNNY, CLEAR
+    case 0xBB898D2Du: return "altostratus";                        // OVERCAST
+    case 0x54A69840u: return "RAIN";                               // RAIN
+    case 0xB677829Fu: return "Stormy 01";                          // THUNDER
+    case 0x6DB1A50Du: return "shower";                             // CLEARING
+    case 0xAE737644u: case 0x10DCF4B5u: return "Wispy";           // FOGGY, SMOG
+    case 0xEFB6EFF6u: case 0x27EA2814u: case 0x23FB812Bu: case 0xAAC9C895u: return "Snowy 01";  // nieves
+    default: return "Cloudy 01";                                   // CLOUDS, NEUTRAL y cualquier otro
+    }
+}
 
 static void satellite_stream(void)
 {
@@ -94,6 +112,8 @@ static void satellite_open(uint32_t time)
     CALL(TC_TRANSITION, (uintptr_t)satellite_modifier, bits(4.0f));
     if (menu.clock == NORMAL) CALL(PAUSE_TIME, 1);
     CALL(SET_TIME, 12, 0, 0);
+    CALL0(CLOUDS_OFF);  // V2.10: sin las nubes de altura
+    sat.clouds_at = time + 2000;
     satellite_stream();
 
     menu.open = false;
@@ -122,6 +142,7 @@ static void satellite_release(void)
     sat.frozen = 0;
     CALL(SET_TIME, sat.hour, sat.minute, 0);
     if (menu.clock == NORMAL) CALL(PAUSE_TIME, 0);
+    CALL(CLOUD_HAT, (uintptr_t)satellite_cloud_hat(), bits(3.0f));  // V2.10: las nubes vuelven en 3 s
     sat.stage = SAT_OFF;
 }
 
@@ -193,6 +214,10 @@ static void satellite_control(uint32_t time, const INPUT_GAMEPAD *pad)
     }
     satellite_place_camera(sat.cam);
     if ((time / 500u) % 2u == 0) satellite_stream();
+    if ((int32_t)(time - sat.clouds_at) >= 0) {  // cada 2 s, por si el clima las vuelve a poner
+        CALL0(CLOUDS_OFF);
+        sat.clouds_at = time + 2000;
+    }
     satellite_draw(time);
 }
 
