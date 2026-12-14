@@ -43,7 +43,8 @@ class UsbMassStorage private constructor(
         private fun findInterface(d: UsbDevice): UsbInterface? {
             for (i in 0 until d.interfaceCount) {
                 val f = d.getInterface(i)
-                if (f.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE && f.interfaceSubclass == 6 && f.interfaceProtocol == 0x50) return f
+                // Subclase 6: SCSI (memorias y discos). 2 y 5: lectores de CD/DVD antiguos que hablan lo mismo.
+                if (f.interfaceClass == UsbConstants.USB_CLASS_MASS_STORAGE && f.interfaceSubclass in setOf(2, 5, 6) && f.interfaceProtocol == 0x50) return f
             }
             return null
         }
@@ -127,15 +128,21 @@ class UsbMassStorage private constructor(
 
     private fun ready(waitMs: Long) {
         val tries = maxOf(1L, waitMs / 300).toInt()
+        var noMedium = false
         for (i in 0 until tries) {
             try {
                 command(ByteArray(6), false, null, 0, 0) // TEST UNIT READY
                 return
             } catch (e: ScsiFailed) {
-                try { command(byteArrayOf(0x03, 0, 0, 0, 18, 0), true, ByteArray(18), 0, 18) } catch (_: Throwable) {}
+                val sense = ByteArray(18)
+                try {
+                    command(byteArrayOf(0x03, 0, 0, 0, 18, 0), true, sense, 0, 18)
+                    noMedium = (sense[12].toInt() and 0xFF) == 0x3A  // MEDIUM NOT PRESENT
+                } catch (_: Throwable) {}
                 Thread.sleep(300)
             }
         }
+        if (noMedium) throw IOException("No hay ningún disco puesto (o el lector no lo reconoce)")
         throw IOException("La memoria no está lista. Si es un disco duro, puede que no le llegue suficiente corriente para arrancar.")
     }
 

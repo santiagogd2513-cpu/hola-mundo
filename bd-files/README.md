@@ -58,6 +58,13 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Espera hasta 30 segundos a que el disco arranque. Un disco duro necesita más corriente que la que da el celular
   por OTG: si hace clic o no arranca, hace falta un adaptador o hub con alimentación propia.
 
+**Copiar discos (DVD/CD) a ISO**
+- En «Memorias USB», «Copiar disco (DVD/CD) a ISO» copia el disco de un lector conectado por USB, sector por sector,
+  a Download/BD Files/ISO. Sirve para juegos de Wii y GameCube quemados en DVD-R: el archivo sale con el nombre y
+  el código del juego.
+- Si un tramo no se lee, se reintenta sector por sector; los que sigan fallando quedan en ceros y se apuntan en un
+  .txt al lado del ISO.
+
 **Permisos**
 - Con **Shizuku**: dar y quitar permisos de almacenamiento a otras apps (emuladores y
   demás), igual que haría `adb shell pm grant`, y entrar en carpetas del sistema.

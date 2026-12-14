@@ -98,7 +98,7 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Conecta la memoria con el cable OTG y toca «Buscar». Solo el botón de formatear pide el permiso especial del USB.",
+                "Conecta la memoria, el disco o el lector con el cable OTG y toca «Buscar». Formatear, abrir el disco de Xbox 360 y copiar un disco piden el permiso especial del USB.",
                 style = MaterialTheme.typography.bodySmall, color = BD.TextLow,
             )
 
@@ -136,9 +136,19 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(), enabled = device != null,
             ) { Text("Abrir disco de Xbox 360 (FATX, solo lectura)") }
+            OutlinedButton(
+                onClick = {
+                    val d = device ?: return@OutlinedButton
+                    UsbHost.requestPermission(ctx, d) { granted ->
+                        if (granted) { vm.ripDisc(d); onBack() }
+                        else vm.message = "Sin el permiso del USB no se puede leer el lector."
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(), enabled = device != null,
+            ) { Text("Copiar disco (DVD/CD) a ISO") }
             Text(
-                "Un disco duro necesita más corriente de la que da el celular por OTG. Si hace clic o no arranca, " +
-                    "conéctalo con un adaptador o hub que tenga su propia alimentación.",
+                "Un disco duro o un lector de DVD necesitan más corriente de la que da el celular por OTG. Si no arranca, " +
+                    "conéctalo con un adaptador o hub que tenga su propia alimentación. El ISO queda en Download/BD Files/ISO.",
                 style = MaterialTheme.typography.bodySmall, color = BD.TextLow,
             )
             Spacer(Modifier.height(24.dp))

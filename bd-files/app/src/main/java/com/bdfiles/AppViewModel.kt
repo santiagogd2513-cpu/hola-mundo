@@ -1695,6 +1695,29 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Copia el disco del lector de CD/DVD conectado por USB a un .iso en Download/BD Files/ISO. */
+    fun ripDisc(device: android.hardware.usb.UsbDevice) {
+        runTask {
+            _progress.value = OpProgress("Preparando el lector", "Esperando a que el disco gire…", indeterminate = true)
+            val usb = ctx.getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
+            val dev = com.bdfiles.usb.UsbMassStorage.open(usb, device, readyMs = 40_000)
+            val res = try {
+                val out = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BD Files/ISO")
+                com.bdfiles.usb.DiscRipper.rip(dev, out, report = { _progress.value = it }, isCancelled = { cancelRequested })
+            } finally {
+                runCatching { dev.close() }
+            }
+            val detail = buildString {
+                append("${res.info.description}\n${res.file.name} · ${formatSize(res.bytes)}\nEn ${res.file.parent}")
+                if (res.badSectors.isEmpty()) append("\n\nSe leyó todo el disco sin errores.")
+                else append("\n\n${res.badSectors.size} sectores no se pudieron leer y quedaron en ceros. La lista está en el .txt de al lado. Si son pocos, lo normal es que el juego funcione igual.")
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                result = OpResult(if (res.badSectors.isEmpty()) "Disco copiado" else "Disco copiado con daños", detail)
+            }
+        }
+    }
+
     fun connectServer(config: FtpServerConfig) {
         runTask {
             _progress.value = OpProgress("Conectando", "${config.host}:${config.port}", indeterminate = true)
