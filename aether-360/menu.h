@@ -29,6 +29,7 @@
     X(TEXT_FONT, 0x82d616b8, 0xc6d99d9a) \
     X(TEXT_ADD, 0x82d60e40, 0x09c69394) \
     X(DISABLE_CONTROL, 0x82dad120, 0x9c06c745) \
+    X(DISABLE_ALL, 0x82dad140, 0xfc7f7019) \
     X(SET_WEATHER, 0x82d66208, 0x5a4730cc) \
     X(CLEAR_WEATHER, 0x82d50be8, 0xc6ced182) \
     X(ENTITY_EXISTS, 0x82d5c598, 0x4bc43005) \
@@ -93,6 +94,7 @@ static struct {
     unsigned row, weather_choice;
     uint16_t buttons;
     uint32_t held_at, opened_at, last_frame, next_fill, ped, god_player;
+    uint64_t held_real;  // V2.9: los 4 segundos se cuentan con el reloj de la consola, no con el del juego
     bool sampled, god_applied;
 } menu;
 
@@ -125,7 +127,7 @@ static void menu_suspend(void)
 static void menu_reset(void)
 {
     // The previous title's entity handles are invalid after a title change.
-    __builtin_memset(&menu, 0, sizeof menu);
+    for (unsigned i = 0; i < sizeof menu; ++i) ((unsigned char *)&menu)[i] = 0;  // byte a byte: no hay memset
     vehicle_reset();
     __builtin_memset(&preview, 0, sizeof preview);
     for (unsigned i = 0; i < sizeof gameplay; ++i) ((unsigned char *)&gameplay)[i] = 0;
@@ -247,11 +249,16 @@ static void menu_input(uint32_t time, uint16_t buttons)
     uint16_t pressed = buttons & ~menu.buttons, released = menu.buttons & ~buttons;
     menu.buttons = buttons;
     if (placing.active || sat.stage) return;  // V2.2/V2.3: el mando es del modo colocar o del mapa
+    // V2.9: mientras mantienes X + derecha el juego no recibe nada (Michael no salta ni hace nada más).
+    if (held) CALL(DISABLE_ALL, 0);
+    uint64_t now;
+    KeQuerySystemTime(&now);  // en unidades de 100 ns; el reloj del juego se frena con la cámara lenta
     if (!held) menu.holding = menu.consumed = false;
     else if (!menu.holding) {
         menu.holding = true;
         menu.held_at = time;
-    } else if (!menu.consumed && time - menu.held_at >= 4000) {
+        menu.held_real = now;
+    } else if (!menu.consumed && now - menu.held_real >= UINT64_C(40000000)) {
         menu.consumed = true;
         menu.open = !menu.open;
         if (menu.open) {
@@ -729,8 +736,7 @@ static void menu_frame(uint32_t time)
     }
     if (!menu.open || menu.page != CATALOG) preview_clear();
     if (!menu.open) return;
-    static const uint8_t controls[] = {22, 23, 27, 29, 37, 44, 73, 74, 75, 85, 172, 173, 174, 175, 201, 202};
-    for (unsigned i = 0; i < sizeof controls; ++i) CALL(DISABLE_CONTROL, 0, controls[i], 1);
+    CALL(DISABLE_ALL, 0);  // V2.9: con el menú abierto, el juego no recibe nada del mando
     if (menu.page == CATEGORIES || menu.page == CATALOG) catalog_scan();
     if (menu.page == CATALOG) {
         uint32_t model = menu.row < vehicles.visible_count ? model_hash(catalog_label(menu.row)) : 0;

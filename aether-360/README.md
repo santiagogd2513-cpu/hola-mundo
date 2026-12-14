@@ -1,5 +1,13 @@
 # Aether 360
 
+**Novedades de la V2.9:**
+- Los **4 segundos** de X + derecha para abrir el menú se cuentan con el reloj de la consola, no con el del juego, así
+  que la cámara lenta de Michael (o cualquier cosa que frene el juego) ya no los alarga.
+- Mientras mantienes X + derecha y mientras el menú está abierto, **el juego no recibe nada del mando**: el personaje
+  no salta, no dispara ni se mueve.
+- **Rebobinado**: LB + RB ya no abren la rueda de armas, ni cubren, ni frenan de mano. Con LB sola, la rueda espera un
+  cuarto de segundo por si llega RB.
+
 **Novedades de la V2.8:** **rebobinado de 30 segundos** (Jugador → Rebobinado, viene en Sí). El mod guarda 10 veces
 por segundo dónde estabas tú y tu vehículo (posición, giro, velocidad) y tu vida. Mantén **LB+RB** (sin X) medio
 segundo y vas hacia atrás al doble de rápido mientras lo mantengas; arriba sale cuánto te queda. Al soltar sigues

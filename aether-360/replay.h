@@ -27,7 +27,7 @@ static struct {
     bool enabled, active;
     struct Moment moments[REPLAY_SAMPLES];
     unsigned head, count, back;  // head: dónde va el próximo; back: cuántos pasos atrás va el rebobinado
-    uint32_t next_sample, held_since, next_step, warped_car;
+    uint32_t next_sample, held_since, next_step, warped_car, lb_since;
 } replay;
 
 static void replay_reset(void)
@@ -131,6 +131,17 @@ static void replay_tick(uint32_t time, uint16_t buttons, bool free_play)
     bool held = replay.enabled && alive && free_play && (buttons & chord) == chord && !(buttons & INPUT_GAMEPAD_X);
     if (!held) replay.held_since = 0;
     else if (!replay.held_since) replay.held_since = time;
+    // V2.9: que LB no abra la rueda de armas ni RB cubra o frene de mano al rebobinar. Con LB sola, la rueda espera
+    // un cuarto de segundo por si llega RB.
+    bool lb = replay.enabled && alive && free_play && (buttons & INPUT_GAMEPAD_LEFT_SHOULDER);
+    if (!lb) replay.lb_since = 0;
+    else if (!replay.lb_since) replay.lb_since = time;
+    if (held || replay.active) {
+        static const uint8_t controls[] = {37, 44, 68, 69, 70, 76, 114, 99, 100};
+        for (unsigned i = 0; i < sizeof controls; ++i) CALL(DISABLE_CONTROL, 0, controls[i], 1);
+    } else if (lb && time - replay.lb_since < 250) {
+        CALL(DISABLE_CONTROL, 0, 37, 1);
+    }
 
     if (replay.active) {
         if (!held || !alive) {
