@@ -167,6 +167,7 @@ static uint32_t read_stripes(const Screen *screen, uint8_t *rows, uint32_t row_b
 
 uint32_t capture_copy_ms, capture_copy_tries;
 bool capture_whole = true;
+static bool whole_too_slow;  /* V1.4: la copia de un tirón no cabe en un cuadro en esta consola */
 
 enum { SNAPSHOT_TRIES = 12, SNAPSHOT_MAX_MS = 30 };
 
@@ -196,9 +197,13 @@ static bool snapshot(const Screen *screen, uint32_t *copy, uint32_t words)
         for (; i < words; ++i) copy[i] = source[i];
         uint64_t took = clock_now() - started;
         capture_copy_ms = (uint32_t)(took / 10000);
-        if (!showing(screen)) continue;
-        if (took <= (uint64_t)SNAPSHOT_MAX_MS * 10000) return true;
-        if (capture_copy_tries >= 3) return false;  /* la consola copia más lento que un cuadro: no va a salir */
+        /* V1.4: si la copia ya tardó más de un cuadro, no va a salir (en la consola tarda unos 134 ms siempre): se
+         * deja de intentar en esta y en las siguientes capturas, en vez de perder hasta 2 s probando 12 veces. */
+        if (took > (uint64_t)SNAPSHOT_MAX_MS * 10000) {
+            if (took > (uint64_t)SNAPSHOT_MAX_MS * 2 * 10000) whole_too_slow = true;
+            return false;
+        }
+        if (showing(screen)) return true;
     }
     return false;
 }
@@ -244,7 +249,7 @@ bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t 
     uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
     uint32_t raw_bytes = screen->pitch * rows * 4;
     uint32_t *raw = memory_take(raw_bytes);
-    if (raw && capture_whole && snapshot(screen, raw, raw_bytes / 4)) {
+    if (raw && capture_whole && !whole_too_slow && snapshot(screen, raw, raw_bytes / 4)) {
         Screen still = *screen;
         still.pixels = (const uint8_t *)raw;
         still.shown = 0;
