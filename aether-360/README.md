@@ -1,5 +1,13 @@
 # Aether 360
 
+**Novedades de la V2.13** (en Mundo):
+- **Empuje del tráfico** (Mundo → Tráfico, al final; No / Normal / Bestia): los carros con conductor que van a más de
+  unos 15 km/h lanzan lo que tengan delante, igual que tu «Empuje»: otros carros (con todo y remolque), peatones y
+  también a ti, a pie o con todo y carro.
+- **Revelar todo el mapa:** A empieza a quitar la niebla del mapa del modo historia, en una cuadrícula de 40 m que
+  cubre la isla y el mar (unos 6 minutos de juego; puedes cerrar el menú y seguir jugando). La fila muestra el
+  porcentaje; A otra vez pausa. Al terminar, guarda la partida para conservarlo.
+
 **Novedades de la V2.12** (en Vehículos, al final de la lista):
 - **Garaje:** 10 puestos. «Guardar el vehículo actual» guarda el modelo con colores, rines, polarizado, decoración,
   piezas de Los Santos Customs, turbo, xenón, accesorios y placa. En un puesto, **A** lo saca frente a ti y te monta;

@@ -202,7 +202,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 14, 3, WEATHER_COUNT, 4, 19, 1, PART_LAST + 1, 5, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
+    static const unsigned sizes[] = {6, 14, 4, WEATHER_COUNT, 4, 19, 1, PART_LAST + 1, 6, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
                                      GARAGE_SLOTS + 1};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
@@ -212,7 +212,7 @@ static unsigned page_size(void)
 static void page_open(enum Page page)
 {
     menu.page = page;
-    menu.row = page == WEATHER ? menu.weather_choice : page == TRAFFIC ? vehicles.traffic : 0;
+    menu.row = page == WEATHER ? menu.weather_choice : page == TRAFFIC ? vehicles.traffic : 0;  // V2.13: la 5 es el empuje
     if (page == SHOP && vehicles.car && CALL(NUM_KITS, vehicles.car)) CALL(MOD_KIT, vehicles.car, 0);
 }
 
@@ -443,6 +443,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         chaos.push = (uint8_t)((chaos.push + 3 + adjust) % 3);
         return;
     }
+    if (menu.page == TRAFFIC && menu.row == 5 && adjust) {  // V2.13
+        chaos.traffic_push = (uint8_t)((chaos.traffic_push + 3 + adjust) % 3);
+        return;
+    }
     if (menu.page == PLAYER && (menu.row == 8 || menu.row == 10 || menu.row == 13) && adjust) {
         if (menu.row == 8) jump_adjust(adjust * ((buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) ? 5 : 1));
         else if (menu.row == 13) slowmo_adjust(adjust);
@@ -480,7 +484,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else if (menu.row == 4) fuel.infinite = !fuel.infinite;
         else fuel.blips = !fuel.blips;
         break;
-    case WORLD: page_open(menu.row == 2 ? TRAFFIC : menu.row ? CLOCK : WEATHER); break;
+    case WORLD:
+        if (menu.row == 3) reveal_toggle();  // V2.13
+        else page_open(menu.row == 2 ? TRAFFIC : menu.row ? CLOCK : WEATHER);
+        break;
     case PLAYER:
         if (menu.row == 0) menu.no_ragdoll = !menu.no_ragdoll;
         else if (menu.row == 1) menu.god = !menu.god;
@@ -543,7 +550,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         if (vehicles.auto_car) stop_autodrive();
         page_open(CATALOG);
         break;
-    case TRAFFIC: vehicles.traffic = menu.row; break;
+    case TRAFFIC:
+        if (menu.row == 5) chaos.traffic_push = (uint8_t)((chaos.traffic_push + 1) % 3);  // V2.13
+        else vehicles.traffic = menu.row;
+        break;
     case DRIVING: drive_choose(menu.row); break;
     case GARAGE:
         if (menu.row == 0) garage_store();
@@ -688,7 +698,7 @@ static void draw_menu(uint32_t elapsed)
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
                                          "Súper corrida", "Velocidad de la corrida", "Rebobinado",
                                          "Cámara lenta", "Velocidad de cámara lenta"};
-    static const char *const world[] = {"Climas", "Tiempo", "Tráfico"};
+    static const char *const world[] = {"Climas", "Tiempo", "Tráfico", "Revelar todo el mapa"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
     static const float y[] = {.245f,.294f,.343f,.392f,.441f,.490f};
     static const float row_y[] = {.262f,.311f,.360f,.409f,.458f,.507f};
@@ -729,7 +739,13 @@ static void draw_menu(uint32_t elapsed)
             if (i == 12) value = slowmo.on ? "Sí" : "No";
             if (i == 13) { number(digits, slow_levels[slowmo.level].percent, 1, " %"); value = digits; }
             break;
-        case WORLD: label = world[i]; break;
+        case WORLD:
+            label = world[i];
+            if (i == 3) {
+                number(digits, reveal_percent(), 1, " %");
+                value = reveal.done ? "Listo" : reveal.active || reveal.next ? digits : "No";
+            }
+            break;
         case WEATHER:
             label = climates[i].label;
             if (i == menu.weather_choice) value = "Elegido";
@@ -806,6 +822,11 @@ static void draw_menu(uint32_t elapsed)
             break;
         case CATEGORIES: label = categories[i]; break;
         case TRAFFIC:
+            if (i == 5) {
+                label = "Empuje del tráfico";
+                value = push_names[chaos.traffic_push];
+                break;
+            }
             label = traffic_names[i];
             if (vehicles.traffic == i) value = "Elegido";
             break;
@@ -856,6 +877,10 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
                        menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == TRAFFIC && menu.row == 5 ? "Los carros empujan lo que tengan delante (a ti también)" :
+                       menu.page == WORLD && menu.row == 3 ? (reveal.active ? "Revelando… A: pausar" :
+                                                             reveal.done ? "Listo. Guarda la partida. A: otra vez" :
+                                                             "A: empezar (unos 6 min; puedes seguir jugando)") :
                        menu.page == GARAGE ? (garage_status ? garage_status :
                                               menu.row == 0 ? "Guarda colores, piezas y placa (10 puestos)" :
                                               garage.cars[menu.row - 1].used ? "A: sacarlo y montarte   Y: borrar" :

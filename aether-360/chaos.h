@@ -17,7 +17,7 @@ enum PushMode { PUSH_OFF, PUSH_NORMAL, PUSH_BEAST };
 enum {
     PUPPY_MAX = 10, PUPPY_DEFAULT = 3,
     PUSH_COOLDOWN_MS = 700,   // el mismo objetivo no se vuelve a lanzar enseguida
-    PUSH_RECENT = 8,          // cuántos lanzados recientes se recuerdan
+    PUSH_RECENT = 32,         // cuántos lanzados recientes se recuerdan (V2.13: con el tráfico empujando, más)
     PUSH_CARS = 16, PUSH_PEDS = 12,
     PUSH_SIZES = 8,           // medidas de modelos guardadas
     PUPPY_STEER_MS = 100,     // cada cuánto se giran los carros perrito de tierra
@@ -26,7 +26,7 @@ enum {
 };
 
 static struct {
-    uint8_t push;
+    uint8_t push, traffic_push;  // V2.13: el tráfico también empuja (mismos modos)
     uint32_t recent[PUSH_RECENT], recent_until[PUSH_RECENT];
     unsigned recent_next;
     uint32_t size_model[PUSH_SIZES];
@@ -38,6 +38,8 @@ static struct {
 } chaos;
 
 static const char *const push_names[] = {"No", "Normal", "Bestia"};
+
+static void help_box(const char *text);  // menu.h
 
 static void chaos_reset(void)
 {
@@ -203,6 +205,149 @@ static void push_tick(uint32_t time, uint32_t player)
     if (hit) CALL(FORWARD_SPEED, car, speed);  // si alcanzaste a rozarlo, tu carro no pierde velocidad
 }
 
+/* ---------------------------------------------------------------- V2.13: empuje del tráfico */
+
+/* Los carros con conductor que van rápido empujan lo que tengan delante, igual que el tuyo con «Empuje»: otros
+ * carros, peatones y también a ti (a pie o con todo y carro). Las posiciones se leen una sola vez por fotograma y
+ * la zona de cada carro se calcula aquí con seno y coseno, sin pedirle nada más al juego. */
+enum { TRAFFIC_CARS = 16, TRAFFIC_PEDS = 12, TRAFFIC_TARGETS = TRAFFIC_CARS + TRAFFIC_PEDS + 1 };
+
+struct TrafficThing {
+    uint32_t id;
+    int at[3], heading, length, width;
+    bool car;
+};
+
+static void traffic_launch_velocity(uint32_t car, uint32_t velocity[3])
+{
+    uint32_t raw[4] = {0};
+    invoke_with_result(GET_VELOCITY, (uint32_t[]){car}, 1, raw);
+    if (chaos.traffic_push == PUSH_BEAST) {
+        velocity[0] = doubled(raw[0]);
+        velocity[1] = doubled(raw[1]);
+        velocity[2] = bits(9.0f);
+    } else {
+        for (unsigned i = 0; i < 3; ++i) velocity[i] = cm_bits(bits_cm(raw[i]) * 13 / 10);
+    }
+}
+
+static void traffic_push_tick(uint32_t time, uint32_t player)
+{
+    if (!chaos.traffic_push || !player) return;
+    struct TrafficThing things[TRAFFIC_TARGETS];
+    unsigned count = 0;
+    uint32_t ride = CALL(CURRENT_CAR, player, 0);
+
+    uint32_t cars[1 + TRAFFIC_CARS] = {TRAFFIC_CARS};
+    unsigned found = CALL(NEARBY_CARS, player, (uintptr_t)cars);
+    if (found > TRAFFIC_CARS) found = TRAFFIC_CARS;
+    for (unsigned i = 1; i <= found; ++i) {
+        if (!alive_entity(cars[i])) continue;
+        struct TrafficThing *t = &things[count++];
+        t->id = cars[i];
+        t->car = true;
+        entity_point(cars[i], t->at);
+        t->heading = bits_int(CALL(HEADING, cars[i]));
+        model_size(cars[i], &t->length, &t->width);
+    }
+    unsigned car_count = count;
+    if (!car_count) return;
+
+    uint32_t peds[2 + TRAFFIC_PEDS] = {TRAFFIC_PEDS};  // + 1: tú
+    found = CALL(NEARBY_PEDS, player, (uintptr_t)peds, UINT32_MAX);
+    if (found > TRAFFIC_PEDS) found = TRAFFIC_PEDS;
+    if (!ride) peds[++found] = player;  // a pie, a ti también te lanzan
+    for (unsigned i = 1; i <= found; ++i) {
+        if (!alive_entity(peds[i]) || (peds[i] != player && CALL(CURRENT_CAR, peds[i], 0))) continue;
+        struct TrafficThing *t = &things[count++];
+        t->id = peds[i];
+        t->car = false;
+        entity_point(peds[i], t->at);
+        t->heading = 0;
+        t->length = t->width = 40;
+    }
+
+    for (unsigned p = 0; p < car_count; ++p) {
+        const struct TrafficThing *pusher = &things[p];
+        if (pusher->id == ride) continue;  // el tuyo es cosa de «Empuje»
+        uint32_t driver = CALL(DRIVER, pusher->id, UINT32_MAX);
+        if (!driver || driver == player) continue;  // solo el tráfico con conductor
+        uint32_t speed = CALL(ENTITY_SPEED, pusher->id);
+        if (speed <= bits(4.0f)) continue;  // parados o despacio no empujan
+        int reach = pusher->length + 300 + bits_cm(speed) / 3, back = pusher->length - 150, side = pusher->width + 100;
+        int s = place_sine(pusher->heading), c = place_cosine(pusher->heading);
+        uint32_t own_trailer = trailer_of(pusher->id), velocity[3];
+        bool hit = false;
+        for (unsigned i = 0; i < count; ++i) {
+            const struct TrafficThing *t = &things[i];
+            if (i == p || t->id == own_trailer || recently_pushed(time, t->id)) continue;
+            int dx = t->at[0] - pusher->at[0], dy = t->at[1] - pusher->at[1], dz = t->at[2] - pusher->at[2];
+            if (absolute(dx) > 6000 || absolute(dy) > 6000 || absolute(dz) > 500) continue;  // a más de 60 m: ni mirar
+            // Vista desde el carro que empuja: y hacia delante, x de lado (el rumbo 0 mira al norte).
+            int y = (dy * c - dx * s) / 10000, x = (dx * c + dy * s) / 10000;
+            int turn = t->heading - pusher->heading;
+            int ts = absolute(place_sine(turn)), tc = absolute(place_cosine(turn));
+            int along = (tc * t->length + ts * t->width) / 10000, across = (ts * t->length + tc * t->width) / 10000;
+            if (y + along < back || y - along > reach || absolute(x) - across > side) continue;
+            if (!hit) traffic_launch_velocity(pusher->id, velocity);
+            hit = true;
+            if (!t->car) CALL(PED_RAGDOLL, t->id, 3000, 4000, 0, 1, 1, 0);
+            launch(time, t->id, velocity);
+            if (t->car) launch(time, trailer_of(t->id), velocity);  // la tractomula se lleva su remolque
+        }
+        if (hit) CALL(FORWARD_SPEED, pusher->id, speed);  // el que empuja sigue derecho sin frenar
+    }
+}
+
+/* ---------------------------------------------------------------- V2.13: revelar todo el mapa */
+
+/* El juego tiene una cola de 8 puntos por fotograma para marcar el mapa como explorado (la misma que usa al
+ * caminar). Se recorre todo el mapa, con su mar, en una cuadrícula de 40 m: unos 6 minutos de juego. Queda
+ * guardado en la partida cuando guardas. */
+#define FOW_QUEUE_COUNT UINT32_C(0x83895DB4)
+enum {
+    FOW_QUEUE_MAX = 8, FOW_STEP = 4000,  // cm
+    FOW_WEST = -460000, FOW_EAST = 520000, FOW_SOUTH = -440000, FOW_NORTH = 880000,
+    FOW_COLUMNS = (FOW_EAST - FOW_WEST) / FOW_STEP + 1, FOW_ROWS = (FOW_NORTH - FOW_SOUTH) / FOW_STEP + 1,
+    FOW_POINTS = FOW_COLUMNS * FOW_ROWS,
+};
+
+static struct {
+    bool active, done;
+    unsigned next;
+} reveal;
+
+static void reveal_toggle(void)
+{
+    if (reveal.active) {  // pausa: se retoma donde iba
+        reveal.active = false;
+        return;
+    }
+    if (reveal.done) {  // ya terminó una vez: vuelve a empezar
+        reveal.done = false;
+        reveal.next = 0;
+    }
+    reveal.active = true;
+}
+
+static unsigned reveal_percent(void) { return reveal.next * 100u / FOW_POINTS; }
+
+static void reveal_tick(void)
+{
+    if (!reveal.active) return;
+    int queued = *(volatile int32_t *)(uintptr_t)FOW_QUEUE_COUNT;
+    for (int slots = FOW_QUEUE_MAX - queued; slots > 0 && reveal.next < FOW_POINTS; --slots, ++reveal.next) {
+        int x = FOW_WEST + (int)(reveal.next % FOW_COLUMNS) * FOW_STEP;
+        int y = FOW_SOUTH + (int)(reveal.next / FOW_COLUMNS) * FOW_STEP;
+        CALL(FOW_REVEAL, cm_bits(x), cm_bits(y), 0);
+    }
+    if (reveal.next >= FOW_POINTS) {
+        reveal.active = false;
+        reveal.done = true;
+        help_box("Mapa revelado. Guarda la partida para conservarlo.");
+    }
+}
+
 /* ---------------------------------------------------------------- carro perrito */
 
 static void puppy_release(unsigned index)
@@ -317,5 +462,7 @@ static void chaos_tick(uint32_t time)
 {
     uint32_t player = CALL0(PLAYER_PED_ID);
     push_tick(time, player);
+    traffic_push_tick(time, player);
     puppy_tick(time, player);
+    reveal_tick();
 }
