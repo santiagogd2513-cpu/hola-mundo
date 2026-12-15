@@ -57,6 +57,7 @@ static struct {
     uint8_t classes[MODEL_COUNT];
     unsigned category, visible_count;
     bool immortal;
+    uint32_t next_shield;  // V2.13
     const char *status;
     // V2.2: color de fábrica elegido (+1; 0 = el del juego), sitio elegido con «colocar», aparecer montado.
     uint32_t place_x, place_y, place_z, place_heading;
@@ -110,12 +111,46 @@ static void stop_autodrive(void)
 
 static void fuel_new_vehicle(uint32_t car);
 
-static void car_protect(uint32_t car, bool protect)
+/* V2.13: inmortal de verdad. Además de invencible: a prueba de balas, fuego, explosiones, choques y golpes; sin
+ * abolladuras, sin piezas que se caigan, sin ruedas que se partan o se doblen, sin explotar ni prenderse el tanque. */
+static void car_shield(uint32_t car, bool protect)
 {
     CALL(VEHICLE_INV, car, protect);
+    CALL(CAN_BE_DAMAGED, car, !protect);
+    CALL(PROOFS, car, protect, protect, protect, protect, protect, protect, protect, protect);
     CALL(COSMETIC_DAMAGE, car, !protect);
     CALL(TYRES_BURST, car, !protect);
+    CALL(WHEELS_BREAK, car, !protect);
+    CALL(DEFORM_WHEELS, car, !protect);
+    CALL(CAR_BREAK, car, !protect);
+    CALL(CAR_STRONG, car, protect);
+    CALL(HIGH_EXPLOSION, car, !protect);
+    CALL(TANK_FIRES, car, protect);
+}
+
+static void car_protect(uint32_t car, bool protect)
+{
+    car_shield(car, protect);
     if (protect) CALL(FIX_CAR, car);
+}
+
+/* Cada fotograma: si algo (una misión, un script, los zombis) le bajó la vida, queda como nuevo al instante. Y cada
+ * segundo se vuelve a poner todo el blindaje, porque las misiones a veces lo cambian. */
+static void car_keep_immortal(uint32_t car, uint32_t time)
+{
+    uint32_t engine = CALL(GET_ENGINE, car);
+    if ((int32_t)engine < (int32_t)bits(1000.0f) || (int32_t)CALL(HEALTH, car) < 1000) {
+        CALL(FIX_CAR, car);
+        CALL(FIX_DEFORMATION, car);
+        CALL(ENGINE_HEALTH, car, bits(1000.0f));
+        CALL(TANK_HEALTH, car, bits(1000.0f));
+        CALL(SET_HEALTH, car, 1000);
+    }
+    if ((int32_t)(time - vehicles.next_shield) >= 0) {
+        vehicles.next_shield = time + 1000;
+        car_shield(car, true);
+        CALL(FIX_DEFORMATION, car);  // por si alguna abolladura se coló
+    }
 }
 
 static void vehicle_tick(uint32_t time)
@@ -140,6 +175,7 @@ static void vehicle_tick(uint32_t time)
         vehicles.protected_car = protected_car;
         if (protected_car) car_protect(protected_car, true);
     }
+    if (protected_car) car_keep_immortal(protected_car, time);
 
     uint32_t limited = vehicles.kmh && !vehicles.auto_car ? vehicles.car : 0;
     if (limited != vehicles.limited_car) {

@@ -132,6 +132,8 @@ static uint32_t bits(float f)
 #include "speed.h"
 #include "garage.h"
 
+static void world_hold(void);
+
 static void menu_suspend(void)
 {
     preview_clear();
@@ -259,6 +261,38 @@ static void pin_clock(enum ClockMode mode)
         CALL(SET_TIME, mode == DAY ? 12 : 0, 0, 0);
         CALL(PAUSE_TIME, 1);
         menu.clock = mode;
+    }
+}
+
+/* V2.13: el clima elegido y «Siempre de día / de noche» se sostienen solos: si una misión, morir, despertar, dormir
+ * o entrar y salir de un lugar los cambia, se vuelven a poner enseguida. Se llama también con el menú y la pantalla
+ * ocultos (muerte, arresto, cargas), no solo jugando. */
+static uint32_t weather_hash(const char *name)
+{
+    uint32_t hash = 0;  // joaat, en minúsculas como el juego
+    for (; *name; ++name) {
+        unsigned char c = (unsigned char)*name;
+        hash += c >= 'A' && c <= 'Z' ? c + 32u : c;
+        hash += hash << 10;
+        hash ^= hash >> 6;
+    }
+    hash += hash << 3;
+    hash ^= hash >> 11;
+    return hash + (hash << 15);
+}
+
+static void world_hold(void)
+{
+    static unsigned calls;
+    if (menu.clock != NORMAL && !sat.stage) {  // el mapa satelital pone su propia hora mientras está abierto
+        unsigned target = menu.clock == DAY ? 12 : 0;
+        if (CALL0(GET_HOUR) % 24u != target || CALL0(GET_MINUTE) % 60u > 5) CALL(SET_TIME, target, 0, 0);
+        CALL(PAUSE_TIME, 1);
+    }
+    if (menu.weather_choice && ++calls % 8 == 0) {
+        const char *code = climates[menu.weather_choice].code;
+        CALL(OVERRIDE_WEATHER, (uintptr_t)code);
+        if (CALL0(PREV_WEATHER) != weather_hash(code)) CALL(SET_WEATHER, (uintptr_t)code);
     }
 }
 
@@ -508,8 +542,13 @@ static void menu_input(uint32_t time, uint16_t buttons)
         break;
     case WEATHER:
         menu.weather_choice = menu.row;
-        if (menu.row) CALL(SET_WEATHER, (uintptr_t)climates[menu.row].code);
-        else CALL0(CLEAR_WEATHER);
+        if (menu.row) {
+            CALL(OVERRIDE_WEATHER, (uintptr_t)climates[menu.row].code);  // V2.13: forzado
+            CALL(SET_WEATHER, (uintptr_t)climates[menu.row].code);
+        } else {
+            CALL0(CLEAR_OVERRIDE);
+            CALL0(CLEAR_WEATHER);
+        }
         break;
     case CLOCK: pin_clock(menu.row == 2 ? DAY : NIGHT); break;
     case VEHICLES:
@@ -924,6 +963,7 @@ static void menu_frame(uint32_t time)
     INPUT_STATE state;
     bool connected = XamInputGetState(0, 0, &state) == 0;
     vehicle_tick(time);
+    world_hold();  // V2.13
     if (connected) menu_input(time, state.gamepad.buttons);
     else menu_suspend();
     player_update(time);

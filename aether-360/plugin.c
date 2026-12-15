@@ -142,6 +142,7 @@ static void dispatch(NativeContext *ctx, uint32_t original)
             menu_frame(time);
         } else {
             menu_suspend();
+            world_hold();  // V2.13: el clima y la hora también se sostienen al morir, al cargar y en escenas
         }
     } else {
         menu_suspend();

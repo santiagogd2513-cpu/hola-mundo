@@ -7,6 +7,13 @@
 - **Revelar todo el mapa:** A empieza a quitar la niebla del mapa del modo historia, en una cuadrícula de 40 m que
   cubre la isla y el mar (unos 6 minutos de juego; puedes cerrar el menú y seguir jugando). La fila muestra el
   porcentaje; A otra vez pausa. Al terminar, guarda la partida para conservarlo.
+- **Vehículo inmortal de verdad:** además de invencible, a prueba de balas, fuego, explosiones, choques y golpes; sin
+  abolladuras, sin piezas que se caigan, ruedas que no se parten ni se doblan, tanque que no explota ni se prende. Si
+  algo le baja la vida igual, queda como nuevo en el mismo fotograma, y el blindaje se vuelve a poner cada segundo.
+- **Siempre de día / de noche** se sostiene solo: misiones, morir, despertar, dormir o salir de un lugar ya no lo
+  cambian (se vuelve a poner enseguida, también con la pantalla de muerte o de carga).
+- **Clima forzado:** el clima elegido ya no se va solo; si el juego lo cambia, se vuelve a poner. «Clima automático»
+  lo suelta.
 
 **Novedades de la V2.12** (en Vehículos, al final de la lista):
 - **Garaje:** 10 puestos. «Guardar el vehículo actual» guarda el modelo con colores, rines, polarizado, decoración,
