@@ -1,5 +1,23 @@
 # Aether 360
 
+**Novedades de la V2.14:**
+- **Potencia de las luces** (Vehículos, al final): de 1 a 1.000.000 (izq/der; RB da pasos grandes). Prende las luces
+  a la fuerza. «Normal» las deja como vienen.
+- **Luces de colores:** Rojo, Naranja, Amarillo, Verde, Cian, Azul, Morado, Rosado, Blanco, Aleatorio (cada carro el
+  suyo, cambia cada 3 s) o Arcoíris. Esta versión del juego no trae neón ni xenón de color, así que se dibuja una luz
+  de color delante del carro (faros) y otra debajo (neón). Con más potencia, más alcance.
+- **Luces también al tráfico:** Sí / No. La potencia y los colores se ponen a los carros de alrededor.
+- **Pegarse al piso:** No / El tuyo / El tuyo y el tráfico. Si un vehículo está en el aire, se va al suelo; los
+  helicópteros y aviones también bajan. Los barcos (y los trenes) no. Ojo: también le quita el salto al «Salto del
+  vehículo» y al «Empuje» Bestia.
+- **Trenes:** tren de carga corto, largo, larguísimo (40 contenedores) o metro, de verdad en el riel más cercano, y
+  quedas en la cabina. **RT** acelera, **LT** frena y, ya quieto, echa para atrás; sin tocar nada sigue a la misma
+  velocidad. **Y** te baja (y el tren frena). Velocidad máxima Normal (108 km/h) o Loca (540 km/h). También «Subirte
+  al tren» y «Borrar el tren». Si en «Aparecer vehículo» eliges la locomotora (freight) o el metro, ahora sale un tren
+  manejable.
+- **Tráfico alocado** (Mundo → Tráfico, al final): los conductores se pasan los semáforos, adelantan, van a fondo y con
+  toda la agresividad. No toca patrullas, ambulancias ni carros de misiones. Al apagarlo, los de cerca se calman.
+
 **Novedades de la V2.13** (en Mundo):
 - **Empuje del tráfico** (Mundo → Tráfico, al final; No / Normal / Bestia): los carros con conductor que van a más de
   unos 15 km/h lanzan lo que tengan delante, igual que tu «Empuje»: otros carros (con todo y remolque), peatones y

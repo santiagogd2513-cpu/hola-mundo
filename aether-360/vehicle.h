@@ -23,7 +23,8 @@ static const char *const vehicle_names[] = {
     "Aceleración", "Velocidad máxima", "Autoconducción", "Mecánicas", "Reparar",
     "Empuje", "Carro perrito", "Carros que recuerda", "Soltar carros perrito", "Conducción",
     "Autorreparación", "Paracaídas del vehículo", "Paracaídas de emergencia", "Lluvia de carros",
-    "Garaje", "Salto del vehículo"
+    "Garaje", "Salto del vehículo", "Potencia de las luces", "Luces de colores", "Luces también al tráfico",
+    "Pegarse al piso", "Trenes"
 };
 
 enum ShopRow {

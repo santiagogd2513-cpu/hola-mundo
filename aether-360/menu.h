@@ -57,6 +57,7 @@ EXTRAS_NATIVES(ADDRESS)
 #undef ADDRESS
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
+static bool v214_signatures(bool (*exact_code)(uint32_t, uint32_t));  // trains.h
 
 static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
 {
@@ -72,10 +73,10 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     DRIVING_NATIVES(CHECK)
     EXTRAS_NATIVES(CHECK)
 #undef CHECK
-    return fuel_signatures(exact_code);
+    return fuel_signatures(exact_code) && v214_signatures(exact_code);
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE, TRAINS };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -131,6 +132,8 @@ static uint32_t bits(float f)
 #include "slowmo.h"
 #include "speed.h"
 #include "garage.h"
+#include "lights.h"  // V2.14
+#include "trains.h"  // V2.14
 
 static void world_hold(void);
 
@@ -160,6 +163,8 @@ static void menu_reset(void)
     boost_reset();
     car_jump_reset();
     garage_status = NULL;
+    lights_reset();
+    trains_reset();
     for (unsigned i = 0; i < sizeof pad; ++i) ((unsigned char *)&pad)[i] = 0;
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
@@ -204,8 +209,8 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 14, 4, WEATHER_COUNT, 4, 19, 1, PART_LAST + 1, 6, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
-                                     GARAGE_SLOTS + 1};
+    static const unsigned sizes[] = {6, 14, 4, WEATHER_COUNT, 4, 24, 1, PART_LAST + 1, 7, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
+                                     GARAGE_SLOTS + 1, TRAIN_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -419,6 +424,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case FUEL: page_open(HOME); menu.row = 4; break;
         case DRIVING: page_open(VEHICLES); menu.row = 12; break;
         case GARAGE: page_open(VEHICLES); menu.row = 17; break;
+        case TRAINS: page_open(VEHICLES); menu.row = 23; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -475,6 +481,17 @@ static void menu_input(uint32_t time, uint16_t buttons)
     }
     if (menu.page == VEHICLES && menu.row == 8 && adjust) {
         chaos.push = (uint8_t)((chaos.push + 3 + adjust) % 3);
+        return;
+    }
+    if (menu.page == VEHICLES && menu.row >= 19 && menu.row <= 22 && adjust) {  // V2.14
+        if (menu.row == 19) light_power_adjust(adjust, (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) != 0);
+        else if (menu.row == 20) light_color_adjust(adjust);
+        else if (menu.row == 21) { lights.traffic_off = !lights.traffic_off; lights_changed(); }
+        else lights.glue = (uint8_t)wrapped(lights.glue, adjust, 3);
+        return;
+    }
+    if (menu.page == TRAINS && menu.row == TRAIN_ROW_SPEED && adjust) {
+        trains.crazy = !trains.crazy;
         return;
     }
     if (menu.page == TRAFFIC && menu.row == 5 && adjust) {  // V2.13
@@ -572,11 +589,21 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 16: extras.rain = !extras.rain; break;
         case 17: garage_status = NULL; page_open(GARAGE); break;
         case 18: car_jump.choice = (uint8_t)wrapped(car_jump.choice, 1, JUMP_CHOICES); break;
+        case 19: light_power_adjust(1, false); break;  // V2.14
+        case 20: light_color_adjust(1); break;
+        case 21: lights.traffic_off = !lights.traffic_off; lights_changed(); break;
+        case 22: lights.glue = (uint8_t)wrapped(lights.glue, 1, 3); break;
+        case 23: trains.status = NULL; page_open(TRAINS); break;
         }
         break;
     case CATALOG:
         if (menu.row >= vehicles.visible_count) {  // última fila
             if (vehicles.visible_count) vehicles.mount = !vehicles.mount;
+            break;
+        }
+        if (train_from_catalog(catalog_label(menu.row), time)) {  // V2.14: la locomotora o el metro, en su riel
+            preview_clear();
+            menu.open = false;
             break;
         }
         vehicles.spawn_combo = preview.car && preview.model == model_hash(catalog_label(menu.row)) ? preview.combo + 1 : 0;
@@ -591,9 +618,23 @@ static void menu_input(uint32_t time, uint16_t buttons)
         break;
     case TRAFFIC:
         if (menu.row == 5) chaos.traffic_push = (uint8_t)((chaos.traffic_push + 1) % 3);  // V2.13
+        else if (menu.row == 6) crazy_toggle();  // V2.14
         else vehicles.traffic = menu.row;
         break;
     case DRIVING: drive_choose(menu.row); break;
+    case TRAINS:  // V2.14
+        if (menu.row < TRAIN_KINDS) {
+            train_request(menu.row, time);
+            menu.open = false;  // sale montado: se cierra el menú
+        } else if (menu.row == TRAIN_ROW_SPEED) trains.crazy = !trains.crazy;
+        else if (menu.row == TRAIN_ROW_BOARD) {
+            train_board();
+            if (train_alive()) menu.open = false;
+        } else {
+            train_delete();
+            trains.status = "Tren borrado";
+        }
+        break;
     case GARAGE:
         if (menu.row == 0) garage_store();
         else if (garage.cars[menu.row - 1].used) {
@@ -731,7 +772,7 @@ static void draw_pad(unsigned slide, uint32_t elapsed)
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje"};
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje","Trenes"};
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
@@ -806,6 +847,13 @@ static void draw_menu(uint32_t elapsed)
                 number(digits, jump_heights[car_jump.choice], 1, " m");
                 value = car_jump.choice ? digits : "No";
             }
+            if (i == 19) {  // V2.14
+                number(digits, light_steps[lights.power], 1, "x");
+                value = lights.power ? digits : "Normal";
+            }
+            if (i == 20) value = light_colors[lights.color].label;
+            if (i == 21) value = lights.traffic_off ? "No" : "Sí";
+            if (i == 22) value = glue_names[lights.glue];
             if (i >= 13 && i <= 16)
                 value = (i == 13 ? extras.repair : i == 14 ? extras.chute : i == 15 ? extras.eject : extras.rain) ? "Sí" : "No";
             break;
@@ -860,7 +908,17 @@ static void draw_menu(uint32_t elapsed)
             }
             break;
         case CATEGORIES: label = categories[i]; break;
+        case TRAINS:
+            label = i < TRAIN_KINDS ? train_kinds[i].label : train_rows[i - TRAIN_KINDS];
+            if (i == TRAIN_ROW_SPEED) value = trains.crazy ? "Loca" : "Normal";
+            if (i == TRAIN_ROW_BOARD || i == TRAIN_ROW_DELETE) if (!train_alive()) value = "Sin tren";
+            break;
         case TRAFFIC:
+            if (i == 6) {
+                label = "Tráfico alocado";
+                value = lights.crazy ? "Sí" : "No";
+                break;
+            }
             if (i == 5) {
                 label = "Empuje del tráfico";
                 value = push_names[chaos.traffic_push];
@@ -916,6 +974,16 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 10 ? "Izq/der: de 1 a 10" :
                        menu.page == VEHICLES && menu.row == 11 ? "A: dejan de seguirte" :
                        menu.page == TELEPORT ? "A: ir   B: volver" :
+                       menu.page == TRAFFIC && menu.row == 6 ? "Se pasan semáforos, adelantan y van a fondo (como en Bogotá)" :
+                       menu.page == VEHICLES && menu.row == 19 ? "Izq/der: de 1 a 1000000 (RB: paso grande). Prende las luces" :
+                       menu.page == VEHICLES && menu.row == 20 ? "Faros y neón de color (izq/der para elegir)" :
+                       menu.page == VEHICLES && menu.row == 21 ? "La potencia y los colores también al tráfico" :
+                       menu.page == VEHICLES && menu.row == 22 ? "En el aire se van al suelo (menos los barcos)" :
+                       menu.page == VEHICLES && menu.row == 23 ? "Trenes de verdad en el riel, para manejarlos" :
+                       menu.page == TRAINS ? (trains.status ? trains.status :
+                                              menu.row < TRAIN_KINDS ? "A: sacarlo en el riel más cercano y montarte" :
+                                              menu.row == TRAIN_ROW_SPEED ? "Normal: hasta 108 km/h. Loca: hasta 540 km/h" :
+                                              menu.row == TRAIN_ROW_BOARD ? "A: volver a la cabina" : "A: borrar el tren") :
                        menu.page == TRAFFIC && menu.row == 5 ? "Los carros empujan lo que tengan delante (a ti también)" :
                        menu.page == WORLD && menu.row == 3 ? (reveal.active ? "Revelando… A: pausar" :
                                                              reveal.done ? "Listo. Guarda la partida. A: otra vez" :
@@ -980,6 +1048,8 @@ static void menu_frame(uint32_t time)
     ammo_tick(time, free_play);
     fuel_frame(time, CALL0(PLAYER_PED_ID), free_buttons, free_play);
     chaos_tick(time);
+    lights_tick(time);  // V2.14
+    train_tick(time, connected ? &state.gamepad : NULL, free_play);
     powers_tick(time);
     drive_tick(time, connected ? &state.gamepad : NULL);
     extras_tick(time, free_buttons, free_play);
