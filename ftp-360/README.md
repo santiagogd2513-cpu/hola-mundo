@@ -26,6 +26,11 @@ Hasta 8 conexiones a la vez.
 
 ## Capturas de pantalla (V1.1; sin franjas desde V1.2; de un solo cuadro desde V1.3)
 
+**V1.5: `captura.jpg`.** Igual que `captura.bmp`, pero en JPG (calidad 90): unos 100-400 KB en vez de 2.7 MB, y es
+un formato que acepta WhatsApp. Queda guardada como `Hdd1\Capturas\captura-NNNN.jpg` (los números siguen la misma
+cuenta que los BMP). El codificador es propio (`jpeg.c`), solo con enteros. En el listado, `captura.jpg` muestra lo
+que pesó la última, porque no se sabe hasta tomarla.
+
 En la raíz aparece `captura.bmp`. Al bajarlo, el plugin copia lo que se ve en la tele en ese momento y te lo manda
 (1280×720, BMP de 24 bits, unos 2.7 MB). No usa botones, así que no choca con otros plugins. Cada captura también
 queda guardada en `Hdd1\Capturas\captura-0001.bmp`, `-0002`... Lee la pantalla por franjas y solo acepta las que leyó mientras esa imagen seguía en la tele, porque los juegos alternan dos imágenes y dibujan en la que no se ve. Desde V1.3 primero intenta copiar la imagen entera de un tirón en menos de un cuadro (30 ms): así sale un solo cuadro aunque la cámara se mueva. Si la consola no alcanza, vuelve a las franjas, que en movimiento pueden dejar costuras entre cuadros distintos. El log dice cuánto tardó esa copia. Desde V1.4, si esa copia tarda más de un cuadro (en la consola tarda unos 134 ms) deja de intentarlo en esa y en las siguientes capturas y va directo a las franjas: antes perdía hasta 2 s reintentando.

@@ -63,11 +63,11 @@ def main():
 
         f = login()
         check('raíz lista unidades y capturas',
-              sorted(f.nlst()) == ['Dvd', 'Hdd1', 'Usb0', 'captura-lineal.bmp', 'captura.bmp'])
+              sorted(f.nlst()) == ['Dvd', 'Hdd1', 'Usb0', 'captura-lineal.bmp', 'captura.bmp', 'captura.jpg'])
         lines = []
         f.retrlines('LIST', lines.append)
-        check('LIST de raíz estilo unix', len(lines) == 5 and sum(l.startswith('drwxr-xr-x') for l in lines) == 3 and
-              sum(l.startswith('-rw-r--r--') for l in lines) == 2)
+        check('LIST de raíz estilo unix', len(lines) == 6 and sum(l.startswith('drwxr-xr-x') for l in lines) == 3 and
+              sum(l.startswith('-rw-r--r--') for l in lines) == 3)
 
         data = os.urandom(23 * 1024 * 1024 + 12345)
         start = time.time()
@@ -159,6 +159,30 @@ def main():
         check('captura por franjas también sale derecha', out2.getvalue() == bmp)
         check('captura lineal es otra imagen', len(out.getvalue()) == len(bmp) and out.getvalue() != bmp and
               os.path.exists(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0002.bmp')))
+
+        # V1.5: captura.jpg, de un tirón y por franjas (la sexta captura), tiene que ser la misma imagen que el BMP.
+        def jpg_capture():
+            out = io.BytesIO()
+            f.retrbinary('RETR /captura.jpg', out.write, 1 << 20)
+            return out.getvalue()
+        jpgs = [jpg_capture(), jpg_capture(), jpg_capture()]
+        check('captura.jpg es un JPG chico', all(j[:2] == b'\xff\xd8' and j[-2:] == b'\xff\xd9' and
+                                                 len(j) < len(bmp) // 4 for j in jpgs))
+        check('captura.jpg guardada en Hdd1/Capturas, con el número siguiente',
+              open(os.path.join(root, 'Hdd1', 'Capturas', 'captura-0006.jpg'), 'rb').read() == jpgs[2])
+        check('SIZE de captura.jpg: lo que pesó la última', f.size('/captura.jpg') == len(jpgs[2]))
+        try:
+            from PIL import Image
+        except ImportError:
+            Image = None
+        if Image:
+            want = Image.frombytes('RGB', (1280, 720), bmp[54:], 'raw', 'BGR', 0, -1).tobytes()
+            for n, j in enumerate(jpgs):
+                img = Image.open(io.BytesIO(j))
+                got = img.convert('RGB').tobytes()
+                mse = sum((a - b) ** 2 for a, b in zip(want[::97], got[::97])) / len(want[::97])
+                check(f'captura.jpg {n + 1} se abre igual que el BMP ({img.size[0]}x{img.size[1]}, error {mse:.0f})',
+                      img.size == (1280, 720) and mse < 60)
 
         f.sendcmd('EPSV')  # EPSV suelto, luego el modo activo
         f2 = login(passive=False)

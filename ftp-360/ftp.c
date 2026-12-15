@@ -9,6 +9,7 @@
  * Sin biblioteca de C (el plugin no la tiene): las cadenas y los números se arman a mano.
  */
 #include "ftp.h"
+#include "capture.h"
 
 enum {
     MAX_SESSIONS = 8,
@@ -405,12 +406,22 @@ static bool take_buffers(Session *s)
 /* ------------------------------------------------------------------ capturas */
 
 /* «/captura.bmp» no es un archivo: al bajarlo se toma la foto de lo que se ve en la tele, se guarda en
-   Hdd1/Capturas y se manda esa. «/captura-lineal.bmp» lee la pantalla sin las baldosas de la GPU: solo para calibrar. */
+   Hdd1/Capturas y se manda esa. «/captura-lineal.bmp» lee la pantalla sin las baldosas de la GPU: solo para calibrar.
+   V1.5: «/captura.jpg» es lo mismo en JPG (unos 100-400 KB en vez de 2.7 MB; lo acepta WhatsApp). */
 static unsigned capture_kind(const char *path)
 {
     if (same_text(path, "/captura.bmp")) return 1;
     if (same_text(path, "/captura-lineal.bmp")) return 2;
+    if (same_text(path, "/captura.jpg")) return 3;
     return 0;
+}
+
+/* El JPG no se sabe cuánto pesa hasta tomarlo: se muestra lo que pesó el último (o un octavo del BMP). */
+static uint64_t capture_size(unsigned kind)
+{
+    uint64_t bmp = screen_capture_bytes();
+    if (kind != 3 || !bmp) return bmp;
+    return capture_jpeg_bytes ? capture_jpeg_bytes : bmp / 8;
 }
 
 /* ------------------------------------------------------------------ listados */
@@ -498,12 +509,12 @@ static void send_listing(Session *s, const char *argument, unsigned kind)
             else add_list_line(&b, drive_name(i), &folder, now, kind == 2);
             ok = flush_if_full(s, &b, false);
         }
-        Info picture = {screen_capture_bytes(), now, false};
-        if (picture.size && kind != 2)  /* MLSD solo muestra lo que se puede listar de verdad */
-            for (unsigned i = 0; i < 2; ++i) {
-                const char *name = i ? "captura-lineal.bmp" : "captura.bmp";
-                if (kind == 1) { add(&b, name); add(&b, "\r\n"); }
-                else add_list_line(&b, name, &picture, now, false);
+        if (screen_capture_bytes() && kind != 2)  /* MLSD solo muestra lo que se puede listar de verdad */
+            for (unsigned i = 0; i < 3; ++i) {
+                static const char *const names[] = {"captura.jpg", "captura.bmp", "captura-lineal.bmp"};
+                Info picture = {capture_size(i ? i : 3), now, false};
+                if (kind == 1) { add(&b, names[i]); add(&b, "\r\n"); }
+                else add_list_line(&b, names[i], &picture, now, false);
             }
     } else if (file) {
         if (kind == 1) { add(&b, base_name(path)); add(&b, "\r\n"); }
@@ -564,7 +575,7 @@ static void send_file(Session *s, const char *argument)
     unsigned capture = valid ? capture_kind(path) : 0;
     if (capture) {
         lock_take(capture_lock);
-        bool taken = screen_capture(capture == 1, real, sizeof real);
+        bool taken = screen_capture(capture != 2, capture == 3, real, sizeof real);
         lock_give(capture_lock);
         if (!taken) {
             reply(s, "550 No hay imagen en pantalla para capturar (mira ftp.log)");
@@ -780,7 +791,7 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "SIZE") || same_text(verb, "MDTM") || same_text(verb, "MLST")) {
         Info info;
         bool found = resolve(s, argument, path) && real_path(path, real, 0) && fs_info(real, &info);
-        if (!found && resolve(s, argument, path) && capture_kind(path) && (info.size = screen_capture_bytes())) {
+        if (!found && resolve(s, argument, path) && capture_kind(path) && (info.size = capture_size(capture_kind(path)))) {
             found = true;
             info.directory = false;
             info.modified = clock_now();

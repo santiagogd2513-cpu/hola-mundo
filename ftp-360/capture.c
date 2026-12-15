@@ -4,6 +4,7 @@
  * plataforma solo dice dónde está la imagen (screen_capture en xbox.c y host.c).
  */
 #include "capture.h"
+#include "jpeg.h"
 
 /* tiled_index comes from libxenon:drivers/console/console.c:60-61 (via xsdk's tests/tiled_index.h), which carries
  * this notice:
@@ -58,8 +59,8 @@ static void put32(uint8_t *at, uint32_t value)
     put16(at + 2, value >> 16);
 }
 
-/* «<unidad>/Capturas/captura-0007.bmp», el primer número libre. */
-static bool free_name(char *path, unsigned capacity)
+/* «<unidad>/Capturas/captura-0007.bmp» (o .jpg), el primer número que no tenga ni BMP ni JPG. */
+static bool free_name(char *path, unsigned capacity, bool jpeg)
 {
     static unsigned next = 1;
     for (unsigned drive = 0; drive < drive_count(); ++drive) {
@@ -70,11 +71,19 @@ static bool free_name(char *path, unsigned capacity)
         Info info;
         if (!fs_info(folder, &info) || !info.directory) continue;
         for (; next <= MAX_NUMBER; ++next) {
-            char name[32] = "Capturas/captura-0000.bmp";
+            char name[32] = "Capturas/captura-0000.jpg";
             unsigned n = next;
             for (unsigned i = 0; i < 4; ++i, n /= 10) name[20 - i] = (char)('0' + n % 10);
             if (!platform_path(drive, name, path, capacity)) break;
-            if (!fs_info(path, &info)) return true;
+            if (fs_info(path, &info)) continue;
+            name[22] = 'b', name[23] = 'm', name[24] = 'p';
+            if (!platform_path(drive, name, path, capacity)) break;
+            if (fs_info(path, &info)) continue;
+            if (jpeg) {
+                name[22] = 'j', name[23] = 'p', name[24] = 'g';
+                if (!platform_path(drive, name, path, capacity)) break;
+            }
+            return true;
         }
         if (next > MAX_NUMBER) next = 1;  /* 9999 capturas: vuelve a empezar y reemplaza la primera */
     }
@@ -232,19 +241,76 @@ static bool write_rows(const Screen *screen, File *file, uint32_t row_bytes)
     return ok;
 }
 
-bool capture_save(const Screen *screen, char *path, unsigned capacity, uint32_t *unsure)
+/* ------------------------------------------------------------------ V1.5: JPG */
+
+uint32_t capture_jpeg_bytes;
+
+typedef struct {
+    File *file;
+    uint64_t offset;
+} JpegFile;
+
+static bool jpeg_to_file(void *context, const uint8_t *data, uint32_t bytes)
+{
+    JpegFile *out = context;
+    bool ok = fs_start_write(out->file, data, bytes, out->offset) && fs_finish(out->file) == (int64_t)bytes;
+    out->offset += bytes;
+    return ok;
+}
+
+enum { JPEG_QUALITY = 90, JPEG_CHUNK = 64 * 1024 };
+
+/* La pantalla entera en memoria (filas del BMP, de abajo hacia arriba) y de ahí a JPG. */
+static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint32_t *unsure)
+{
+    uint32_t width = screen->width, height = screen->height, total = row_bytes * height;
+    uint8_t *image = memory_take(total);
+    uint8_t *chunk = memory_take(JPEG_CHUNK);
+    if (!image || !chunk) {
+        if (image) memory_give(image, total);
+        if (chunk) memory_give(chunk, JPEG_CHUNK);
+        return false;
+    }
+    uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
+    uint32_t raw_bytes = screen->pitch * rows * 4;
+    uint32_t *raw = capture_whole && !whole_too_slow ? memory_take(raw_bytes) : 0;
+    if (raw && snapshot(screen, raw, raw_bytes / 4)) {
+        Screen still = *screen;
+        still.pixels = (const uint8_t *)raw;
+        for (uint32_t y = 0; y < height; ++y) convert_row(&still, y, image + (uint64_t)(height - 1 - y) * row_bytes, row_bytes);
+    } else {
+        *unsure = read_stripes(screen, image, row_bytes);
+    }
+    if (raw) memory_give(raw, raw_bytes);
+    JpegFile out = {file, 0};
+    uint32_t bytes = jpeg_encode(image, width, height, row_bytes, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
+    memory_give(chunk, JPEG_CHUNK);
+    memory_give(image, total);
+    if (!bytes) return false;
+    capture_jpeg_bytes = bytes;
+    fs_truncate(file, bytes);
+    return true;
+}
+
+bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity, uint32_t *unsure)
 {
     uint32_t width = screen->width, height = screen->height;
     uint32_t row_bytes = (width * 3 + 3) & ~3u;
     *unsure = 0;
     capture_copy_ms = capture_copy_tries = 0;
     if (!width || !height || width > screen->pitch || height > MAX_STRIPES * STRIPE_ROWS ||
-        !free_name(path, capacity))
+        !free_name(path, capacity, jpeg))
         return false;
     uint32_t total = (uint32_t)capture_bytes(width, height);
     File *file = fs_open_write(path, false);
     if (!file) return false;
     bool ok;
+    if (jpeg) {
+        ok = save_jpeg(screen, file, row_bytes, unsure);
+        fs_close(file);
+        if (!ok) fs_remove(path, false);
+        return ok;
+    }
 
     uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
     uint32_t raw_bytes = screen->pitch * rows * 4;

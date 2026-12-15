@@ -518,7 +518,7 @@ static const uint8_t *map_surface(uint32_t address, uint32_t bytes)
 
 static uint32_t shown_address(void) { return gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS]; }
 
-bool screen_capture(bool tiled, char *path, unsigned capacity)
+bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
     Surface s;
     if (!read_surface(&s)) {
@@ -536,7 +536,7 @@ bool screen_capture(bool tiled, char *path, unsigned capacity)
     Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2, s.address, shown_address};
     uint64_t started = clock_now();
     uint32_t unsure = 0;
-    bool ok = capture_save(&screen, path, capacity, &unsure);
+    bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
     uint32_t ms = (uint32_t)((clock_now() - started) / 10000);
     if (ok)
         xsdk_plugin_log("Captura guardada en %s (%u ms; copia de un tiron: %u ms, %u intentos; %u franjas sin garantia)",
@@ -698,7 +698,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.4: configuracion de %s" : "FTP 360 V1.4: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.5: configuracion de %s" : "FTP 360 V1.5: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

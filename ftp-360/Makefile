@@ -5,7 +5,7 @@ PLUGIN_BASE ?= 0x91500000
 PLUGIN_LIMIT ?= 0x91540000
 BUILD_DIR ?= build
 PYTHON ?= python3
-NAME ?= FTP360-V1.4
+NAME ?= FTP360-V1.5
 
 XSDK_DIR_ABS := $(abspath $(XSDK_DIR))
 TOOLCHAIN_PREFIX := $(abspath $(XSDK_TOOLCHAIN))/bin/powerpc-xsdk-elf-
@@ -17,7 +17,7 @@ PACKER := $(XSDK_DIR_ABS)/tools/elf2xex.py
 CHECKER := $(XSDK_DIR_ABS)/tools/check_plugin.py
 FLAGS := -mcpu=cell -fno-pic -msoft-float -mno-altivec -fno-tree-loop-distribute-patterns -ffreestanding \
 	-std=gnu17 -O2 -Wall -Wextra -Werror -I"$(XSDK_DIR_ABS)/include"
-OBJECTS := $(BUILD_DIR)/ftp.o $(BUILD_DIR)/capture.o $(BUILD_DIR)/xbox.o
+OBJECTS := $(BUILD_DIR)/ftp.o $(BUILD_DIR)/capture.o $(BUILD_DIR)/jpeg.o $(BUILD_DIR)/xbox.o
 
 .PHONY: all check-tools host test
 
@@ -30,7 +30,7 @@ check-tools:
 $(RUNTIME): | check-tools
 	$(MAKE) -C "$(XSDK_DIR_ABS)" TOOLCHAIN="$(TOOLCHAIN_PREFIX)" build/libxsdk_plugin.a
 
-$(BUILD_DIR)/%.o: %.c ftp.h platform.h capture.h | check-tools
+$(BUILD_DIR)/%.o: %.c ftp.h platform.h capture.h jpeg.h | check-tools
 	mkdir -p "$(BUILD_DIR)"
 	"$(C_COMPILER)" $(FLAGS) -c "$<" -o "$@"
 
@@ -47,9 +47,9 @@ $(BUILD_DIR)/$(NAME).xex: $(BUILD_DIR)/$(NAME).elf $(PACKER) $(CHECKER)
 # La versión de Linux y las pruebas con ftplib (no hace falta xsdk).
 host: $(BUILD_DIR)/ftp-host
 
-$(BUILD_DIR)/ftp-host: ftp.c capture.c host.c ftp.h platform.h capture.h
+$(BUILD_DIR)/ftp-host: ftp.c capture.c jpeg.c host.c ftp.h platform.h capture.h jpeg.h
 	mkdir -p "$(BUILD_DIR)"
-	cc -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -o "$@" ftp.c capture.c host.c -lpthread
+	cc -std=gnu11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -o "$@" ftp.c capture.c jpeg.c host.c -lpthread
 
 test: host
 	$(PYTHON) tests/test_ftp.py

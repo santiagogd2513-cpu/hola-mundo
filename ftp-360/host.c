@@ -312,7 +312,7 @@ static uint32_t fake_shown(void)
 
 uint64_t screen_capture_bytes(void) { return capture_bytes(FAKE_W, FAKE_H); }
 
-bool screen_capture(bool tiled, char *path, unsigned capacity)
+bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
     /* La tercera captura, siempre por franjas, para probar también ese camino. */
     capture_whole = ++captures % 3 != 0;
@@ -323,7 +323,7 @@ bool screen_capture(bool tiled, char *path, unsigned capacity)
     pthread_create(&game, 0, fake_game, 0);
     Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2, 1, fake_shown};
     uint32_t unsure;
-    bool ok = capture_save(&screen, path, capacity, &unsure);
+    bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
     game_running = false;
     pthread_join(game, 0);
     paint_fake_screen(true);
