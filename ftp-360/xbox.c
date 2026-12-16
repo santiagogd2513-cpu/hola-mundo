@@ -698,7 +698,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.6: configuracion de %s" : "FTP 360 V1.6: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.7: configuracion de %s" : "FTP 360 V1.7: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

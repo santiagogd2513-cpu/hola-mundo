@@ -218,13 +218,29 @@ bool fs_remove(const char *path, bool dir) { return dir ? !rmdir(path) : !unlink
 bool fs_rename(const char *from, const char *to) { return !rename(from, to); }
 
 /* FTP_MEMORIA_MAX=bytes: niega los bloques más grandes, como una consola con un juego pesado (pruebas de V1.6). */
+/* Pruebas: FTP_MEMORIA_MAX es el bloque más grande que se presta; FTP_MEMORIA_TOTAL, cuánto puede haber prestado
+   a la vez (como una consola con un juego pesado). */
+static uint64_t lent;
+static pthread_mutex_t lent_lock = PTHREAD_MUTEX_INITIALIZER;
+
 void *memory_take(uint32_t n)
 {
-    const char *limit = getenv("FTP_MEMORIA_MAX");
+    const char *limit = getenv("FTP_MEMORIA_MAX"), *total = getenv("FTP_MEMORIA_TOTAL");
     if (limit && n > strtoul(limit, 0, 10)) return 0;
-    return malloc(n);
+    pthread_mutex_lock(&lent_lock);
+    bool room = !total || lent + n <= strtoull(total, 0, 10);
+    if (room) lent += n;
+    pthread_mutex_unlock(&lent_lock);
+    return room ? malloc(n) : 0;
 }
-void memory_give(void *b, uint32_t n) { (void)n; free(b); }
+
+void memory_give(void *b, uint32_t n)
+{
+    pthread_mutex_lock(&lent_lock);
+    lent -= n;
+    pthread_mutex_unlock(&lent_lock);
+    free(b);
+}
 
 typedef struct {
     void (*entry)(void *);
@@ -275,12 +291,15 @@ void log_line(const char *text) { fprintf(stderr, "%s\n", text); }
 enum { FAKE_W = 1280, FAKE_H = 720 };
 static uint8_t fake_screen[FAKE_W * ((FAKE_H + 31) & ~31) * 4];  /* las baldosas llenan filas de 32 */
 
+/* FTP_PRUEBA_MOVIMIENTO: como manejando, cada cuadro nuevo corre el azul 40 (la prueba ve de qué cuadro es cada fila). */
+static uint8_t frame_shift;
+
 static void paint_fake_screen(bool picture)
 {
     for (uint32_t y = 0; y < FAKE_H; ++y)
         for (uint32_t x = 0; x < FAKE_W; ++x) {
             uint8_t *p = fake_screen + (uint64_t)tiled_index(x, y, FAKE_W) * 4;
-            p[0] = picture ? (uint8_t)(x + y) : 0x55;   /* B */
+            p[0] = picture ? (uint8_t)(x + y + frame_shift) : 0x55;   /* B */
             p[1] = picture ? (uint8_t)y : 0xAA;         /* G */
             p[2] = picture ? (uint8_t)x : 0x33;         /* R */
             p[3] = 255;
@@ -303,6 +322,7 @@ static void *fake_game(void *unused)
         __sync_synchronize();
         paint_fake_screen(false);
         usleep(flip_us);
+        if (getenv("FTP_PRUEBA_MOVIMIENTO")) frame_shift = (uint8_t)(frame_shift + 40);
         paint_fake_screen(true);
         __sync_synchronize();
         shown_now = 1;
@@ -322,6 +342,7 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
     /* La tercera captura, siempre por franjas, para probar también ese camino. */
     capture_whole = ++captures % 3 != 0;
+    frame_shift = 0;
     paint_fake_screen(true);
     shown_now = 1;
     game_running = true;
@@ -332,6 +353,7 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
     bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
     game_running = false;
     pthread_join(game, 0);
+    frame_shift = 0;
     paint_fake_screen(true);
     fprintf(stderr, "captura: copia %u ms, %u intentos, %u franjas sin garantia\n", capture_copy_ms, capture_copy_tries, unsure);
     return ok && unsure == 0;

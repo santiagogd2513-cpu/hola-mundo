@@ -243,7 +243,50 @@ def main():
     finally:
         server.terminate()
         server.wait()
-        shutil.rmtree(root)
+
+    # V1.7: el juego en movimiento (cada cuadro corre el azul 40). Se mira de qué cuadro salió cada franja de 16 filas:
+    # en la V1.6 se leía una franja, se comprimía, se leía la otra... y salían de muchísimos cuadros (rayas).
+    def frames_in(j):
+        img = Image.open(io.BytesIO(j)).convert('RGB')
+        px = img.load()
+        found = []
+        for top in range(0, 720, 16):
+            shifts = sorted((px[x, y][2] - x - y) % 256 for y in range(top + 4, top + 12, 3) for x in range(7, 1280, 53))
+            s = shifts[len(shifts) // 2]
+            if not any(min((s - g) % 256, (g - s) % 256) < 10 for g in found):
+                found.append(s)
+        return len(found)
+
+    for name, env, limit in [('con memoria', {}, 3),
+                             ('con memoria solo para la mitad', {'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, None)]:
+        server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, FTP_PRUEBA_MOVIMIENTO='1', **env))
+        try:
+            wait_port(PORT)
+            f = login()
+            out = io.BytesIO()
+            f.retrbinary('RETR /captura.jpg', out.write, 1 << 20)
+            j = out.getvalue()
+            ok = j[:2] == b'\xff\xd8' and j[-2:] == b'\xff\xd9'
+            if ok and Image:
+                n = frames_in(j)
+                print(f'   ({name}: franjas de {n} cuadros distintos)')
+                ok = limit is None or n <= limit
+            check(f'en movimiento, {name}: el JPG sale' + ('' if limit is None else ' sin rayas de muchos cuadros'), ok)
+            if limit is not None:
+                for _ in range(2):  # la tercera captura va por franjas, como en la consola
+                    out = io.BytesIO()
+                    f.retrbinary('RETR /captura.bmp', out.write, 1 << 20)
+                ok = out.getvalue()[:2] == b'BM'
+                if ok and Image:
+                    n = frames_in(out.getvalue())
+                    print(f'   (BMP por franjas, {name}: franjas de {n} cuadros distintos)')
+                    ok = n <= limit
+                check(f'en movimiento, {name}: el BMP por franjas sale sin rayas de muchos cuadros', ok)
+            f.quit()
+        finally:
+            server.terminate()
+            server.wait()
+    shutil.rmtree(root)
     print('%d fallas' % len(failures))
     sys.exit(1 if failures else 0)
 

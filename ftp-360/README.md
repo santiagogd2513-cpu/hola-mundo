@@ -37,6 +37,15 @@ pantalla entera; con un juego que usa mucha memoria (GTA V con mods gráficos) n
 una mientras esa imagen está en la tele: usa unos 125 KB. Las pruebas de Linux lo comprueban negando la memoria
 grande (`FTP_MEMORIA_MAX`).
 
+**V1.7: capturas sin rayas aunque vayas manejando.** En la V1.6 el JPG leía una franja, la comprimía, leía la
+otra...: entre la primera y la última pasaba más de un segundo y, en movimiento, cada franja salía de un cuadro
+distinto (rayas con las luces del carro donde no iban). Ahora primero se copian todas las franjas tal cual están en la
+tele, sin convertirlas (es varias veces más rápido), cada una en su pedacito de 160 KB, y después se convierten y se
+comprimen con calma. El BMP usa lo mismo cuando no alcanza la copia de un tirón. En las pruebas de Linux, con un juego
+de mentiras que cambia de cuadro cada 3 ms (`FTP_PRUEBA_MOVIMIENTO`), el JPG pasó de franjas de 13 cuadros distintos a
+2, y el BMP de 5 a 1 o 2. Si no hay memoria para todas las franjas, las que falten se leen de la tele al convertirlas,
+como antes (`FTP_MEMORIA_TOTAL` lo prueba).
+
 En la raíz aparece `captura.bmp`. Al bajarlo, el plugin copia lo que se ve en la tele en ese momento y te lo manda
 (1280×720, BMP de 24 bits, unos 2.7 MB). No usa botones, así que no choca con otros plugins. Cada captura también
 queda guardada en `Hdd1\Capturas\captura-0001.bmp`, `-0002`... Lee la pantalla por franjas y solo acepta las que leyó mientras esa imagen seguía en la tele, porque los juegos alternan dos imágenes y dibujan en la que no se ve. Desde V1.3 primero intenta copiar la imagen entera de un tirón en menos de un cuadro (30 ms): así sale un solo cuadro aunque la cámara se mueva. Si la consola no alcanza, vuelve a las franjas, que en movimiento pueden dejar costuras entre cuadros distintos. El log dice cuánto tardó esa copia. Desde V1.4, si esa copia tarda más de un cuadro (en la consola tarda unos 134 ms) deja de intentarlo en esa y en las siguientes capturas y va directo a las franjas: antes perdía hasta 2 s reintentando.
