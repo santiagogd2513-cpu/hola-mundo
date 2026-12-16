@@ -567,22 +567,87 @@ static bool writable(uint32_t protect)
     return protect & (PAGE_READWRITE_FLAG | PAGE_EXECUTE_READWRITE_FLAG);
 }
 
-/* El atajo del juego a [target]: lis rX / ori rX,rX / mtctr rX / bctr. */
-static volatile uint32_t *find_stub(uint32_t base, uint32_t size, uint32_t target)
+/*
+ * El atajo del juego a [target] termina en «mtctr rX; bctr» y empieza con «lis rX, alto». En medio, una de tres:
+ *   ori  rX, rX, bajo   -> la dirección va en el atajo (alto = parte alta tal cual)
+ *   addi rX, rX, bajo   -> igual, pero «bajo» cuenta con signo (con 0x8B90, alto queda una más arriba)
+ *   lwz  rX, bajo(rX)   -> la dirección está en una tabla del juego (la de importaciones): se cambia esa palabra
+ * V1.8 solo buscaba la primera; en el GTA V no estaba.
+ */
+typedef enum { STUB_NONE, STUB_ORI, STUB_ADDI, STUB_TABLE } StubKind;
+
+typedef struct {
+    StubKind kind;
+    volatile uint32_t *word;  /* la palabra que se cambia: el «lis», o la de la tabla */
+} Stub;
+
+static int32_t low_signed(uint32_t instruction) { return (int32_t)(int16_t)(instruction & 0xFFFF); }
+
+static bool readable(uint32_t at) { return at && MmIsAddressValid((const void *)(uintptr_t)at); }
+
+static Stub find_stub(uint32_t base, uint32_t size, uint32_t target)
 {
+    Stub none = {STUB_NONE, 0};
     for (uint32_t page = base & ~(uint32_t)(PAGE - 1); page < base + size; page += PAGE) {
-        if (!MmIsAddressValid((const void *)(uintptr_t)page) || !MmIsAddressValid((const void *)(uintptr_t)(page + PAGE)))
-            continue;  /* con la siguiente también, porque el atajo puede quedar entre las dos */
+        if (!readable(page) || !readable(page + PAGE)) continue;  /* el atajo puede quedar entre las dos */
         for (uint32_t at = page; at < page + PAGE; at += 4) {
             const volatile uint32_t *w = (const volatile uint32_t *)(uintptr_t)at;
-            uint32_t r = (w[0] >> 21) & 31;
-            if ((w[0] & 0xFC1F0000u) != 0x3C000000u || (w[0] & 0xFFFF) != target >> 16) continue;  /* lis rX, alto */
-            if (w[1] != (0x60000000u | r << 21 | r << 16 | (target & 0xFFFF))) continue;          /* ori rX, rX, bajo */
-            if (w[2] != (0x7C0903A6u | r << 21) || w[3] != 0x4E800420u) continue;                 /* mtctr rX; bctr */
-            return (volatile uint32_t *)(uintptr_t)at;
+            if (w[3] != 0x4E800420u || (w[2] & 0xFC1FFFFFu) != 0x7C0903A6u) continue;           /* mtctr rX; bctr */
+            uint32_t r = (w[2] >> 21) & 31;
+            if ((w[0] & 0xFFFF0000u) != (0x3C000000u | r << 21)) continue;                      /* lis rX, alto */
+            uint32_t high = (w[0] & 0xFFFF) << 16, same = r << 21 | r << 16;
+            if ((w[1] & 0xFFFF0000u) == (0x60000000u | same) && (high | (w[1] & 0xFFFF)) == target)
+                return (Stub){STUB_ORI, (volatile uint32_t *)(uintptr_t)at};
+            if ((w[1] & 0xFFFF0000u) == (0x38000000u | same) && high + (uint32_t)low_signed(w[1]) == target)
+                return (Stub){STUB_ADDI, (volatile uint32_t *)(uintptr_t)at};
+            if ((w[1] & 0xFFFF0000u) == (0x80000000u | same)) {
+                uint32_t slot = high + (uint32_t)low_signed(w[1]);
+                if (!(slot & 3) && readable(slot) && *(const volatile uint32_t *)(uintptr_t)slot == target)
+                    return (Stub){STUB_TABLE, (volatile uint32_t *)(uintptr_t)slot};
+            }
         }
     }
-    return 0;
+    return none;
+}
+
+/* Si no se encontró ningún atajo: dónde aparece la dirección de VdSwap en el juego, para mirar el log y saber cómo
+   lo llama. */
+static void log_clues(uint32_t base, uint32_t size, uint32_t target)
+{
+    unsigned shown = 0, found = 0;
+    for (uint32_t page = base & ~(uint32_t)(PAGE - 1); page < base + size; page += PAGE) {
+        if (!readable(page)) continue;
+        for (uint32_t at = page; at < page + PAGE; at += 4) {
+            const volatile uint32_t *w = (const volatile uint32_t *)(uintptr_t)at;
+            bool hit = *w == target || ((*w & 0xFC000000u) == 0x3C000000u &&
+                ((*w & 0xFFFF) == target >> 16 || (*w & 0xFFFF) == (target + 0x8000) >> 16) &&
+                at + 4 < page + PAGE && (w[1] & 0xFFFF) == (target & 0xFFFF));
+            if (!hit) continue;
+            ++found;
+            if (shown++ < 4 && at >= page + 8 && at + 12 < page + PAGE)
+                xsdk_plugin_log("Congelar: pista en %08X: %08X %08X [%08X] %08X %08X", (unsigned)at, (unsigned)w[-2],
+                    (unsigned)w[-1], (unsigned)w[0], (unsigned)w[1], (unsigned)w[2]);
+        }
+    }
+    xsdk_plugin_log("Congelar: %u pistas de VdSwap en el juego", found);
+}
+
+/* Cambia una palabra que el juego puede estar usando: de un golpe, con la página escribible solo mientras tanto. */
+static bool write_word(volatile uint32_t *word, uint32_t value)
+{
+    uint32_t page = (uint32_t)(uintptr_t)word & ~(uint32_t)(PAGE - 1);
+    uint32_t before = MmQueryAddressProtect(page);
+    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, PAGE_EXECUTE_READWRITE_FLAG);
+    if (!writable(MmQueryAddressProtect(page))) {
+        xsdk_plugin_log("Congelar: %08X no se deja cambiar (proteccion %X); capturas sin congelar",
+            (unsigned)(uintptr_t)word, (unsigned)before);
+        return false;
+    }
+    *word = value;
+    __sync_synchronize();
+    code_flush((const void *)word);
+    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, before);
+    return true;
 }
 
 static bool install_hook(HANDLE title)
@@ -597,27 +662,24 @@ static bool install_hook(HANDLE title)
     real_swap = (SwapFunction)swap;
     const LDR_DATA_TABLE_ENTRY *entry = (const LDR_DATA_TABLE_ENTRY *)title;
     uint32_t target = (uint32_t)(uintptr_t)swap;
-    volatile uint32_t *stub = find_stub(entry->image_base, entry->image_size, target);
+    Stub stub = find_stub(entry->image_base, entry->image_size, target);
     uint32_t sled = (uint32_t)(uintptr_t)ftp_swap_sled;
     uint32_t landing = sled + ((target - sled) & 0xFFFF);  /* la palabra de la pista con la misma parte baja */
-    if (!stub || (landing & 0xFFFF) != (target & 0xFFFF) || landing - sled >= 0x10000) {
-        xsdk_plugin_log("Congelar: el juego (%08X, %u bytes) no llama a VdSwap (%08X) por un atajo; capturas sin congelar",
-            (unsigned)entry->image_base, (unsigned)entry->image_size, (unsigned)target);
+    uint32_t value;
+    switch (stub.kind) {
+    case STUB_ORI: value = (*stub.word & 0xFFFF0000u) | landing >> 16; break;
+    case STUB_ADDI: value = (*stub.word & 0xFFFF0000u) | ((landing + 0x8000) >> 16); break;
+    case STUB_TABLE: value = (uint32_t)(uintptr_t)ftp_swap_hook; break;
+    default:
+        xsdk_plugin_log("Congelar: el juego (%08X, %u bytes) no llama a VdSwap (%08X) por un atajo conocido; capturas "
+            "sin congelar", (unsigned)entry->image_base, (unsigned)entry->image_size, (unsigned)target);
+        log_clues(entry->image_base, entry->image_size, target);
         return false;
     }
-    uint32_t page = (uint32_t)(uintptr_t)stub & ~(uint32_t)(PAGE - 1);
-    uint32_t before = MmQueryAddressProtect(page);
-    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, PAGE_EXECUTE_READWRITE_FLAG);
-    if (!writable(MmQueryAddressProtect(page))) {
-        xsdk_plugin_log("Congelar: el atajo (%08X) no se deja cambiar (proteccion %X); capturas sin congelar",
-            (unsigned)(uintptr_t)stub, (unsigned)before);
-        return false;
-    }
-    stub[0] = (stub[0] & 0xFFFF0000u) | landing >> 16;  /* una sola palabra: el atajo va de una vez a la pista */
-    __sync_synchronize();
-    code_flush((const void *)stub);
-    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, before);
-    xsdk_plugin_log("Congelar: listo, el atajo del juego en %08X va a %08X", (unsigned)(uintptr_t)stub, (unsigned)landing);
+    static const char *const kinds[] = {"", "ori", "addi", "tabla"};
+    if (!write_word(stub.word, value)) return false;
+    xsdk_plugin_log("Congelar: listo (%s), cambiada %08X para que VdSwap pase por el FTP", kinds[stub.kind],
+        (unsigned)(uintptr_t)stub.word);
     return true;
 }
 
@@ -839,7 +901,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.8: configuracion de %s" : "FTP 360 V1.8: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.9: configuracion de %s" : "FTP 360 V1.9: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }
