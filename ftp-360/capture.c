@@ -288,13 +288,16 @@ static bool snapshot(const Screen *screen, uint32_t *copy, uint32_t words)
     return false;
 }
 
-/* El BMP por pedazos, de abajo hacia arriba. [grab] da las filas; sin él se leen de [screen], que ya no cambia. */
-static bool write_rows(const Screen *screen, Grab *grab, File *file, uint32_t row_bytes)
+/* El BMP por pedazos, de abajo hacia arriba. [grab] da las filas; sin él se leen de [screen], que ya no cambia.
+   [buffer] es de write_chunk bytes; se toma antes de copiar las franjas, para que estas no se coman esa memoria. */
+static uint32_t write_chunk(uint32_t row_bytes)
 {
-    uint32_t height = screen->height;
-    uint32_t chunk = SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
-    uint8_t *buffer = memory_take(chunk);
-    if (!buffer) return false;
+    return SMALL_CHUNK > row_bytes + HEADER_BYTES ? SMALL_CHUNK : row_bytes + HEADER_BYTES;
+}
+
+static bool write_rows(const Screen *screen, Grab *grab, File *file, uint32_t row_bytes, uint8_t *buffer)
+{
+    uint32_t height = screen->height, chunk = write_chunk(row_bytes);
     write_header(buffer, screen->width, height, row_bytes);
     bool ok = true;
     uint32_t used = HEADER_BYTES;
@@ -309,7 +312,6 @@ static bool write_rows(const Screen *screen, Grab *grab, File *file, uint32_t ro
             used = 0;
         }
     }
-    memory_give(buffer, chunk);
     return ok;
 }
 
@@ -390,6 +392,14 @@ bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity
         return ok;
     }
 
+    uint32_t chunk = write_chunk(row_bytes);
+    uint8_t *buffer = memory_take(chunk);
+    if (!buffer) {
+        release(screen);
+        fs_close(file);
+        fs_remove(path, false);
+        return false;
+    }
     uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
     uint32_t raw_bytes = screen->pitch * rows * 4;
     uint32_t *raw = capture_whole && !whole_too_slow ? memory_take(raw_bytes) : 0;
@@ -398,17 +408,18 @@ bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity
         Screen still = *screen;
         still.pixels = (const uint8_t *)raw;
         still.shown = 0;
-        ok = write_rows(&still, 0, file, row_bytes);
+        ok = write_rows(&still, 0, file, row_bytes, buffer);
         memory_give(raw, raw_bytes);
     } else {
         if (raw) memory_give(raw, raw_bytes);
         Grab grab;
         grab_take(&grab, screen);
         release_if_copied(&grab);
-        ok = write_rows(screen, &grab, file, row_bytes);
+        ok = write_rows(screen, &grab, file, row_bytes, buffer);
         release(screen);
         *unsure = grab_give(&grab);
     }
+    memory_give(buffer, chunk);
     if (ok) fs_truncate(file, total);
     fs_close(file);
     if (!ok) fs_remove(path, false);

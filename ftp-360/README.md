@@ -55,6 +55,8 @@ palabra, de un golpe) para que pase por `ftp_swap_hook`, con 64 KB de saltos (`s
 la dirección. Se instala una vez por juego. Si no encuentra el atajo, si la página no se deja escribir o si el juego no
 pasa por `VdSwap` en 300 ms, captura como la V1.7, sin congelar; `ftp.log` dice cuál fue. En las pruebas de Linux
 (`FTP_PRUEBA_CONGELAR`) la captura en movimiento sale de un solo cuadro, también con poca memoria.
+Arreglado también: en la V1.7, con muy poca memoria, el BMP por franjas podía fallar porque las franjas se comían la
+memoria del pedazo con que se escribe el archivo; ahora ese pedazo se aparta primero.
 
 En la raíz aparece `captura.bmp`. Al bajarlo, el plugin copia lo que se ve en la tele en ese momento y te lo manda
 (1280×720, BMP de 24 bits, unos 2.7 MB). No usa botones, así que no choca con otros plugins. Cada captura también
