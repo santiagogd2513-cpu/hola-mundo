@@ -11,6 +11,7 @@ typedef struct {
     uint8_t blue, green, red;        /* en qué byte de cada punto va cada color */
     uint32_t address;                /* la imagen que se está leyendo */
     uint32_t (*shown)(void);         /* cuál imagen muestra la tele ahora; 0 si la plataforma no sabe */
+    void (*release)(void);           /* V1.8: suelta el juego congelado en cuanto la imagen ya está copiada; 0 si no */
 } Screen;
 
 /* Índice de un punto dentro de las baldosas de 32x32 de la GPU (el de libxenon, probado en la consola por xsdk). */

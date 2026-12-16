@@ -516,12 +516,149 @@ static const uint8_t *map_surface(uint32_t address, uint32_t bytes)
     return 0;
 }
 
+/* ------------------------------------------------------------------ V1.8: congelar el juego para la captura */
+
+/*
+ * Como Aurora: mientras se copia la pantalla, el juego espera antes de mostrar el siguiente cuadro, así la imagen no
+ * cambia y la foto sale de un solo cuadro aunque todo se esté moviendo. El juego llama a VdSwap del kernel por un
+ * atajo de 4 instrucciones que el cargador le escribió: «lis rX, alto; ori rX, rX, bajo; mtctr rX; bctr». Se cambia
+ * solo el «lis» (una palabra, de un golpe: el juego nunca ve el atajo a medio cambiar) para que vaya, con la misma
+ * parte baja, a la palabra de ftp_swap_sled (sled.S: 64 KB seguidos de saltos a ftp_swap_hook) que la tenga.
+ * Se instala una vez por juego y se queda: sin captura no hace nada más que llamar a VdSwap.
+ */
+enum {
+    VDSWAP_ORDINAL = 0x25B,
+    FREEZE_WAIT_MS = 300,      /* si el juego no pasa por VdSwap en ese tiempo, se captura sin congelar */
+    FREEZE_SETTLE_MS = 50,     /* lo que la GPU ya tenía en cola se termina y la tele se queda en el último cuadro */
+    FREEZE_LIMIT_MS = 8000,    /* el juego nunca espera más que esto, pase lo que pase con la captura */
+    PAGE_READWRITE_FLAG = 0x04,
+    PAGE_EXECUTE_READWRITE_FLAG = 0x40,
+};
+
+typedef void (*SwapFunction)(volatile uint32_t *, const uint32_t *, volatile uint32_t *, void *, uint32_t, uint32_t *,
+    uint32_t *, uint32_t *, uint32_t *, uint32_t *);
+extern const uint32_t ftp_swap_sled[];
+static SwapFunction real_swap;
+static volatile uint32_t freeze_wanted, game_waiting;
+static HANDLE hooked_title;
+static bool hook_ready;
+
+void ftp_swap_hook(volatile uint32_t *ring, const uint32_t *fetch, volatile uint32_t *writeback, void *system,
+    uint32_t value, uint32_t *front, uint32_t *format, uint32_t *color_space, uint32_t *width, uint32_t *height)
+{
+    if (freeze_wanted) {
+        uint64_t since = clock_now();
+        game_waiting = 1;
+        __sync_synchronize();
+        while (freeze_wanted && clock_now() - since < (uint64_t)FREEZE_LIMIT_MS * 10000) thread_sleep(1);
+        game_waiting = 0;
+        __sync_synchronize();
+    }
+    real_swap(ring, fetch, writeback, system, value, front, format, color_space, width, height);
+}
+
+static void code_flush(const void *at)
+{
+    __asm__ volatile("dcbst 0,%0\n\tsync\n\ticbi 0,%0\n\tsync\n\tisync" : : "r"(at) : "memory");
+}
+
+static bool writable(uint32_t protect)
+{
+    return protect & (PAGE_READWRITE_FLAG | PAGE_EXECUTE_READWRITE_FLAG);
+}
+
+/* El atajo del juego a [target]: lis rX / ori rX,rX / mtctr rX / bctr. */
+static volatile uint32_t *find_stub(uint32_t base, uint32_t size, uint32_t target)
+{
+    for (uint32_t page = base & ~(uint32_t)(PAGE - 1); page < base + size; page += PAGE) {
+        if (!MmIsAddressValid((const void *)(uintptr_t)page) || !MmIsAddressValid((const void *)(uintptr_t)(page + PAGE)))
+            continue;  /* con la siguiente también, porque el atajo puede quedar entre las dos */
+        for (uint32_t at = page; at < page + PAGE; at += 4) {
+            const volatile uint32_t *w = (const volatile uint32_t *)(uintptr_t)at;
+            uint32_t r = (w[0] >> 21) & 31;
+            if ((w[0] & 0xFC1F0000u) != 0x3C000000u || (w[0] & 0xFFFF) != target >> 16) continue;  /* lis rX, alto */
+            if (w[1] != (0x60000000u | r << 21 | r << 16 | (target & 0xFFFF))) continue;          /* ori rX, rX, bajo */
+            if (w[2] != (0x7C0903A6u | r << 21) || w[3] != 0x4E800420u) continue;                 /* mtctr rX; bctr */
+            return (volatile uint32_t *)(uintptr_t)at;
+        }
+    }
+    return 0;
+}
+
+static bool install_hook(HANDLE title)
+{
+    HANDLE kernel;
+    void *swap = 0;
+    if (!title || XexGetModuleHandle("xboxkrnl.exe", &kernel) || XexGetProcedureAddress(kernel, VDSWAP_ORDINAL, &swap) ||
+        !swap) {
+        xsdk_plugin_log("Congelar: no encontre VdSwap del kernel");
+        return false;
+    }
+    real_swap = (SwapFunction)swap;
+    const LDR_DATA_TABLE_ENTRY *entry = (const LDR_DATA_TABLE_ENTRY *)title;
+    uint32_t target = (uint32_t)(uintptr_t)swap;
+    volatile uint32_t *stub = find_stub(entry->image_base, entry->image_size, target);
+    uint32_t sled = (uint32_t)(uintptr_t)ftp_swap_sled;
+    uint32_t landing = sled + ((target - sled) & 0xFFFF);  /* la palabra de la pista con la misma parte baja */
+    if (!stub || (landing & 0xFFFF) != (target & 0xFFFF) || landing - sled >= 0x10000) {
+        xsdk_plugin_log("Congelar: el juego (%08X, %u bytes) no llama a VdSwap (%08X) por un atajo; capturas sin congelar",
+            (unsigned)entry->image_base, (unsigned)entry->image_size, (unsigned)target);
+        return false;
+    }
+    uint32_t page = (uint32_t)(uintptr_t)stub & ~(uint32_t)(PAGE - 1);
+    uint32_t before = MmQueryAddressProtect(page);
+    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, PAGE_EXECUTE_READWRITE_FLAG);
+    if (!writable(MmQueryAddressProtect(page))) {
+        xsdk_plugin_log("Congelar: el atajo (%08X) no se deja cambiar (proteccion %X); capturas sin congelar",
+            (unsigned)(uintptr_t)stub, (unsigned)before);
+        return false;
+    }
+    stub[0] = (stub[0] & 0xFFFF0000u) | landing >> 16;  /* una sola palabra: el atajo va de una vez a la pista */
+    __sync_synchronize();
+    code_flush((const void *)stub);
+    if (!writable(before)) MmSetAddressProtect((void *)(uintptr_t)page, PAGE, before);
+    xsdk_plugin_log("Congelar: listo, el atajo del juego en %08X va a %08X", (unsigned)(uintptr_t)stub, (unsigned)landing);
+    return true;
+}
+
+/* Congela el juego antes de leer la pantalla. false: no se pudo (se captura como antes). */
+static bool freeze_game(void)
+{
+    HANDLE title = *XexExecutableModuleHandle;
+    if (title != hooked_title) {
+        hooked_title = title;
+        hook_ready = install_hook(title);
+    }
+    if (!hook_ready) return false;
+    freeze_wanted = 1;
+    __sync_synchronize();
+    uint64_t since = clock_now();
+    while (!game_waiting) {
+        if (clock_now() - since > (uint64_t)FREEZE_WAIT_MS * 10000) {
+            freeze_wanted = 0;
+            __sync_synchronize();
+            return false;
+        }
+        thread_sleep(1);
+    }
+    thread_sleep(FREEZE_SETTLE_MS);
+    return true;
+}
+
+static void release_game(void)
+{
+    freeze_wanted = 0;
+    __sync_synchronize();
+}
+
 static uint32_t shown_address(void) { return gpu_registers[D1GRPH_PRIMARY_SURFACE_ADDRESS]; }
 
 bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
+    bool frozen = freeze_game();
     Surface s;
     if (!read_surface(&s)) {
+        release_game();
         xsdk_plugin_log("Captura: no hay imagen (direccion %08X, %ux%u, pitch %u)", (unsigned)s.address,
             (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch);
         return false;
@@ -529,14 +666,18 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
     uint32_t rows = tiled ? (s.height + 31) & ~31u : s.height;
     uint32_t bytes = s.pitch * rows * 4;
     const uint8_t *pixels = map_surface(s.address, bytes);
-    xsdk_plugin_log("Captura: direccion %08X, %ux%u, pitch %u, control %08X, %s, vista %08X", (unsigned)s.address,
+    xsdk_plugin_log("Captura: direccion %08X, %ux%u, pitch %u, control %08X, %s, vista %08X, %s", (unsigned)s.address,
         (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch, (unsigned)s.control, tiled ? "baldosas" : "lineal",
-        (unsigned)(uintptr_t)pixels);
-    if (!pixels) return false;
-    Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2, s.address, shown_address};
+        (unsigned)(uintptr_t)pixels, frozen ? "juego congelado" : "sin congelar");
+    if (!pixels) {
+        release_game();
+        return false;
+    }
+    Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2, s.address, shown_address, release_game};
     uint64_t started = clock_now();
     uint32_t unsure = 0;
     bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
+    release_game();
     uint32_t ms = (uint32_t)((clock_now() - started) / 10000);
     if (ok)
         xsdk_plugin_log("Captura guardada en %s (%u ms; copia de un tiron: %u ms, %u intentos; %u franjas sin garantia)",
@@ -698,7 +839,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V1.7: configuracion de %s" : "FTP 360 V1.7: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V1.8: configuracion de %s" : "FTP 360 V1.8: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

@@ -228,6 +228,19 @@ static void grab_row(Grab *g, uint32_t y, uint8_t *out, uint32_t row_bytes)
     g->bad[stripe] = true;
 }
 
+/* V1.8: si la plataforma congeló el juego para la captura, se suelta apenas la imagen está copiada (antes de
+   convertirla y comprimirla, que es lo lento). Si no cupo toda en memoria, el resto se lee de la tele al convertir,
+   así que el juego sigue congelado hasta la última fila: la pausa es más larga, pero la foto sale de un cuadro. */
+static void release(const Screen *screen)
+{
+    if (screen->release) screen->release();
+}
+
+static void release_if_copied(const Grab *g)
+{
+    if (g->kept == (g->screen->height + STRIPE_ROWS - 1) / STRIPE_ROWS) release(g->screen);
+}
+
 /* Devuelve la memoria y cuántas franjas salieron sin garantía (0 es una captura limpia). */
 static uint32_t grab_give(Grab *g)
 {
@@ -337,6 +350,7 @@ static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint
     }
     Grab grab;
     grab_take(&grab, screen);
+    release_if_copied(&grab);
     JpegFile out = {file, 0};
     Jpeg jpeg;
     bool ok = jpeg_begin(&jpeg, width, height, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
@@ -346,6 +360,7 @@ static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint
         ok = jpeg_band(&jpeg, band, (int32_t)row_bytes);
     }
     uint32_t bytes = ok ? jpeg_end(&jpeg) : 0;
+    release(screen);
     *unsure = grab_give(&grab);
     memory_give(chunk, JPEG_CHUNK);
     memory_give(band, band_bytes);
@@ -379,6 +394,7 @@ bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity
     uint32_t raw_bytes = screen->pitch * rows * 4;
     uint32_t *raw = capture_whole && !whole_too_slow ? memory_take(raw_bytes) : 0;
     if (raw && snapshot(screen, raw, raw_bytes / 4)) {
+        release(screen);
         Screen still = *screen;
         still.pixels = (const uint8_t *)raw;
         still.shown = 0;
@@ -388,7 +404,9 @@ bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity
         if (raw) memory_give(raw, raw_bytes);
         Grab grab;
         grab_take(&grab, screen);
+        release_if_copied(&grab);
         ok = write_rows(screen, &grab, file, row_bytes);
+        release(screen);
         *unsure = grab_give(&grab);
     }
     if (ok) fs_truncate(file, total);

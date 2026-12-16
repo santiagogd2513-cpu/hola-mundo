@@ -258,7 +258,10 @@ def main():
         return len(found)
 
     for name, env, limit in [('con memoria', {}, 3),
-                             ('con memoria solo para la mitad', {'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, None)]:
+                             ('con memoria solo para la mitad', {'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, None),
+                             ('con el juego congelado (V1.8)', {'FTP_PRUEBA_CONGELAR': '1'}, 1),
+                             ('congelado y con poca memoria', {'FTP_PRUEBA_CONGELAR': '1',
+                                                               'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, 1)]:
         server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, FTP_PRUEBA_MOVIMIENTO='1', **env))
         try:
             wait_port(PORT)

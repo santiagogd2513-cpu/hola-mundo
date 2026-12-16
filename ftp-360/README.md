@@ -46,6 +46,16 @@ de mentiras que cambia de cuadro cada 3 ms (`FTP_PRUEBA_MOVIMIENTO`), el JPG pas
 2, y el BMP de 5 a 1 o 2. Si no hay memoria para todas las franjas, las que falten se leen de la tele al convertirlas,
 como antes (`FTP_MEMORIA_TOTAL` lo prueba).
 
+**V1.8: el juego se congela mientras se copia la pantalla, como en Aurora.** Leer la memoria de video en la consola es
+lento (unos 134 ms la pantalla entera), así que con el juego moviéndose rápido (el carrusel de Aurora, manejando)
+igual salían costuras. Ahora, al pedir una captura, el juego espera antes de mostrar el siguiente cuadro hasta que la
+imagen está copiada (unas décimas de segundo; con poca memoria, hasta que se leyó la última fila) y después sigue.
+Cómo: el juego llama a `VdSwap` del kernel por un atajo de 4 instrucciones; el plugin cambia solo la primera (una
+palabra, de un golpe) para que pase por `ftp_swap_hook`, con 64 KB de saltos (`sled.S`) que conservan la parte baja de
+la dirección. Se instala una vez por juego. Si no encuentra el atajo, si la página no se deja escribir o si el juego no
+pasa por `VdSwap` en 300 ms, captura como la V1.7, sin congelar; `ftp.log` dice cuál fue. En las pruebas de Linux
+(`FTP_PRUEBA_CONGELAR`) la captura en movimiento sale de un solo cuadro, también con poca memoria.
+
 En la raíz aparece `captura.bmp`. Al bajarlo, el plugin copia lo que se ve en la tele en ese momento y te lo manda
 (1280×720, BMP de 24 bits, unos 2.7 MB). No usa botones, así que no choca con otros plugins. Cada captura también
 queda guardada en `Hdd1\Capturas\captura-0001.bmp`, `-0002`... Lee la pantalla por franjas y solo acepta las que leyó mientras esa imagen seguía en la tele, porque los juegos alternan dos imágenes y dibujan en la que no se ve. Desde V1.3 primero intenta copiar la imagen entera de un tirón en menos de un cuadro (30 ms): así sale un solo cuadro aunque la cámara se mueva. Si la consola no alcanza, vuelve a las franjas, que en movimiento pueden dejar costuras entre cuadros distintos. El log dice cuánto tardó esa copia. Desde V1.4, si esa copia tarda más de un cuadro (en la consola tarda unos 134 ms) deja de intentarlo en esa y en las siguientes capturas y va directo a las franjas: antes perdía hasta 2 s reintentando.

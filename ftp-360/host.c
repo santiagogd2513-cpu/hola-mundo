@@ -313,10 +313,25 @@ static volatile uint32_t shown_now = 1;
 static volatile bool game_running;
 static unsigned flip_us = 3000, captures;  /* cada cuánto cambia la tele */
 
+/* FTP_PRUEBA_CONGELAR: como el gancho de la consola, el juego espera antes de mostrar el siguiente cuadro mientras
+   la captura lo tiene congelado. */
+static volatile bool freeze_wanted, game_waiting;
+
+static void fake_release(void)
+{
+    freeze_wanted = false;
+    __sync_synchronize();
+}
+
 static void *fake_game(void *unused)
 {
     (void)unused;
     while (game_running) {
+        while (freeze_wanted && game_running) {
+            game_waiting = true;
+            usleep(200);
+        }
+        game_waiting = false;
         usleep(flip_us);
         shown_now = 2;
         __sync_synchronize();
@@ -348,9 +363,15 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
     game_running = true;
     pthread_t game;
     pthread_create(&game, 0, fake_game, 0);
-    Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2, 1, fake_shown};
+    Screen screen = {fake_screen, FAKE_W, FAKE_H, FAKE_W, tiled, 0, 1, 2, 1, fake_shown, fake_release};
+    if (getenv("FTP_PRUEBA_CONGELAR")) {
+        freeze_wanted = true;
+        __sync_synchronize();
+        while (!game_waiting) usleep(100);   /* se detiene con la nuestra en la tele, como al llamar a VdSwap */
+    }
     uint32_t unsure;
     bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
+    fake_release();
     game_running = false;
     pthread_join(game, 0);
     frame_shift = 0;

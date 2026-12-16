@@ -5,7 +5,7 @@ PLUGIN_BASE ?= 0x91500000
 PLUGIN_LIMIT ?= 0x91540000
 BUILD_DIR ?= build
 PYTHON ?= python3
-NAME ?= FTP360-V1.7
+NAME ?= FTP360-V1.8
 
 XSDK_DIR_ABS := $(abspath $(XSDK_DIR))
 TOOLCHAIN_PREFIX := $(abspath $(XSDK_TOOLCHAIN))/bin/powerpc-xsdk-elf-
@@ -17,7 +17,7 @@ PACKER := $(XSDK_DIR_ABS)/tools/elf2xex.py
 CHECKER := $(XSDK_DIR_ABS)/tools/check_plugin.py
 FLAGS := -mcpu=cell -fno-pic -msoft-float -mno-altivec -fno-tree-loop-distribute-patterns -ffreestanding \
 	-std=gnu17 -O2 -Wall -Wextra -Werror -I"$(XSDK_DIR_ABS)/include"
-OBJECTS := $(BUILD_DIR)/ftp.o $(BUILD_DIR)/capture.o $(BUILD_DIR)/jpeg.o $(BUILD_DIR)/xbox.o
+OBJECTS := $(BUILD_DIR)/ftp.o $(BUILD_DIR)/capture.o $(BUILD_DIR)/jpeg.o $(BUILD_DIR)/xbox.o $(BUILD_DIR)/sled.o
 
 .PHONY: all check-tools host test
 
@@ -33,6 +33,10 @@ $(RUNTIME): | check-tools
 $(BUILD_DIR)/%.o: %.c ftp.h platform.h capture.h jpeg.h | check-tools
 	mkdir -p "$(BUILD_DIR)"
 	"$(C_COMPILER)" $(FLAGS) -c "$<" -o "$@"
+
+$(BUILD_DIR)/sled.o: sled.S | check-tools
+	mkdir -p "$(BUILD_DIR)"
+	"$(C_COMPILER)" -mcpu=cell -c "$<" -o "$@"
 
 $(BUILD_DIR)/$(NAME).elf: $(OBJECTS) $(RUNTIME) $(LINK_SCRIPT)
 	"$(C_COMPILER)" -static -nostdlib -T "$(LINK_SCRIPT)" \
