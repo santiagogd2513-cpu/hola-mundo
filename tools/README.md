@@ -6,6 +6,7 @@ Scripts de Python usados desde el móvil a través de la sesión de Claude. Nece
   `xma.py` (paquetes y frames XMA2), `awctool.py` (cortar, repetir y copiar audios de XMA que ya existen).
 - `gta5-scripts/` scripts `.xsc`: desensamblador validado con 698 scripts oficiales.
 - `xex/` lectura del `default.xex` (descifrado de la imagen).
+- `gta5-xft/` modelos de carros `.xft`: rearmarlos y meter un carro de Blender (`.glb`) en un donante. Ver su README.
 
 ## Audio: codificador propio de XMA2 (WAV → AWC)
 `gta5-audio/wav2xma.py` y `awctool.py poner` codifican un audio (cualquier formato que lea ffmpeg) a XMA2 mono y lo ponen
