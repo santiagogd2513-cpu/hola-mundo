@@ -83,15 +83,7 @@ static void build(Huffman *h, const uint8_t bits[16], const uint8_t *values)
     }
 }
 
-typedef struct {
-    uint8_t *buffer;
-    uint32_t capacity, used, total;
-    uint32_t bits;
-    unsigned count;
-    JpegSink sink;
-    void *context;
-    bool ok;
-} Out;
+typedef Jpeg Out;
 
 static void flush(Out *o)
 {
@@ -193,82 +185,118 @@ static void scale_table(uint16_t out[64], const uint8_t base[64], unsigned quali
     }
 }
 
-uint32_t jpeg_encode(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, unsigned quality,
-                     uint8_t *buffer, uint32_t buffer_bytes, JpegSink sink, void *context)
+static Huffman dc_luma, ac_luma, dc_chroma, ac_chroma;  /* ~4 KB: fuera de la pila del hilo */
+
+bool jpeg_begin(Jpeg *o, uint32_t width, uint32_t height, unsigned quality, uint8_t *buffer, uint32_t buffer_bytes,
+                JpegSink sink, void *context)
 {
-    if (!width || !height || width > 65535 || height > 65535 || buffer_bytes < 1024) return 0;
+    /* Campo por campo: el plugin no tiene memset. */
+    o->used = o->total = o->bits = o->count = 0;
+    o->next_row = 0;
+    o->dc[0] = o->dc[1] = o->dc[2] = 0;
+    o->ok = false;
+    if (!width || !height || width > 65535 || height > 65535 || buffer_bytes < 1024) return false;
     if (quality < 1) quality = 1;
     if (quality > 100) quality = 100;
-    static Huffman dc_luma, ac_luma, dc_chroma, ac_chroma;  /* ~4 KB: fuera de la pila del hilo */
     build(&dc_luma, dc_luma_bits, dc_values);
     build(&ac_luma, ac_luma_bits, ac_luma_values);
     build(&dc_chroma, dc_chroma_bits, dc_values);
     build(&ac_chroma, ac_chroma_bits, ac_chroma_values);
-    uint16_t luma[64], chroma[64];
-    scale_table(luma, base_luma, quality);
-    scale_table(chroma, base_chroma, quality);
+    scale_table(o->luma, base_luma, quality);
+    scale_table(o->chroma, base_chroma, quality);
+    o->buffer = buffer;
+    o->capacity = buffer_bytes;
+    o->sink = sink;
+    o->context = context;
+    o->width = width;
+    o->height = height;
+    o->ok = true;
 
-    Out o = {buffer, buffer_bytes, 0, 0, 0, 0, sink, context, true};
-    put16(&o, 0xFFD8);  /* inicio */
+    put16(o, 0xFFD8);  /* inicio */
     static const uint8_t jfif[] = {0xFF, 0xE0, 0, 16, 'J', 'F', 'I', 'F', 0, 1, 1, 0, 0, 1, 0, 1, 0, 0};
-    for (unsigned i = 0; i < sizeof jfif; ++i) put_byte(&o, jfif[i]);
-    put16(&o, 0xFFDB);
-    put16(&o, 2 + 2 * 65);
-    put_byte(&o, 0);
-    for (unsigned k = 0; k < 64; ++k) put_byte(&o, luma[zigzag[k]]);
-    put_byte(&o, 1);
-    for (unsigned k = 0; k < 64; ++k) put_byte(&o, chroma[zigzag[k]]);
-    put16(&o, 0xFFC0);  /* cuadro: 8 bits, alto, ancho, 3 componentes (Y a resolución completa, Cb y Cr a la mitad) */
-    put16(&o, 17);
-    put_byte(&o, 8);
-    put16(&o, height);
-    put16(&o, width);
-    put_byte(&o, 3);
+    for (unsigned i = 0; i < sizeof jfif; ++i) put_byte(o, jfif[i]);
+    put16(o, 0xFFDB);
+    put16(o, 2 + 2 * 65);
+    put_byte(o, 0);
+    for (unsigned k = 0; k < 64; ++k) put_byte(o, o->luma[zigzag[k]]);
+    put_byte(o, 1);
+    for (unsigned k = 0; k < 64; ++k) put_byte(o, o->chroma[zigzag[k]]);
+    put16(o, 0xFFC0);  /* cuadro: 8 bits, alto, ancho, 3 componentes (Y a resolución completa, Cb y Cr a la mitad) */
+    put16(o, 17);
+    put_byte(o, 8);
+    put16(o, height);
+    put16(o, width);
+    put_byte(o, 3);
     static const uint8_t components[] = {1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1};
-    for (unsigned i = 0; i < sizeof components; ++i) put_byte(&o, components[i]);
-    put16(&o, 0xFFC4);
-    put16(&o, 2 + 2 * (17 + 12) + 2 * (17 + 162));
-    put_table(&o, 0x00, dc_luma_bits, dc_values);
-    put_table(&o, 0x10, ac_luma_bits, ac_luma_values);
-    put_table(&o, 0x01, dc_chroma_bits, dc_values);
-    put_table(&o, 0x11, ac_chroma_bits, ac_chroma_values);
+    for (unsigned i = 0; i < sizeof components; ++i) put_byte(o, components[i]);
+    put16(o, 0xFFC4);
+    put16(o, 2 + 2 * (17 + 12) + 2 * (17 + 162));
+    put_table(o, 0x00, dc_luma_bits, dc_values);
+    put_table(o, 0x10, ac_luma_bits, ac_luma_values);
+    put_table(o, 0x01, dc_chroma_bits, dc_values);
+    put_table(o, 0x11, ac_chroma_bits, ac_chroma_values);
     static const uint8_t scan[] = {0xFF, 0xDA, 0, 12, 3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0};
-    for (unsigned i = 0; i < sizeof scan; ++i) put_byte(&o, scan[i]);
+    for (unsigned i = 0; i < sizeof scan; ++i) put_byte(o, scan[i]);
+    return o->ok;
+}
 
-    int dc[3] = {0, 0, 0};
-    for (uint32_t top = 0; top < height && o.ok; top += 16) {
-        for (uint32_t left = 0; left < width && o.ok; left += 16) {
-            /* El cuadro de 16x16 en YCbCr (centrado en 0); los bordes repiten el último punto. */
-            int16_t y16[256], cb16[256], cr16[256];
-            for (unsigned dy = 0; dy < 16; ++dy) {
-                uint32_t y = top + dy < height ? top + dy : height - 1;
-                const uint8_t *row = pixels + (uint64_t)(height - 1 - y) * stride;
-                for (unsigned dx = 0; dx < 16; ++dx) {
-                    uint32_t x = left + dx < width ? left + dx : width - 1;
-                    int b = row[x * 3], g = row[x * 3 + 1], r = row[x * 3 + 2];
-                    y16[dy * 16 + dx] = (int16_t)(((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) - 128);
-                    cb16[dy * 16 + dx] = (int16_t)((-11059 * r - 21709 * g + 32768 * b + 32768) >> 16);
-                    cr16[dy * 16 + dx] = (int16_t)((32768 * r - 27439 * g - 5329 * b + 32768) >> 16);
-                }
-            }
-            int16_t block[64];
-            for (unsigned part = 0; part < 4; ++part) {
-                unsigned ox = (part & 1) * 8, oy = (part >> 1) * 8;
-                for (unsigned i = 0; i < 64; ++i) block[i] = y16[(oy + i / 8) * 16 + ox + i % 8];
-                encode_block(&o, block, luma, &dc[0], &dc_luma, &ac_luma);
-            }
-            for (unsigned plane = 0; plane < 2; ++plane) {
-                const int16_t *source = plane ? cr16 : cb16;
-                for (unsigned i = 0; i < 64; ++i) {
-                    unsigned at = (i / 8) * 32 + (i % 8) * 2;  /* el promedio de cada 2x2 */
-                    block[i] = (int16_t)((source[at] + source[at + 1] + source[at + 16] + source[at + 17] + 2) >> 2);
-                }
-                encode_block(&o, block, chroma, &dc[1 + plane], &dc_chroma, &ac_chroma);
+uint32_t jpeg_band_rows(const Jpeg *o)
+{
+    uint32_t left = o->height - o->next_row;
+    return left < 16 ? left : 16;
+}
+
+bool jpeg_band(Jpeg *o, const uint8_t *top, int32_t step)
+{
+    uint32_t rows = jpeg_band_rows(o), width = o->width;
+    if (!rows || !o->ok) return false;
+    for (uint32_t left = 0; left < width && o->ok; left += 16) {
+        /* El cuadro de 16x16 en YCbCr (centrado en 0); los bordes repiten el último punto. */
+        int16_t y16[256], cb16[256], cr16[256];
+        for (unsigned dy = 0; dy < 16; ++dy) {
+            const uint8_t *row = top + (int64_t)(dy < rows ? dy : rows - 1) * step;
+            for (unsigned dx = 0; dx < 16; ++dx) {
+                uint32_t x = left + dx < width ? left + dx : width - 1;
+                int b = row[x * 3], g = row[x * 3 + 1], r = row[x * 3 + 2];
+                y16[dy * 16 + dx] = (int16_t)(((19595 * r + 38470 * g + 7471 * b + 32768) >> 16) - 128);
+                cb16[dy * 16 + dx] = (int16_t)((-11059 * r - 21709 * g + 32768 * b + 32768) >> 16);
+                cr16[dy * 16 + dx] = (int16_t)((32768 * r - 27439 * g - 5329 * b + 32768) >> 16);
             }
         }
+        int16_t block[64];
+        for (unsigned part = 0; part < 4; ++part) {
+            unsigned ox = (part & 1) * 8, oy = (part >> 1) * 8;
+            for (unsigned i = 0; i < 64; ++i) block[i] = y16[(oy + i / 8) * 16 + ox + i % 8];
+            encode_block(o, block, o->luma, &o->dc[0], &dc_luma, &ac_luma);
+        }
+        for (unsigned plane = 0; plane < 2; ++plane) {
+            const int16_t *source = plane ? cr16 : cb16;
+            for (unsigned i = 0; i < 64; ++i) {
+                unsigned at = (i / 8) * 32 + (i % 8) * 2;  /* el promedio de cada 2x2 */
+                block[i] = (int16_t)((source[at] + source[at + 1] + source[at + 16] + source[at + 17] + 2) >> 2);
+            }
+            encode_block(o, block, o->chroma, &o->dc[1 + plane], &dc_chroma, &ac_chroma);
+        }
     }
-    if (o.count) put_bits(&o, 0x7F, 8 - o.count);  /* se completa el último byte con unos */
-    put16(&o, 0xFFD9);  /* fin */
-    flush(&o);
-    return o.ok ? o.total : 0;
+    o->next_row += rows;
+    return o->ok;
+}
+
+uint32_t jpeg_end(Jpeg *o)
+{
+    if (!o->ok || o->next_row != o->height) return 0;
+    if (o->count) put_bits(o, 0x7F, 8 - o->count);  /* se completa el último byte con unos */
+    put16(o, 0xFFD9);  /* fin */
+    flush(o);
+    return o->ok ? o->total : 0;
+}
+
+uint32_t jpeg_encode(const uint8_t *pixels, uint32_t width, uint32_t height, uint32_t stride, unsigned quality,
+                     uint8_t *buffer, uint32_t buffer_bytes, JpegSink sink, void *context)
+{
+    Jpeg o;
+    if (!jpeg_begin(&o, width, height, quality, buffer, buffer_bytes, sink, context)) return 0;
+    while (o.ok && o.next_row < height)
+        jpeg_band(&o, pixels + (uint64_t)(height - 1 - o.next_row) * stride, -(int32_t)stride);
+    return jpeg_end(&o);
 }

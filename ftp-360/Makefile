@@ -5,7 +5,7 @@ PLUGIN_BASE ?= 0x91500000
 PLUGIN_LIMIT ?= 0x91540000
 BUILD_DIR ?= build
 PYTHON ?= python3
-NAME ?= FTP360-V1.5
+NAME ?= FTP360-V1.6
 
 XSDK_DIR_ABS := $(abspath $(XSDK_DIR))
 TOOLCHAIN_PREFIX := $(abspath $(XSDK_TOOLCHAIN))/bin/powerpc-xsdk-elf-

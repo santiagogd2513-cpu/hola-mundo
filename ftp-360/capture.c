@@ -260,32 +260,52 @@ static bool jpeg_to_file(void *context, const uint8_t *data, uint32_t bytes)
 
 enum { JPEG_QUALITY = 90, JPEG_CHUNK = 64 * 1024 };
 
-/* La pantalla entera en memoria (filas del BMP, de abajo hacia arriba) y de ahí a JPG. */
+/*
+ * V1.6: el JPG por franjas de 16 filas, sin la pantalla entera en memoria (unos 125 KB en vez de casi 3 MB: con un
+ * juego pesado no había memoria y la captura fallaba). Cada franja vale solo si la imagen siguió en la tele mientras
+ * se leía, como en el BMP; si la imagen deja de salir, se espera una sola vez y lo que falte se lee sin esperar.
+ */
 static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint32_t *unsure)
 {
-    uint32_t width = screen->width, height = screen->height, total = row_bytes * height;
-    uint8_t *image = memory_take(total);
+    uint32_t width = screen->width, height = screen->height, band_bytes = row_bytes * 16;
+    uint8_t *band = memory_take(band_bytes);
     uint8_t *chunk = memory_take(JPEG_CHUNK);
-    if (!image || !chunk) {
-        if (image) memory_give(image, total);
+    if (!band || !chunk) {
+        if (band) memory_give(band, band_bytes);
         if (chunk) memory_give(chunk, JPEG_CHUNK);
         return false;
     }
-    uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
-    uint32_t raw_bytes = screen->pitch * rows * 4;
-    uint32_t *raw = capture_whole && !whole_too_slow ? memory_take(raw_bytes) : 0;
-    if (raw && snapshot(screen, raw, raw_bytes / 4)) {
-        Screen still = *screen;
-        still.pixels = (const uint8_t *)raw;
-        for (uint32_t y = 0; y < height; ++y) convert_row(&still, y, image + (uint64_t)(height - 1 - y) * row_bytes, row_bytes);
-    } else {
-        *unsure = read_stripes(screen, image, row_bytes);
-    }
-    if (raw) memory_give(raw, raw_bytes);
     JpegFile out = {file, 0};
-    uint32_t bytes = jpeg_encode(image, width, height, row_bytes, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
+    Jpeg jpeg;
+    bool ok = jpeg_begin(&jpeg, width, height, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
+    bool give_up_waiting = false;
+    while (ok && jpeg.next_row < height) {
+        uint32_t first = jpeg.next_row, rows = jpeg_band_rows(&jpeg);
+        bool clean = false;
+        uint64_t waited = clock_now();
+        while (!give_up_waiting) {
+            if (showing(screen)) {
+                for (uint32_t r = 0; r < rows; ++r) convert_row(screen, first + r, band + r * row_bytes, row_bytes);
+                if (showing(screen)) {
+                    clean = true;
+                    break;
+                }
+            }
+            if (clock_now() - waited > (uint64_t)WAIT_LIMIT_MS * 10000) {
+                give_up_waiting = true;
+                break;
+            }
+            thread_sleep(1);
+        }
+        if (!clean) {
+            for (uint32_t r = 0; r < rows; ++r) convert_row(screen, first + r, band + r * row_bytes, row_bytes);
+            ++*unsure;
+        }
+        ok = jpeg_band(&jpeg, band, (int32_t)row_bytes);
+    }
+    uint32_t bytes = ok ? jpeg_end(&jpeg) : 0;
     memory_give(chunk, JPEG_CHUNK);
-    memory_give(image, total);
+    memory_give(band, band_bytes);
     if (!bytes) return false;
     capture_jpeg_bytes = bytes;
     fs_truncate(file, bytes);

@@ -223,6 +223,26 @@ def main():
     finally:
         server.terminate()
         server.wait()
+
+    # V1.6: la consola sin memoria para bloques grandes (juego pesado): el JPG se arma por franjas y tiene que salir.
+    server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, FTP_MEMORIA_MAX=str(256 * 1024)))
+    try:
+        wait_port(PORT)
+        f = login()
+        out = io.BytesIO()
+        f.retrbinary('RETR /captura.jpg', out.write, 1 << 20)
+        j = out.getvalue()
+        ok = j[:2] == b'\xff\xd8' and j[-2:] == b'\xff\xd9'
+        if ok and Image:
+            img = Image.open(io.BytesIO(j))
+            got = img.convert('RGB').tobytes()
+            mse = sum((a - b) ** 2 for a, b in zip(want[::97], got[::97])) / len(want[::97])
+            ok = img.size == (1280, 720) and mse < 60
+        check('sin memoria grande: el JPG sale (antes fallaba)', ok)
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
         shutil.rmtree(root)
     print('%d fallas' % len(failures))
     sys.exit(1 if failures else 0)

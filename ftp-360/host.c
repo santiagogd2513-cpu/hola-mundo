@@ -217,7 +217,13 @@ bool fs_make_directory(const char *path) { return !mkdir(path, 0755); }
 bool fs_remove(const char *path, bool dir) { return dir ? !rmdir(path) : !unlink(path); }
 bool fs_rename(const char *from, const char *to) { return !rename(from, to); }
 
-void *memory_take(uint32_t n) { return malloc(n); }
+/* FTP_MEMORIA_MAX=bytes: niega los bloques más grandes, como una consola con un juego pesado (pruebas de V1.6). */
+void *memory_take(uint32_t n)
+{
+    const char *limit = getenv("FTP_MEMORIA_MAX");
+    if (limit && n > strtoul(limit, 0, 10)) return 0;
+    return malloc(n);
+}
 void memory_give(void *b, uint32_t n) { (void)n; free(b); }
 
 typedef struct {
