@@ -910,9 +910,105 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------- selección
 
+    /** Último archivo tocado al seleccionar: desde ahí se cuenta el rango. */
+    private var selectionAnchor: String? = null
+
     fun toggleSelect(item: FileItem) {
         val i = selected.indexOfFirst { it.key == item.key }
         if (i >= 0) selected.removeAt(i) else selected.add(item)
+        selectionAnchor = if (selected.isEmpty()) null else item.key
+    }
+
+    /**
+     * Mantener presionado: sin nada seleccionado, empieza la selección; con algo ya
+     * seleccionado, marca todo lo que hay entre el último que se tocó y este.
+     */
+    fun longPress(item: FileItem) {
+        if (selected.isEmpty()) {
+            toggleSelect(item)
+            return
+        }
+        val tab = activeTab ?: return
+        val list = if (searching) searchResults else tab.items
+        val anchor = selectionAnchor ?: selected.lastOrNull()?.key
+        val add = com.bdfiles.core.RangeSelection.between(list, anchor, item)
+        val merged = com.bdfiles.core.RangeSelection.merge(selected.toList(), add)
+        selected.clear()
+        selected.addAll(merged)
+        selectionAnchor = item.key
+    }
+
+    /** Comprimidos o paquetes de Xbox 360 seleccionados, para el menú de extraer varios. */
+    class MultiExtract(val items: List<FileItem>, val tapped: FileItem)
+    var multiExtract by mutableStateOf<MultiExtract?>(null)
+
+    private fun isExtractable(item: FileItem) = isArchiveFile(item) || isPackageFile(item)
+
+    /**
+     * Tocar algo en modo selección. Si son varios comprimidos y se toca uno que ya
+     * estaba marcado, sale el menú de extraerlos todos; si no, se marca o desmarca.
+     */
+    fun tapWhileSelecting(item: FileItem) {
+        if (isSelected(item) && selected.size >= 2 && selected.all { isExtractable(it) }) {
+            multiExtract = MultiExtract(selected.toList(), item)
+            return
+        }
+        toggleSelect(item)
+    }
+
+    /**
+     * Extrae todos los comprimidos o paquetes, uno tras otro: junto a cada uno
+     * ([newFolders] = false) o cada uno en una carpeta con su nombre.
+     */
+    fun extractMany(items: List<FileItem>, newFolders: Boolean) {
+        multiExtract = null
+        closeArchive()
+        runTask {
+            val errors = ArrayList<String>()
+            var ok = 0
+            for (item in items) {
+                if (cancelRequested) throw CancelledException()
+                val file = File(item.path)
+                val parent = file.parentFile ?: continue
+                val archive = Archives.isArchive(item.name)
+                val dest = if (!newFolders) parent
+                else if (archive) archiveFolder(item, parent)
+                else stfsFolder(item, true) ?: parent
+                val r = try {
+                    if (archive) {
+                        Archives.extract(file, dest, null, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                    } else {
+                        StfsOps.extract(file, dest, null, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                    }
+                } catch (e: CancelledException) {
+                    throw e
+                } catch (e: Exception) {
+                    OpResult("Error", "", listOf(e.message ?: e.javaClass.simpleName))
+                }
+                if (r.ok) ok++
+                errors += r.errors.map { "${item.name}: $it" }
+            }
+            withContext(Dispatchers.Main + NonCancellable) {
+                selected.clear()
+                selectionAnchor = null
+                result = OpResult(
+                    "Extraídos",
+                    "$ok de ${items.size} sin problemas" +
+                        if (newFolders) ", cada uno en una carpeta con su nombre." else ", junto a cada comprimido.",
+                    errors,
+                )
+                reload()
+            }
+        }
+    }
+
+    /** Carpeta nueva con el nombre del comprimido, sin la extensión (y sin repetir). */
+    private fun archiveFolder(item: FileItem, parent: File): File {
+        val base = item.name.substringBeforeLast('.', item.name).removeSuffix(".tar")
+        var dest = File(parent, base)
+        var n = 2
+        while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
+        return dest
     }
 
     fun isSelected(item: FileItem) = selected.any { it.key == item.key }
@@ -924,7 +1020,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         selected.addAll(list)
     }
 
-    fun clearSelection() = selected.clear()
+    fun clearSelection() {
+        selected.clear()
+        selectionAnchor = null
+    }
 
     // ---------------------------------------------------------- favoritos y anclados
 

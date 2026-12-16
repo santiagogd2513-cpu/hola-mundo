@@ -14,6 +14,8 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
   En la ficha (Info) salen también los bytes exactos, y en las carpetas se suma todo
   su contenido, subcarpetas incluidas.
 - Búsqueda en todo el dispositivo, no solo en la carpeta actual.
+- **Seleccionar por rango**: con algo ya seleccionado, mantener presionado otro archivo
+  marca todo lo que hay entre el último que se tocó y ese, hacia arriba o hacia abajo.
 - Barra de ruta con migas para saltar a cualquier carpeta de arriba.
 - Anclar carpetas (salen las primeras de la lista) y favoritos.
 - Atajos a carpetas, con los habituales ya puestos.
@@ -41,6 +43,9 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 **Comprimidos**
 - Crear ZIP, extraer todo o solo algunas cosas, añadir y quitar dentro de un ZIP.
 - Leer ZIP, JAR, APK, 7z, RAR, TAR, TAR.GZ, TAR.BZ2 y TAR.XZ.
+- **Extraer varios de una vez**: con varios comprimidos o paquetes de Xbox 360
+  seleccionados, tocar uno de ellos otra vez abre el menú para extraerlos todos aquí
+  mismo o cada uno en una carpeta con su nombre.
 - Protección contra el truco de «../» que escribiría fuera de la carpeta destino.
 
 **Red**
@@ -87,6 +92,7 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Copiar y mover con verificación, conflictos de nombre, borrado recursivo.
 - Comprimir, extraer, extraer solo lo marcado, editar un ZIP y el caso del «../».
 - Ordenación con carpetas ancladas y nombres sin repetir.
+- Selección por rango hacia arriba y hacia abajo, sin repetir lo ya marcado.
 
 ## Compilar
 

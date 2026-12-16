@@ -214,8 +214,8 @@ fun BrowserScreen(vm: AppViewModel) {
                             subtitleOverride = if (vm.searching) {
                                 "${if (item.isDir) "Carpeta" else formatSize(item.size)}  ·  ${item.parentPath}"
                             } else null,
-                            onClick = { if (selecting) vm.toggleSelect(item) else vm.open(item) },
-                            onLongClick = { vm.toggleSelect(item) },
+                            onClick = { if (selecting) vm.tapWhileSelecting(item) else vm.open(item) },
+                            onLongClick = { vm.longPress(item) },
                             onMenu = { vm.itemMenu = item },
                         )
                         HorizontalDivider(

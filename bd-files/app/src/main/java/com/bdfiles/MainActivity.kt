@@ -239,6 +239,7 @@ private fun AppRoot(vm: AppViewModel) {
         when {
             vm.viewer != null -> vm.viewer = null
             vm.archiveMenu != null -> vm.archiveMenu = null
+            vm.multiExtract != null -> vm.multiExtract = null
             vm.stfsMenu != null -> vm.stfsMenu = null
             vm.bigFileMenu != null -> vm.bigFileMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
@@ -315,6 +316,17 @@ private fun AppRoot(vm: AppViewModel) {
             onExtractNewFolder = { vm.extractArchive(item, true) },
             onTest = { vm.testArchive(item) },
             onSplit = { vm.archiveMenu = null; vm.askSplit(item) },
+        )
+    }
+
+    vm.multiExtract?.let { ask ->
+        com.bdfiles.ui.MultiExtractSheet(
+            items = ask.items,
+            tapped = ask.tapped,
+            onDismiss = { vm.multiExtract = null },
+            onExtractHere = { vm.extractMany(ask.items, newFolders = false) },
+            onExtractNewFolders = { vm.extractMany(ask.items, newFolders = true) },
+            onUnselect = { vm.multiExtract = null; vm.toggleSelect(ask.tapped) },
         )
     }
 

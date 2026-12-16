@@ -470,6 +470,47 @@ fun ConfirmDialog(
     )
 }
 
+/** Varios comprimidos o paquetes seleccionados: sale al tocar uno de ellos otra vez. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MultiExtractSheet(
+    items: List<FileItem>,
+    tapped: FileItem,
+    onDismiss: () -> Unit,
+    onExtractHere: () -> Unit,
+    onExtractNewFolders: () -> Unit,
+    onUnselect: () -> Unit,
+) {
+    val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val total = items.sumOf { it.size.coerceAtLeast(0) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 26.dp)) {
+            Row(Modifier.padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("🗜️", fontSize = 26.sp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("${items.size} comprimidos o paquetes", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "${formatSize(total)} en total",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BD.TextLow,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(color = BD.Outline)
+            SheetAction("📤", "Extraer todos aquí", "Cada uno deja su contenido en la carpeta donde está") {
+                onExtractHere()
+            }
+            SheetAction(
+                "📂", "Extraer cada uno en su carpeta",
+                "Crea una carpeta con el nombre de cada comprimido o paquete, sin la extensión",
+            ) { onExtractNewFolders() }
+            SheetAction("➖", "Quitar de la selección", tapped.name) { onUnselect() }
+        }
+    }
+}
+
 /** Menú que sale al tocar un comprimido: ver, extraer o comprobar. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
