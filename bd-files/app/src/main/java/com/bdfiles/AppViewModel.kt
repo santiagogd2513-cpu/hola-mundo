@@ -1160,6 +1160,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message = "No se puede pegar una carpeta dentro de sí misma."
             return
         }
+        // En la consola (FTP): si ya hay un archivo con ese nombre, se pregunta si reemplazarlo. Con FTP 360 V2.0
+        // reemplazar manda solo los trozos que cambiaron.
+        val target = source(tab.sourceId)
+        val here = tab.items.filter { !it.isDir }.map { it.name }.toSet()
+        val clash = clip.items.filter { !it.isDir && it.name in here }
+        if (target.isRemote && !source(clip.sourceId).isRemote && clash.isNotEmpty()) {
+            val names = clash.take(3).joinToString("\n") { "• ${it.name}" } + if (clash.size > 3) "\n…y ${clash.size - 3} más" else ""
+            confirm = ConfirmRequest(
+                title = "Ya está en la consola",
+                text = "$names\n\n«Reemplazar» los cambia por los del celular. Si la consola tiene FTP 360 V2.0, solo se " +
+                    "mandan los trozos que cambiaron y luego se comprueban con la consola; si no, se suben enteros.\n\n" +
+                    "Hazlo con el juego cerrado (desde Aurora). Si cancelas, no se toca nada.",
+                confirmLabel = "Reemplazar",
+                onConfirm = { pasteWith(clip, tab, dest, Conflict.OVERWRITE) },
+            )
+            return
+        }
+        pasteWith(clip, tab, dest, if (target is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH)
+    }
+
+    private fun pasteWith(clip: Clipboard, tab: Tab, dest: String, conflict: Conflict) {
         runTask {
             val r = operations().copy(
                 from = source(clip.sourceId),
@@ -1168,7 +1189,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 destDir = dest,
                 move = clip.isMove,
                 // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
-                conflict = if (source(tab.sourceId) is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH,
+                conflict = conflict,
             )
             withContext(Dispatchers.Main + NonCancellable) {
                 if (clip.isMove) clipboard = null
