@@ -129,7 +129,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val name = id.removePrefix("ftp:")
                 val cfg = prefs.servers.firstOrNull { it.name == name }
                     ?: throw UserError("No está guardado el servidor “$name”")
-                FtpSource(cfg)
+                FtpSource(cfg, java.io.File(ctx.filesDir, "sumas_consola"))
             }
             id == com.bdfiles.usb.FatxSource.ID ->
                 throw UserError("Vuelve a abrir el disco de la Xbox 360 desde «Memorias USB»")

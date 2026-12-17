@@ -1,6 +1,9 @@
 package com.bdfiles.net
 
 import com.bdfiles.core.UserError
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
 import java.io.InputStream
 import java.util.zip.Adler32
 import java.util.zip.CRC32
@@ -15,13 +18,65 @@ import java.util.zip.CRC32
  * 4. Se vuelven a pedir las sumas de lo escrito para comprobar que quedó igual que en el móvil.
  *
  * Si se corta a mitad, basta con repetirlo: vuelve a comparar y manda lo que falte.
+ *
+ * Al terminar bien se guardan las sumas de lo que quedó en la consola ([memory]). La próxima vez, si el archivo de la
+ * consola tiene el mismo tamaño y fecha y 16 trozos al azar coinciden, no hace falta que la consola lo lea entero.
  */
 object DeltaUpload {
     const val PIECE = 64 * 1024
 
     enum class Phase { REMOTE, LOCAL, SENDING, CHECKING }
 
-    class Stats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int, val runs: Int)
+    class Stats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int, val runs: Int, val remembered: Boolean = false)
+
+    /** Lo que BD Files sabe que quedó en la consola la última vez: así no hace falta que la consola lea todo otra vez. */
+    private class Memory(val size: Long, val date: String, val piece: Int, val sums: ByteArray)
+
+    private fun readMemory(f: File?): Memory? = runCatching {
+        if (f == null || !f.exists()) return null
+        DataInputStream(f.inputStream().buffered()).use { d ->
+            if (d.readInt() != 0x42445331) return null  // "BDS1"
+            val size = d.readLong()
+            val date = d.readUTF()
+            val piece = d.readInt()
+            val n = d.readInt()
+            val sums = ByteArray(n)
+            d.readFully(sums)
+            Memory(size, date, piece, sums)
+        }
+    }.getOrNull()
+
+    private fun writeMemory(f: File?, m: Memory) {
+        if (f == null) return
+        runCatching {
+            f.parentFile?.mkdirs()
+            val tmp = File(f.parentFile, f.name + ".tmp")
+            DataOutputStream(tmp.outputStream().buffered()).use { d ->
+                d.writeInt(0x42445331); d.writeLong(m.size); d.writeUTF(m.date); d.writeInt(m.piece)
+                d.writeInt(m.sums.size); d.write(m.sums)
+            }
+            if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        }
+    }
+
+    /**
+     * ¿Sigue la consola con lo que BD Files mandó la última vez? Mismo tamaño, misma fecha y 16 trozos sueltos
+     * (el primero, el último y otros al azar) con las mismas sumas.
+     */
+    private fun stillThere(client: FtpClient, path: String, m: Memory, size: Long, date: String?, piece: Int): Boolean {
+        if (date == null || m.size != size || m.date != date || m.piece != piece) return false
+        val pieces = m.sums.size / 8
+        if (pieces.toLong() != (size + piece - 1) / piece) return false
+        if (pieces == 0) return true
+        val pick = sortedSetOf(0, pieces - 1)
+        val rnd = java.util.Random()
+        while (pick.size < minOf(16, pieces)) pick.add(rnd.nextInt(pieces))
+        for (i in pick) {
+            val got = client.pieceSums(path, piece, i.toLong(), 1) ?: return false
+            if (!same(got, 0, m.sums, i)) return false
+        }
+        return true
+    }
 
     /** Las mismas sumas que da FTP 360: por cada trozo, CRC32 y Adler-32 en big-endian. */
     fun localSums(input: InputStream, piece: Int, onBytes: (Long) -> Unit = {}, checkCancelled: () -> Unit = {}): Pair<ByteArray, Long> {
@@ -100,9 +155,14 @@ object DeltaUpload {
         report: (Phase, Long, Long) -> Unit = { _, _, _ -> },
         checkCancelled: () -> Unit = {},
         piece: Int = PIECE,
+        memory: File? = null,
     ): Stats? {
         val remoteSize = client.sizeOf(path) ?: return null
-        val remote = client.pieceSums(path, piece, 0, 0) { b ->
+        val date = client.mdtm(path)
+        val known = readMemory(memory)
+        report(Phase.REMOTE, 0, remoteSize)
+        val remembered = known != null && stillThere(client, path, known, remoteSize, date, piece)
+        val remote = if (remembered) known!!.sums else client.pieceSums(path, piece, 0, 0) { b ->
             checkCancelled()
             report(Phase.REMOTE, minOf(remoteSize, b / 8 * piece), remoteSize)
         } ?: return null
@@ -116,6 +176,8 @@ object DeltaUpload {
         val runs = changedRuns(local, remote, size, piece)
         val toSend = runs.sumOf { it.second }
         var sent = 0L
+        // Mientras se escribe, lo recordado deja de valer: si se corta, la próxima vez se revisa todo.
+        if (runs.isNotEmpty() || remoteSize > size) memory?.delete()
         if (runs.isNotEmpty()) {
             open().use { input ->
                 var pos = 0L
@@ -158,6 +220,7 @@ object DeltaUpload {
             checked += len
             report(Phase.CHECKING, checked, toSend)
         }
-        return Stats(sent, runs.sumOf { ((it.second + piece - 1) / piece).toInt() }, local.size / 8, runs.size)
+        client.mdtm(path)?.let { writeMemory(memory, Memory(size, it, piece, local)) }
+        return Stats(sent, runs.sumOf { ((it.second + piece - 1) / piece).toInt() }, local.size / 8, runs.size, remembered)
     }
 }

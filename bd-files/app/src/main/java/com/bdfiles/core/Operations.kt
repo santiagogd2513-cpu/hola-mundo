@@ -269,7 +269,8 @@ class FileOperations(
             }
             if (stats != null) {
                 changeOnly.add("${item.name}: se enviaron ${formatSize(stats.sentBytes)} de ${formatSize(item.size)} " +
-                    "(${stats.changedPieces} de ${stats.totalPieces} trozos), comprobado con la consola")
+                    "(${stats.changedPieces} de ${stats.totalPieces} trozos), comprobado con la consola" +
+                    if (stats.remembered) "; la consola no tuvo que leerlo entero" else "")
                 if (move) {
                     runCatching { from.delete(item.path) }
                         .onFailure { errors.add("${item.name}: enviado, pero no se pudo borrar el original") }

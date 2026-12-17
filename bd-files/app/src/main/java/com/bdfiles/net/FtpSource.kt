@@ -50,7 +50,11 @@ private class CancellableStream(
 }
 
 /** Un servidor FTP visto como si fuera una carpeta más. */
-class FtpSource(val config: FtpServerConfig) : FileSource {
+class FtpSource(
+    val config: FtpServerConfig,
+    /** Dónde recordar qué quedó en la consola tras mandar solo lo que cambió (null = no se recuerda). */
+    private val memoryDir: java.io.File? = null,
+) : FileSource {
     override val id: String get() = config.id
     override val title: String get() = config.name
     override val rootPath: String get() = config.startPath
@@ -190,12 +194,19 @@ class FtpSource(val config: FtpServerConfig) : FileSource {
                     },
                     done, total,
                 )
-            }, checkCancelled)
-        }?.let { ChangeStats(it.sentBytes, it.changedPieces, it.totalPieces) }
+            }, checkCancelled, memory = memoryFor(path))
+        }?.let { ChangeStats(it.sentBytes, it.changedPieces, it.totalPieces, it.remembered) }
     } catch (e: com.bdfiles.core.CancelledException) {
         throw e
     } catch (e: Exception) {
         throw ftpError(e)
+    }
+
+    private fun memoryFor(path: String): java.io.File? {
+        val dir = memoryDir ?: return null
+        val key = "${config.host}:${config.port}:$path"
+        val hex = java.security.MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }
+        return java.io.File(dir, "$hex.sumas")
     }
 
     /** Sube directamente desde un flujo, sin pasar por memoria. */

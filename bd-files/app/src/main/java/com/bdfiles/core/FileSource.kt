@@ -100,7 +100,7 @@ interface FileSource : Closeable {
 }
 
 /** Lo que se mandó al reemplazar solo lo que cambió. */
-class ChangeStats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int)
+class ChangeStats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int, val remembered: Boolean = false)
 
 /** Une una carpeta con un nombre usando "/" (sin barras repetidas). */
 fun joinPath(parent: String, name: String): String = when {

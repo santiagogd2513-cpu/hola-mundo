@@ -622,6 +622,13 @@ class FtpClient(
         }
     }
 
+    /** Fecha de modificación tal como la da el servidor (MDTM), o null. */
+    fun mdtm(path: String): String? = runCatching {
+        connect()
+        val r = command("MDTM ${normalize(path)}")
+        if (r.code == 213) r.text.drop(4).trim() else null
+    }.getOrNull()
+
     /** Deja el archivo del servidor con [size] bytes (SITE CORTAR). */
     fun truncate(path: String, size: Long) {
         connect()
