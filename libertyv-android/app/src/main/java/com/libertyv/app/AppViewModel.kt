@@ -114,6 +114,9 @@ class ImportPlan(val dir: RpfDirectory, val items: List<ImportItem>, val folderN
 
 class ConfirmRequest(val title: String, val text: String, val confirmLabel: String, val onConfirm: () -> Unit)
 
+/** Desde este tamaño se guarda «sin mover nada» (vehicles.rpf, las partes del disco de instalación…). */
+private const val STABLE_FROM = 100L * 1024 * 1024
+
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
     private val keyStore = KeyStore(ctx)
@@ -1049,6 +1052,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Copia [a] tal cual a [file] y lo guarda encima sin mover nada; luego lo comprueba. */
+    private suspend fun writeStableCopy(a: Rpf7Archive, file: File, title: String) {
+        val scope = coroutineContext
+        val key = keys[a.platform] ?: throw UserMessage("Falta la clave de ${a.platform.displayName}")
+        val total = a.source.size
+        BufferedOutputStream(file.outputStream(), 1 shl 20).use { o ->
+            a.source.openStream().use { i ->
+                i.copyCount(o) { n ->
+                    scope.ensureActive()
+                    progress(title, "Copiando ${formatSize(n)}", if (total > 0) n.toFloat() / total else null)
+                }
+            }
+        }
+        RandomAccessFile(file, "rw").use { raf ->
+            Rpf7Writer.writeStable(a, raf.channel) { p: SaveProgress ->
+                scope.ensureActive()
+                progress(title, p.currentName, if (p.totalBytes > 0) p.doneBytes.toFloat() / p.totalBytes else null)
+            }
+        }
+        progress("Comprobando el RPF guardado", "", null)
+        val problems = Rpf7Writer.verify(a, FileSource(file), key) { p ->
+            scope.ensureActive()
+            progress("Comprobando el RPF guardado", p.currentName, if (p.totalBytes > 0) p.doneBytes.toFloat() / p.totalBytes else null)
+        }
+        if (problems.isNotEmpty()) {
+            file.delete()
+            throw UserMessage("No se guardó porque la comprobación falló:\n" + problems.take(10).joinToString("\n"))
+        }
+    }
+
     private suspend fun copyFileToUri(file: File, uri: Uri, title: String) {
         val scope = coroutineContext
         val total = file.length()
@@ -1072,15 +1105,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> {
                 val plan = open.archive.inPlacePlan()
                 val fast = plan.changes
-                val big = open.archive.source.size > 300L * 1024 * 1024
+                val big = open.archive.source.size > STABLE_FROM
                 when {
                     fast != null -> saveInPlace(open, fast)
-                    big -> confirm = ConfirmRequest(
-                        "Guardar reescribe todo el RPF",
-                        "Este RPF pesa ${formatSize(open.archive.source.size)}. No se puede guardar solo lo cambiado porque: ${plan.reason}.\n\n" +
-                            "Guardar normal reescribe el archivo entero: tarda y necesita unos ${formatSize(open.archive.source.size * 2)} libres. ¿Seguir?",
-                        "Guardar entero",
-                    ) { saveTo(open.uri, overwriteOriginal = true) }
+                    big -> saveStable(open)
                     else -> saveTo(open.uri, overwriteOriginal = true)
                 }
             }
@@ -1140,6 +1168,66 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * Guardar sin mover nada (RPF grandes): lo que no cambió se queda donde estaba; lo cambiado va en su hueco si cabe
+     * o al final. Es rápido (no reescribe GB) y el archivo cambia en pocos sitios, así que BD Files manda a la consola
+     * solo esos trozos.
+     */
+    private fun saveStable(open: OpenArchive) {
+        val uri = open.uri ?: return
+        runTask("Guardando sin mover nada") {
+            val scope = coroutineContext
+            val a = open.archive
+            val key = keys[a.platform] ?: throw UserMessage("Falta la clave de ${a.platform.displayName}")
+            val pfd = try {
+                ctx.contentResolver.openFileDescriptor(uri, "rw")
+            } catch (e: Exception) { null }
+            if (pfd == null) {
+                withContext(Dispatchers.Main) {
+                    message = "Android no deja escribir directamente en este archivo. Usa «Guardar como…» o abre el RPF desde una carpeta con permiso de escritura."
+                }
+                return@runTask
+            }
+            val report = pfd.use {
+                java.io.FileOutputStream(it.fileDescriptor).channel.let { ch ->
+                    Rpf7Writer.writeStable(a, ch) { p: SaveProgress ->
+                        scope.ensureActive()
+                        progress("Guardando sin mover nada", p.currentName, if (p.totalBytes > 0) p.doneBytes.toFloat() / p.totalBytes else null)
+                    }
+                }
+            }
+            progress("Comprobando el RPF guardado", "", null)
+            val check = ctx.contentResolver.openDataSource(uri)
+            val problems = try {
+                Rpf7Writer.verify(a, check, key) { p ->
+                    progress("Comprobando el RPF guardado", p.currentName, if (p.totalBytes > 0) p.doneBytes.toFloat() / p.totalBytes else null)
+                }
+            } finally {
+                check.close()
+            }
+            if (problems.isNotEmpty()) {
+                throw UserMessage(
+                    "La comprobación falló después de guardar:\n" + problems.take(10).joinToString("\n") +
+                        "\n\nNo uses este RPF: vuelve a sacarlo de la copia del paquete.",
+                )
+            }
+            val name = open.title
+            withContext(Dispatchers.Main + NonCancellable) {
+                stack.clear()
+                open.close()
+                currentDir = null
+            }
+            val src = ctx.contentResolver.openDataSource(uri)
+            val reopened = try { openArchive(src, name) } catch (e: Throwable) { src.close(); throw e }
+            withContext(Dispatchers.Main + NonCancellable) {
+                cleanImports()
+                push(OpenArchive(reopened, name, null, uri, null))
+                message = "“$name” guardado sin mover nada: ${report.writtenFiles} archivo(s), ${formatSize(report.writtenBytes)} " +
+                    "(${report.inPlace} en su sitio, ${report.atEnd} al final). Lo demás quedó igual, byte a byte. Comprobado."
+            }
+        }
+    }
+
     fun saveAs(uri: Uri) = saveTo(uri, overwriteOriginal = false)
 
     private fun saveTo(uri: Uri, overwriteOriginal: Boolean) {
@@ -1194,7 +1282,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runTask("Aplicando cambios") {
             val out = File.createTempFile("nested_out", ".rpf", importDir)
             try {
-                writeVerified(open.archive, out, "Guardando ${open.title}")
+                if (open.archive.source.size > STABLE_FROM) {
+                    // RPF grande (vehicles.rpf): copia exacta y guardado sin mover nada, para que el RPF de fuera
+                    // y el paquete de la consola cambien poquito.
+                    writeStableCopy(open.archive, out, "Guardando ${open.title}")
+                } else {
+                    writeVerified(open.archive, out, "Guardando ${open.title}")
+                }
             } catch (e: Throwable) {
                 out.delete()
                 throw e

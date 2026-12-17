@@ -27,6 +27,12 @@ programa de Windows (.NET con ventanas WinForms y DLL nativas) que no puede func
   se vuelve a abrir y se comprueba que cada archivo importado se lee igual (descifrado y
   descomprimido). Si algo no cuadra, no se guarda.
 - **RPF dentro de RPF**: se editan y con «Aplicar cambios al RPF padre» se meten en el padre.
+- **Guardar sin mover nada** (RPF de más de 100 MB, como `vehicles.rpf` o las partes del disco de instalación):
+  lo que no cambió se queda donde estaba, byte a byte; lo cambiado va en el hueco de su original si cabe (o si era lo
+  último del archivo, que puede crecer) y si no, al final. Solo se reescribe la tabla. Es rápido y el archivo cambia
+  en muy pocos sitios: así BD Files manda a la consola (FTP 360 V2.0) solo esos trozos. Un RPF grande dentro de otro
+  también se guarda así al «Aplicar cambios al RPF padre». La primera vez el RPF de dentro suele no caber en su hueco
+  y se va al final del de fuera; desde ahí ya es lo último y crece en su sitio.
 
 Igual que LibertyV: los archivos que no cambias se copian byte a byte; los nuevos comprimidos
 se comprimen (LZX en Xbox 360, Deflate en PS3) **y se cifran**; los scripts (`.xsc`/`.csc`)
