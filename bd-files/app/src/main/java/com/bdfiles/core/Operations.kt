@@ -57,6 +57,9 @@ class FileOperations(
     private var lastReportBytes = 0L
     private var sizeOnlyChecks = 0
     private val changeOnly = ArrayList<String>()
+    private var phaseName = ""
+    private var phaseStart = 0L
+    private var phaseReport = 0L
     private val errors = ArrayList<String>()
 
     private fun checkCancelled() {
@@ -253,8 +256,29 @@ class FileOperations(
                     size = item.size,
                     open = { from.openRead(item.path) },
                     report = { phase, done, total ->
-                        val part = if (total > 0) (item.size.toDouble() * done / total).toLong() else 0L
-                        emit(phase, item.name, extraBytes = part.coerceIn(0, item.size))
+                        // Cada paso con sus propios números: «Enviando» muestra lo que cambió (no los 2 GB) y su
+                        // velocidad se mide desde que empezó a enviar, no desde que la consola empezó a revisar.
+                        val now = System.currentTimeMillis()
+                        if (phase != phaseName) { phaseName = phase; phaseStart = now; phaseReport = 0L }
+                        if (now - phaseReport >= 100 || done >= total) {
+                            phaseReport = now
+                            val secs = ((now - phaseStart) / 1000.0).coerceAtLeast(0.1)
+                            val speed = done / secs
+                            report(
+                                OpProgress(
+                                    action = phase,
+                                    currentName = item.name,
+                                    doneBytes = done,
+                                    totalBytes = total,
+                                    doneFiles = doneFiles,
+                                    totalFiles = totalFiles,
+                                    bytesPerSecond = speed,
+                                    elapsedSeconds = (now - phaseStart) / 1000,
+                                    remainingSeconds = if (speed > 1 && total >= done) ((total - done) / speed).toLong() else -1,
+                                    fraction = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null,
+                                ),
+                            )
+                        }
                     },
                     checkCancelled = { checkCancelled() },
                 )
