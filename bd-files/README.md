@@ -52,6 +52,10 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - **Cliente FTP escrito desde cero** (RFC 959), sin librerías. Con perfiles de aparato:
   Xbox 360, PlayStation 3, PC y router/NAS. Entiende listados estilo UNIX y MS-DOS,
   modo pasivo y activo.
+- **Solo lo que cambió (con FTP 360 V2.0):** al copiar un archivo encima de uno que ya está en la consola y elegir
+  «Reemplazar», la consola revisa su copia por trozos de 64 KB, el celular compara con el suyo y solo se suben los
+  trozos distintos; al final se comprueba lo escrito con la consola. Si se corta, se repite y manda lo que falte. Con
+  otros servidores FTP se sube entero como siempre.
 - Descarga desde enlaces directos.
 - MediaFire y Mega: ver las notas dentro de la app.
 

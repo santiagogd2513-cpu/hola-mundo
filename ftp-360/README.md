@@ -21,8 +21,23 @@ En `/` salen las unidades conectadas: `Hdd1`, `Usb0`-`Usb2`, `UsbMu0`-`UsbMu2` y
 flash no se muestra.
 
 Órdenes: USER, PASS, LIST (acepta `-la`), NLST, MLSD, MLST, SIZE, MDTM, RETR, STOR, APPE, REST (reanudar en ambos
-sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT.
+sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0).
 Hasta 8 conexiones a la vez.
+
+## V2.0: mandar solo lo que cambió
+
+Para no volver a subir un paquete de 2 GB entero cuando solo cambió un carro. Tres órdenes nuevas, que usa BD Files:
+
+- `SITE SUMAS <trozo> <primero> <cuántos> <ruta>`: la consola lee su archivo y manda por la conexión de datos, por
+  cada trozo (potencia de 2, de 4 KB a 16 MB), 8 bytes: CRC32 y Adler-32, el byte más alto primero. `cuántos` = 0 es
+  hasta el final.
+- `SITE ESCRIBIR <desde> <ruta>`: escribe lo que llegue por la conexión de datos a partir de `desde`, sin recortar el
+  resto. El archivo ya tiene que existir y `desde` no puede pasar del final.
+- `SITE CORTAR <tamaño> <ruta>`: deja el archivo con ese tamaño.
+
+`STOR` sigue igual: recorta lo viejo (salvo con `REST`). Hazlo desde Aurora, no con el juego abierto: el juego tiene
+abierto su paquete y no deja escribir en él.
+
 
 ## Capturas de pantalla (V1.1; sin franjas desde V1.2; de un solo cuadro desde V1.3)
 

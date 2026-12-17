@@ -1,5 +1,6 @@
 package com.bdfiles.net
 
+import com.bdfiles.core.ChangeStats
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileSource
 import com.bdfiles.core.UserError
@@ -168,6 +169,33 @@ class FtpSource(val config: FtpServerConfig) : FileSource {
         } catch (e: Exception) {
             throw ftpError(e)
         }
+    }
+
+    /** Con FTP 360 V2.0: solo los trozos que cambiaron. Con otros servidores, null (se sube entero). */
+    override fun writeChanges(
+        path: String,
+        size: Long,
+        open: () -> InputStream,
+        report: (phase: String, done: Long, total: Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ): ChangeStats? = try {
+        oneAtATime {
+            DeltaUpload.run(client, path, size, open, { phase, done, total ->
+                report(
+                    when (phase) {
+                        DeltaUpload.Phase.REMOTE -> "La consola revisa su copia"
+                        DeltaUpload.Phase.LOCAL -> "Comparando con el móvil"
+                        DeltaUpload.Phase.SENDING -> "Enviando solo lo que cambió"
+                        DeltaUpload.Phase.CHECKING -> "Comprobando lo enviado"
+                    },
+                    done, total,
+                )
+            }, checkCancelled)
+        }?.let { ChangeStats(it.sentBytes, it.changedPieces, it.totalPieces) }
+    } catch (e: com.bdfiles.core.CancelledException) {
+        throw e
+    } catch (e: Exception) {
+        throw ftpError(e)
     }
 
     /** Sube directamente desde un flujo, sin pasar por memoria. */

@@ -96,6 +96,67 @@ def main():
         f.storbinary('STOR /Hdd1/parcial.bin', io.BytesIO(b'corto'))
         check('STOR recorta lo viejo', open(os.path.join(root, 'Hdd1', 'parcial.bin'), 'rb').read() == b'corto')
 
+        # V2.0: sumas por trozos, escribir en un trozo sin recortar y cortar el tamaño.
+        import zlib
+        import struct as st
+
+        def sums_local(blob, piece):
+            return b''.join(st.pack('>II', zlib.crc32(blob[i:i + piece]), zlib.adler32(blob[i:i + piece]))
+                            for i in range(0, len(blob), piece))
+
+        def sums_remote(piece, first, count, path):
+            out = io.BytesIO()
+            f.retrbinary('SITE SUMAS %d %d %d %s' % (piece, first, count, path), out.write)
+            return out.getvalue()
+
+        check('FEAT anuncia SITE SUMAS', 'SITE SUMAS' in f.sendcmd('FEAT'))
+        check('SITE SUMAS de todo', sums_remote(65536, 0, 0, '/Hdd1/grande.bin') == sums_local(data, 65536))
+        check('SITE SUMAS trozo grande (mayor que el búfer)',
+              sums_remote(1 << 20, 0, 0, '/Hdd1/grande.bin') == sums_local(data, 1 << 20))
+        check('SITE SUMAS de un rango', sums_remote(4096, 100, 7, '/Hdd1/grande.bin') ==
+              sums_local(data[100 * 4096:107 * 4096], 4096))
+        last = (len(data) - 1) // 65536
+        check('SITE SUMAS del último trozo (incompleto)', sums_remote(65536, last, 5, '/Hdd1/grande.bin') ==
+              sums_local(data[last * 65536:], 65536))
+        try:
+            sums_remote(1000, 0, 0, '/Hdd1/grande.bin')
+            check('SITE SUMAS rechaza trozo raro', False)
+        except ftplib.error_perm:
+            check('SITE SUMAS rechaza trozo raro', True)
+        f.storbinary('STOR /Hdd1/vacio.bin', io.BytesIO(b''))
+        check('SITE SUMAS de archivo vacío', sums_remote(65536, 0, 0, '/Hdd1/vacio.bin') == b'')
+
+        patched = bytearray(data)
+        patched[0:5000] = os.urandom(5000)
+        patched[7000000:7000300] = os.urandom(300)
+        f.storbinary('SITE ESCRIBIR 0 /Hdd1/grande.bin', io.BytesIO(bytes(patched[0:65536])))
+        f.storbinary('SITE ESCRIBIR %d /Hdd1/grande.bin' % (7000000 // 65536 * 65536),
+                     io.BytesIO(bytes(patched[7000000 // 65536 * 65536:7000000 // 65536 * 65536 + 65536])))
+        on_disk = open(os.path.join(root, 'Hdd1', 'grande.bin'), 'rb').read()
+        check('SITE ESCRIBIR en 0 no recorta', on_disk == bytes(patched))
+        f.storbinary('SITE ESCRIBIR %d /Hdd1/grande.bin' % len(data), io.BytesIO(b'cola'))
+        check('SITE ESCRIBIR al final agranda', open(os.path.join(root, 'Hdd1', 'grande.bin'), 'rb').read() ==
+              bytes(patched) + b'cola')
+        check('SITE CORTAR', f.sendcmd('SITE CORTAR %d /Hdd1/grande.bin' % len(data)).startswith('200') and
+              open(os.path.join(root, 'Hdd1', 'grande.bin'), 'rb').read() == bytes(patched))
+        try:
+            f.storbinary('SITE ESCRIBIR 0 /Hdd1/no-existe.bin', io.BytesIO(b'x'))
+            check('SITE ESCRIBIR pide que exista', False)
+        except ftplib.error_perm:
+            check('SITE ESCRIBIR pide que exista', not os.path.exists(os.path.join(root, 'Hdd1', 'no-existe.bin')))
+        try:
+            f.storbinary('SITE ESCRIBIR %d /Hdd1/grande.bin' % (len(data) + 10), io.BytesIO(b'x'))
+            check('SITE ESCRIBIR no deja huecos', False)
+        except ftplib.error_perm:
+            check('SITE ESCRIBIR no deja huecos', True)
+        try:
+            f.storbinary('SITE ESCRIBIR 0 /Dvd/default.xex', io.BytesIO(b'x'))
+            check('SITE ESCRIBIR respeta solo lectura', False)
+        except ftplib.error_perm:
+            check('SITE ESCRIBIR respeta solo lectura', True)
+        f.storbinary('STOR /Hdd1/grande.bin', io.BytesIO(data))
+        f.delete('/Hdd1/vacio.bin')
+
         f.cwd('/Hdd1')
         f.mkd('Juegos')
         f.cwd('Juegos')

@@ -4,6 +4,7 @@ import com.bdfiles.core.UserError
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -548,6 +549,83 @@ class FtpClient(
             note("✗ Tamaño en el servidor: $remote bytes; enviados: $total")
             throw UserError("La subida quedó incompleta: el servidor tiene $remote bytes de $total. Vuelve a intentarlo.")
         }
+    }
+
+    // ------------------------------------------------------------ solo lo que cambió (FTP 360 V2.0)
+
+    /**
+     * Sumas por trozos del archivo del servidor (SITE SUMAS de FTP 360): 8 bytes por trozo, CRC32 y Adler-32.
+     * [count] = 0 pide hasta el final. Devuelve null si el servidor no conoce la orden.
+     */
+    fun pieceSums(path: String, piece: Int, first: Long, count: Long, onBytes: (Long) -> Unit = {}): ByteArray? {
+        connect()
+        val cmd = "SITE SUMAS $piece $first $count ${normalize(path)}"
+        val (socket, server) = try {
+            openData(cmd)
+        } catch (e: UserError) {
+            val code = lastReply.take(3).toIntOrNull() ?: 0
+            if (code == 500 || code == 501 || code == 502 || code == 504) {
+                note("… este servidor no sabe dar sumas por trozos")
+                return null
+            }
+            throw e
+        }
+        val out = ByteArrayOutputStream()
+        try {
+            val input = socket.getInputStream()
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                onBytes(out.size().toLong())
+            }
+        } finally {
+            runCatching { socket.close() }
+            runCatching { server?.close() }
+        }
+        finishTransfer()
+        if (out.size() % 8 != 0) throw UserError("Las sumas de la consola llegaron incompletas")
+        return out.toByteArray()
+    }
+
+    /** Escribe [length] bytes de [input] en [offset] de un archivo que ya existe, sin recortarlo (SITE ESCRIBIR). */
+    fun writeAt(path: String, offset: Long, input: InputStream, length: Long, onProgress: (Long) -> Unit = {}) {
+        connect()
+        val (socket, server) = openData("SITE ESCRIBIR $offset ${normalize(path)}")
+        try {
+            runCatching { socket.sendBufferSize = 64 * 1024 }
+            runCatching { socket.setSoLinger(true, 120) }
+            val out = BufferedOutputStream(socket.getOutputStream(), BUFFER)
+            val buf = ByteArray(BUFFER)
+            var total = 0L
+            while (total < length) {
+                val n = input.read(buf, 0, minOf(buf.size.toLong(), length - total).toInt())
+                if (n < 0) throw UserError("El archivo del móvil se acabó antes de tiempo")
+                out.write(buf, 0, n)
+                total += n
+                onProgress(total)
+            }
+            out.flush()
+            runCatching { socket.shutdownOutput() }
+        } finally {
+            runCatching { socket.close() }
+            runCatching { server?.close() }
+        }
+        val ctl = control
+        val oldTimeout = ctl?.soTimeout ?: timeoutMs
+        try {
+            runCatching { ctl?.soTimeout = maxOf(timeoutMs, 300_000) }
+            finishTransfer()
+        } finally {
+            runCatching { ctl?.soTimeout = oldTimeout }
+        }
+    }
+
+    /** Deja el archivo del servidor con [size] bytes (SITE CORTAR). */
+    fun truncate(path: String, size: Long) {
+        connect()
+        requireOk("SITE CORTAR $size ${normalize(path)}", 200..299)
     }
 
     /** Tamaño de un archivo según el servidor (orden SIZE), o null si no la entiende. */

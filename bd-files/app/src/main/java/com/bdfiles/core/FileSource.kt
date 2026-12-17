@@ -66,6 +66,18 @@ interface FileSource : Closeable {
         }
     }
 
+    /**
+     * Reemplaza [path], que ya existe, mandando solo los trozos que cambiaron. [open] abre el archivo nuevo (se lee
+     * dos veces). Devuelve null si este destino no sabe hacerlo: entonces se copia entero como siempre.
+     */
+    fun writeChanges(
+        path: String,
+        size: Long,
+        open: () -> InputStream,
+        report: (phase: String, done: Long, total: Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ): ChangeStats? = null
+
     fun mkdirs(path: String)
 
     fun createFile(path: String)
@@ -86,6 +98,9 @@ interface FileSource : Closeable {
 
     override fun close() {}
 }
+
+/** Lo que se mandó al reemplazar solo lo que cambió. */
+class ChangeStats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int)
 
 /** Une una carpeta con un nombre usando "/" (sin barras repetidas). */
 fun joinPath(parent: String, name: String): String = when {

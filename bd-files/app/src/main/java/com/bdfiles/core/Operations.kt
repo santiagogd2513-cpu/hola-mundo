@@ -56,6 +56,7 @@ class FileOperations(
     private var lastReport = 0L
     private var lastReportBytes = 0L
     private var sizeOnlyChecks = 0
+    private val changeOnly = ArrayList<String>()
     private val errors = ArrayList<String>()
 
     private fun checkCancelled() {
@@ -179,6 +180,10 @@ class FileOperations(
                     else -> append(", verificado")
                 }
                 append('.')
+                if (changeOnly.isNotEmpty()) {
+                    append("\n\nSolo lo que cambió:\n")
+                    append(changeOnly.joinToString("\n") { "• $it" })
+                }
             },
             errors = errors.toList(),
         )
@@ -238,6 +243,42 @@ class FileOperations(
             doneFiles++
             emit(action, item.name, force = true)
             return
+        }
+
+        // Reemplazar un archivo que ya está en la consola (FTP 360 V2.0): solo los trozos que cambiaron.
+        if (item.name in existing && targetName == item.name && !from.isRemote && to.isRemote) {
+            val stats = try {
+                to.writeChanges(
+                    path = targetPath,
+                    size = item.size,
+                    open = { from.openRead(item.path) },
+                    report = { phase, done, total ->
+                        val part = if (total > 0) (item.size.toDouble() * done / total).toLong() else 0L
+                        emit(phase, item.name, extraBytes = part.coerceIn(0, item.size))
+                    },
+                    checkCancelled = { checkCancelled() },
+                )
+            } catch (e: CancelledException) {
+                throw e
+            } catch (e: Exception) {
+                // No se borra nada: lo que haya quedado a medias se arregla repitiendo, que solo manda lo que falte.
+                errors.add("${item.name}: ${e.message ?: e.javaClass.simpleName}")
+                doneBytes += item.size
+                doneFiles++
+                return
+            }
+            if (stats != null) {
+                changeOnly.add("${item.name}: se enviaron ${formatSize(stats.sentBytes)} de ${formatSize(item.size)} " +
+                    "(${stats.changedPieces} de ${stats.totalPieces} trozos), comprobado con la consola")
+                if (move) {
+                    runCatching { from.delete(item.path) }
+                        .onFailure { errors.add("${item.name}: enviado, pero no se pudo borrar el original") }
+                }
+                doneBytes += item.size
+                doneFiles++
+                emit(action, item.name, force = true)
+                return
+            }
         }
 
         try {

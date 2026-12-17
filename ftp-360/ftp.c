@@ -621,10 +621,14 @@ static void send_file(Session *s, const char *argument)
     reply(s, ok && offset == size ? "226 Archivo enviado" : "426 Se cortó la transferencia");
 }
 
-static void receive_file(Session *s, const char *argument, bool append)
+enum { SUBIR, ANADIR, PARCHE };
+
+/* SUBIR: STOR (con REST sigue desde ahí). ANADIR: APPE. PARCHE: SITE ESCRIBIR, que escribe en [desde] sobre un archivo
+   que ya existe y no recorta nada (BD Files manda así solo los trozos que cambiaron). */
+static void receive_file(Session *s, const char *argument, unsigned mode, uint64_t from)
 {
     char path[PATH_BYTES], real[PATH_BYTES];
-    uint64_t offset = s->restart_at;
+    uint64_t offset = mode == PARCHE ? from : s->restart_at;
     bool resumed = offset > 0;
     s->restart_at = 0;
     if (!resolve(s, argument, path)) {
@@ -632,11 +636,15 @@ static void receive_file(Session *s, const char *argument, bool append)
         return;
     }
     if (!writable(s, path, real)) return;
-    if (append) {
-        Info info;
-        offset = fs_info(real, &info) ? info.size : 0;
+    Info info;
+    bool exists = fs_info(real, &info);
+    if (mode == PARCHE && (!exists || info.directory || from > info.size)) {
+        reply(s, !exists || info.directory ? "550 Para escribir en un trozo el archivo ya debe existir"
+                                           : "554 Esa posición pasa del final del archivo");
+        return;
     }
-    File *file = fs_open_write(real, append || resumed);
+    if (mode == ANADIR) offset = exists ? info.size : 0;
+    File *file = fs_open_write(real, mode != SUBIR || resumed);
     if (!file) {
         reply(s, "550 No se pudo crear el archivo");
         return;
@@ -672,10 +680,162 @@ static void receive_file(Session *s, const char *argument, bool append)
         }
     }
     if (pending && fs_finish(file) < 0) ok = false;
-    if (ok && !append && !resumed) fs_truncate(file, offset);  /* lo que sobraba de antes se va */
+    if (ok && mode == SUBIR && !resumed) fs_truncate(file, offset);  /* lo que sobraba de antes se va */
     fs_close(file);
     close_data(s);
     reply(s, ok ? "226 Archivo recibido" : "451 No se pudo escribir (¿disco lleno?)");
+}
+
+/* ------------------------------------------------------------------ sumas por trozos (V2.0) */
+
+/* Para mandar solo lo que cambió: la consola lee su copia y da, por cada trozo, CRC32 y Adler-32 (8 bytes, el número
+   más alto primero). BD Files calcula lo mismo con el archivo del móvil y sube solo los trozos distintos. */
+static uint32_t crc_table[256];
+
+static void crc_prepare(void)
+{
+    for (uint32_t n = 0; n < 256; ++n) {
+        uint32_t c = n;
+        for (unsigned k = 0; k < 8; ++k) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        crc_table[n] = c;
+    }
+}
+
+typedef struct {
+    uint32_t crc, a, b, run;  /* run: bytes desde el último módulo de Adler */
+} Sums;
+
+static void sums_start(Sums *m) { m->crc = 0xFFFFFFFFu, m->a = 1, m->b = 0, m->run = 0; }
+
+static void sums_add(Sums *m, const uint8_t *data, uint32_t bytes)
+{
+    uint32_t crc = m->crc, a = m->a, b = m->b, run = m->run;
+    for (uint32_t i = 0; i < bytes; ++i) {
+        crc = crc_table[(crc ^ data[i]) & 255] ^ (crc >> 8);
+        a += data[i];
+        b += a;
+        if (++run == 5552) a %= 65521, b %= 65521, run = 0;  /* 5552: lo más que aguanta sin pasarse de 32 bits */
+    }
+    m->crc = crc, m->a = a, m->b = b, m->run = run;
+}
+
+static void sums_put(Sums *m, uint8_t *out)
+{
+    uint32_t crc = ~m->crc, adler = (m->b % 65521) << 16 | (m->a % 65521);
+    for (unsigned i = 0; i < 4; ++i) out[i] = (uint8_t)(crc >> (24 - 8 * i)), out[4 + i] = (uint8_t)(adler >> (24 - 8 * i));
+}
+
+/* Lee un número y lo que sigue, saltando espacios. false si no hay número. */
+static bool take_number(char **text, uint64_t *value)
+{
+    char *at = skip_spaces(*text);
+    if (!parse_number(at, value)) return false;
+    while (*at >= '0' && *at <= '9') ++at;
+    *text = skip_spaces(at);
+    return true;
+}
+
+/* SITE SUMAS <trozo> <primero> <cuántos (0 = hasta el final)> <ruta> */
+static void send_sums(Session *s, char *argument)
+{
+    uint64_t piece, first, count;
+    char path[PATH_BYTES], real[PATH_BYTES];
+    if (!take_number(&argument, &piece) || !take_number(&argument, &first) || !take_number(&argument, &count) || !*argument) {
+        reply(s, "501 Uso: SITE SUMAS <trozo> <primero> <cuántos> <ruta>");
+        return;
+    }
+    if (piece < 4096 || piece > 16 * 1024 * 1024 || (piece & (piece - 1))) {
+        reply(s, "501 El trozo debe ser potencia de 2 entre 4 KB y 16 MB");
+        return;
+    }
+    uint64_t size = 0;
+    File *file = resolve(s, argument, path) && real_path(path, real, 0) ? fs_open_read(real, &size) : 0;
+    if (!file) {
+        reply(s, "550 No se pudo abrir el archivo");
+        return;
+    }
+    uint64_t offset = first * piece, end = count && first + count < (size + piece - 1) / piece ? (first + count) * piece : size;
+    if (offset > size || !take_buffers(s)) {
+        fs_close(file);
+        reply(s, offset > size ? "554 Ese trozo pasa del final" : "451 Sin memoria");
+        return;
+    }
+    reply(s, "150 Van las sumas");
+    if (!connect_data(s)) {
+        fs_close(file);
+        return;
+    }
+    uint8_t out[2048];
+    uint32_t used = 0;
+    uint64_t in_piece = 0;
+    Sums m;
+    sums_start(&m);
+    unsigned current = 0;
+    bool ok = true, pending = offset < end;
+    if (pending) ok = pending = fs_start_read(file, s->buffers[0], s->chunk, offset);
+    while (ok && pending) {
+        int64_t got = fs_finish(file);
+        pending = false;
+        if (got <= 0) { ok = false; break; }
+        if ((uint64_t)got > end - offset) got = (int64_t)(end - offset);
+        uint64_t next = offset + (uint64_t)got;
+        if (next < end) pending = ok = fs_start_read(file, s->buffers[current ^ 1], s->chunk, next);
+        const uint8_t *data = s->buffers[current];
+        uint32_t left = (uint32_t)got;
+        while (ok && left) {
+            uint32_t take = piece - in_piece < left ? (uint32_t)(piece - in_piece) : left;
+            sums_add(&m, data, take);
+            data += take, left -= take, in_piece += take;
+            if (in_piece == piece || (offset + (uint64_t)got - left) == end) {
+                sums_put(&m, out + used);
+                used += 8, in_piece = 0;
+                sums_start(&m);
+                if (used == sizeof out) ok = send_all(s->data, out, used), used = 0;
+            }
+        }
+        offset = next;
+        current ^= 1;
+    }
+    if (pending) fs_finish(file);
+    fs_close(file);
+    if (ok && used) ok = send_all(s->data, out, used);
+    close_data(s);
+    reply(s, ok && offset >= end ? "226 Sumas enviadas" : "426 Se cortó al leer o al enviar");
+}
+
+/* SITE ESCRIBIR <desde> <ruta>  y  SITE CORTAR <tamaño> <ruta> */
+static void site(Session *s, char *argument)
+{
+    char *what = skip_spaces(argument), *rest = what;
+    while (*rest && *rest != ' ') ++rest;
+    if (*rest) *rest++ = 0;
+    if (same_text(what, "SUMAS")) { send_sums(s, rest); return; }
+    if (same_text(what, "ESCRIBIR")) {
+        uint64_t from;
+        if (!take_number(&rest, &from) || !*rest) { reply(s, "501 Uso: SITE ESCRIBIR <desde> <ruta>"); return; }
+        receive_file(s, rest, PARCHE, from);
+        return;
+    }
+    if (same_text(what, "CORTAR")) {
+        uint64_t size;
+        char path[PATH_BYTES], real[PATH_BYTES];
+        Info info;
+        if (!take_number(&rest, &size) || !*rest) { reply(s, "501 Uso: SITE CORTAR <tamaño> <ruta>"); return; }
+        if (!resolve(s, rest, path)) { reply(s, "553 Ruta no válida"); return; }
+        if (!writable(s, path, real)) return;
+        if (!fs_info(real, &info) || info.directory) { reply(s, "550 No existe"); return; }
+        File *file = fs_open_write(real, true);
+        bool ok = file && fs_truncate(file, size);
+        if (file) fs_close(file);
+        reply(s, ok ? "200 Tamaño cambiado" : "550 No se pudo cambiar el tamaño");
+        return;
+    }
+    if (same_text(what, "HELP") || !*what) {
+        reply(s, "214-Órdenes SITE de FTP 360:\r\n SUMAS <trozo> <primero> <cuántos> <ruta>\r\n"
+                 " ESCRIBIR <desde> <ruta>\r\n CORTAR <tamaño> <ruta>\r\n214 Fin");
+        return;
+    }
+    reply(s, "504 No conozco ese SITE");
 }
 
 /* ------------------------------------------------------------------ órdenes */
@@ -712,7 +872,7 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "SYST")) { reply(s, "215 UNIX Type: L8"); return; }
     if (same_text(verb, "FEAT")) {
         reply(s, "211-Extras:\r\n UTF8\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n"
-                 " MLST type*;size*;modify*;\r\n211 Fin");
+                 " MLST type*;size*;modify*;\r\n SITE SUMAS ESCRIBIR CORTAR\r\n211 Fin");
         return;
     }
     if (same_text(verb, "OPTS") || same_text(verb, "CLNT") || same_text(verb, "NOOP")) { reply(s, "200 Ok"); return; }
@@ -786,8 +946,9 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "NLST")) { send_listing(s, argument, 1); return; }
     if (same_text(verb, "MLSD")) { send_listing(s, argument, 2); return; }
     if (same_text(verb, "RETR")) { send_file(s, argument); return; }
-    if (same_text(verb, "STOR")) { receive_file(s, argument, false); return; }
-    if (same_text(verb, "APPE")) { receive_file(s, argument, true); return; }
+    if (same_text(verb, "STOR")) { receive_file(s, argument, SUBIR, 0); return; }
+    if (same_text(verb, "APPE")) { receive_file(s, argument, ANADIR, 0); return; }
+    if (same_text(verb, "SITE")) { site(s, argument); return; }
     if (same_text(verb, "SIZE") || same_text(verb, "MDTM") || same_text(verb, "MLST")) {
         Info info;
         bool found = resolve(s, argument, path) && real_path(path, real, 0) && fs_info(real, &info);
@@ -900,6 +1061,7 @@ void ftp_serve(void)
 {
     sessions_lock = lock_new();
     capture_lock = lock_new();
+    crc_prepare();
     char line[96];
     while (!net_start()) thread_sleep(3000);  /* al arrancar la consola la red tarda */
     for (;;) {
