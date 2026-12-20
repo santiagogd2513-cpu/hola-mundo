@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.3: el carro (cualquier vehículo).
+ * Camello 360 V1.3/V1.4: el carro (cualquier vehículo).
  *
  * Manejando:
  *   - RB + izquierda / derecha: direccional izquierda / derecha (otra vez la misma: se apaga). Mientras RB está
@@ -17,7 +17,8 @@ enum {
     CX_B_HOLD_MS = 400, CX_Y_HOLD_MS = 400, CX_DOOR_HOLD_MS = 500, CX_PARK_MS = 3000, CX_EXIT_WATCH_MS = 2500,
     CX_DOORS = 7, CX_WINDOWS = 4,
     CX_ROW_ALL_DOORS = 0, CX_ROW_DOOR = 1, CX_ROW_WIN_DOWN = CX_ROW_DOOR + CX_DOORS, CX_ROW_WIN_UP,
-    CX_ROW_WINDOW, CX_ROWS = CX_ROW_WINDOW + CX_WINDOWS,
+    CX_ROW_WINDOW, CX_ROW_GPS = CX_ROW_WINDOW + CX_WINDOWS,  // V1.4: GPS hablado sí/no
+    CX_ROWS,
 };
 
 /* Controles del juego (los mismos números de Aether y Los Santos Zombi). */
@@ -309,6 +310,8 @@ static void cx_menu_input(uint32_t time, uint16_t buttons, uint16_t pressed, uin
         cx_toggle_door(car, r - CX_ROW_DOOR);
     } else if (r == CX_ROW_WIN_DOWN || r == CX_ROW_WIN_UP) {
         for (unsigned w = 0; w < CX_WINDOWS; ++w) cx_window(car, w, r == CX_ROW_WIN_DOWN);
+    } else if (r == CX_ROW_GPS) {
+        gps_toggle();
     } else {
         const unsigned w = r - CX_ROW_WINDOW;
         cx_window(car, w, !cx_window_is_down(car, w));
@@ -321,6 +324,7 @@ static const char *cx_row_name(unsigned r)
     if (r < CX_ROW_WIN_DOWN) return cx_door_names[r - CX_ROW_DOOR];
     if (r == CX_ROW_WIN_DOWN) return "Bajar todas las ventanas";
     if (r == CX_ROW_WIN_UP) return "Subir todas las ventanas";
+    if (r == CX_ROW_GPS) return "GPS hablado";
     return cx_window_names[r - CX_ROW_WINDOW];
 }
 
@@ -349,6 +353,7 @@ static void cx_draw_menu(uint32_t time, uint32_t car)
     const char *state = "";
     const unsigned r = cx.row;
     if (r >= CX_ROW_DOOR && r < CX_ROW_WIN_DOWN) state = cx_door_open(car, r - CX_ROW_DOOR) ? "Ahora: abierta" : "Ahora: cerrada";
+    else if (r == CX_ROW_GPS) state = gps.enabled ? "Ahora: prendido" : "Ahora: apagado";
     else if (r >= CX_ROW_WINDOW) state = cx_window_is_down(car, r - CX_ROW_WINDOW) ? "Ahora: abajo" : "Ahora: arriba";
     job_text(bits(.018f), bits(.440f), bits(.30f), state, 255, 150, 150);
     job_text(bits(.018f), bits(.600f), bits(.28f), "Arriba/abajo: elegir   A: abrir/cerrar   B: cerrar", 200, 170, 170);

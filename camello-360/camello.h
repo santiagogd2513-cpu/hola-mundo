@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.3 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.4 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;
@@ -12,6 +12,7 @@
  * Back sostenido 1 s: primera persona (firstperson.h).
  * El carro (carro.h): RB + cruceta (direccionales y ventana), B sostenida (menú rojo), Y sostenida al bajarse
  * (motor prendido) y el carro interactivo a pie (Y sostenida junto a una puerta: solo la abre).
+ * V1.4: GPS hablado (gps.h, opción del menú rojo) y la cámara en primera persona fija al asiento mientras andas.
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H
@@ -55,8 +56,14 @@ static void fuel_position(uint32_t entity, uint32_t out[3])
 #define MECH_TANK_EMPTY(car) fuel_set_percent(car, 0)
 #include "../shared/mechanic_core.h"
 
+enum GpsClip {
+    GPS_400_DER, GPS_400_IZQ, GPS_200_DER, GPS_200_IZQ, GPS_YA_DER, GPS_YA_IZQ, GPS_MANT_DER, GPS_MANT_IZQ,
+    GPS_DERECHO, GPS_VUELTA, GPS_RECALC, GPS_INICIO, GPS_DESTINO, GPS_PARADA, GPS_TERMINAL, GPS_CLIPS
+};
+static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y comienzos
 #include "jobs.h"
 #include "firstperson.h"
+#include "gps.h"
 #include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
@@ -87,6 +94,7 @@ static void camello_reset(void)
     damage_reset();
     mech_reset();
     cx_reset();
+    gps_reset();
 }
 
 static void camello_pause_systems(void)
@@ -105,6 +113,7 @@ static void camello_suspend(void)
     job.open = false;
     camello.x_since = 0;
     cx_pause();
+    gps_pause();
     fp_pause();
     camello_pause_systems();
 }
@@ -182,6 +191,7 @@ static void camello_frame(uint32_t time)
     }
 
     job_tick(time, ped, car);
+    gps_tick(time, car, driver);
     fp_tick(time, ped, car, buttons, connected ? state.gamepad.thumb_rx : 0, connected ? state.gamepad.thumb_ry : 0,
             connected && !job.open && !red);
     if (job.open) job_draw_menu(time);

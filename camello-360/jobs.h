@@ -407,6 +407,7 @@ static void job_start(uint32_t time, enum JobKind kind, unsigned index, uint32_t
         job_notice(time, kind == JV_TRACTOR ? "Carga aceptada: ve por el remolque (sigue el GPS)."
                                             : "Carga aceptada: ve a la bodega a cargar (sigue el GPS).");
     }
+    gps_event(GPS_INICIO);  // V1.4
 }
 
 static void job_finish(uint32_t time, uint32_t ped)
@@ -452,6 +453,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
     switch (job.step) {
     case JS_GO:
         if (job.kind == JV_TRACTOR && job_entity_at(car, job.target, SPAWN_RADIUS)) {
+            gps_event(GPS_DESTINO);  // V1.4: llegaste a donde está el remolque
             job.step = JS_TRAILER_SPAWN;
             job.model_since = time;
             break;
@@ -461,6 +463,10 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         if (job_entity_at(car, job.target, 16) && job_still(car)) {
             if (!job.still_since) job.still_since = time ? time : 1;
             if (time - job.still_since >= 800u) {
+                // V1.4: el GPS hablado avisa la llegada (bus: parada o, en la última, terminal).
+                if (job.kind == JV_BUS)
+                    gps_event(job.stop + 1u >= job_routes[job.index].count ? GPS_TERMINAL : GPS_PARADA);
+                else gps_event(GPS_DESTINO);
                 job.step = JS_WAIT;
                 job.wait_since = time;
                 job_blip_clear();
@@ -552,6 +558,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         if (job_entity_at(car, job.target, 25) && job_still(car)) {
             if (!job.still_since) job.still_since = time ? time : 1;
             if (time - job.still_since >= DROP_WAIT_MS) {
+                gps_event(GPS_DESTINO);  // V1.4
                 CALL(CN_DETACH_TRAILER, car);
                 job_finish(time, ped);
                 return;

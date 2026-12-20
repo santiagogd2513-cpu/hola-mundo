@@ -9,6 +9,9 @@
  * cabeza en tiempo real sin depender de cómo gira el hueso por dentro, y se corre un poquito adelante y arriba, a los
  * ojos. El recorte cercano (near clip) esconde la cabeza y el pelo solo para la cámara: la sombra sigue completa.
  * Si el hueso da algo raro, vuelve a la posición fija de la V1.0.
+ * V1.4: en el vehículo la cámara ya no sigue la cabeza mientras andas. Al acelerar o frenar el juego tira la cabeza
+ * (y el hueso llega un cuadro tarde), y la cámara se iba muy para atrás. Ahora la posición de la cabeza se aprende con
+ * el carro quieto o casi quieto (menos de ~7 km/h) y en marcha la cámara se queda fija en ese asiento.
  *
  * Hacia dónde mira:
  * - A pie: hacia donde mira la cámara del juego (stick derecho, apuntar: todo igual que siempre).
@@ -47,6 +50,9 @@ static struct {
     uint8_t mode;          // 0 sin cámara, 1 a pie, 2+estilo en vehículo
     uint32_t cam, ped, back_since;
     int32_t look_yaw, look_pitch;  // dieciseisavos de grado, en el carro
+    uint32_t seat_car;             // V1.4: el asiento aprendido (cabeza en coordenadas del carro, mm)
+    int32_t seat_x, seat_y, seat_z;
+    bool seat_ok, seat_still;      // seat_still: aprendido con el carro quieto (si no, es provisional)
 } fp;
 
 /* Bits de float + dieciseisavos de grado (sin coma flotante). */
@@ -88,6 +94,7 @@ static void fp_off(void)
     fp.mode = 0;
     fp.ped = 0;
     fp.look_yaw = fp.look_pitch = 0;
+    fp.seat_car = 0;
 }
 
 static void fp_pause(void)
@@ -108,9 +115,28 @@ static void fp_place(uint32_t ped, uint32_t base, const FpStyle *st, bool in_car
     if (head > 0) {
         const DamageVec world = DVEC(DN_BONE_POSITION, ped, (uint32_t)head);
         const DamageVec local = DVEC(DN_WORLD_TO_LOCAL, base, world.x, world.y, world.z);
-        const int32_t x = fp_mm(local.x), y = fp_mm(local.y), z = fp_mm(local.z);
+        int32_t x = fp_mm(local.x), y = fp_mm(local.y), z = fp_mm(local.z);
         // Sano: la cabeza a menos de 4 m del centro (en un bus el conductor va lejos del centro) y no debajo del piso.
         if (fp_abs(x) < 4096 && fp_abs(y) < 4096 && z > -1024 && z < 4096 && (x | y | z)) {
+            if (in_car) {
+                // V1.4: aprender el asiento con el carro quieto; en marcha, quedarse con lo aprendido.
+                if (fp.seat_car != base) {
+                    fp.seat_car = base;
+                    fp.seat_ok = fp.seat_still = false;
+                }
+                const bool still = fuel_fixed(CALL(CN_SPEED, base)) < 2 * 16;  // < 2 m/s
+                if (!fp.seat_ok || (still && !fp.seat_still)) {
+                    fp.seat_x = x; fp.seat_y = y; fp.seat_z = z;
+                    fp.seat_ok = true;
+                    fp.seat_still = still;
+                } else if (still) {
+                    // Quieto: se acomoda despacito (un octavo por cuadro) por si el personaje se reacomoda.
+                    fp.seat_x += (x - fp.seat_x) / 8;
+                    fp.seat_y += (y - fp.seat_y) / 8;
+                    fp.seat_z += (z - fp.seat_z) / 8;
+                }
+                x = fp.seat_x; y = fp.seat_y; z = fp.seat_z;
+            }
             CALL(CN_CAM_ATTACH, fp.cam, base, fp_from_mm(x), fp_from_mm(y + st->forward), fp_from_mm(z + st->up), 1);
             return;
         }

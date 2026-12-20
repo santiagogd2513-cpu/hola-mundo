@@ -48,7 +48,7 @@ _Static_assert(sizeof(uintptr_t) == 4, "Xbox 360 pointers");
 static unsigned char callback_busy;
 static uint32_t callback_count;
 static uint32_t title_generation, last_generation;
-static const uint16_t boot_text[] = u"Camello 360 V1.3 | X en bus o camion: trabajos";
+static const uint16_t boot_text[] = u"Camello 360 V1.4 | X en bus o camion: trabajos";
 
 static void *xam_export(unsigned ordinal)
 {
@@ -355,6 +355,7 @@ void plugin_main(HANDLE module)
     unsigned idle_polls = 0;
     bool callback_reported = false;
     bool title_wait_logged = false;
+    gps_audio_start();  // V1.4: el reproductor de la voz del GPS (hilo del sistema, callado hasta que hable)
     for (;;) {
         (void)KeDelayExecutionThread(KERNEL_MODE, 0, &interval);
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
