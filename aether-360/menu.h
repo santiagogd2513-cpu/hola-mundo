@@ -117,6 +117,10 @@ static uint32_t bits(float f)
     return u.raw;
 }
 
+/* V2.15: si Camello 360 está cargado (vive en 0x91480000), Aether le cede las direccionales, el carro
+   interactivo, el motor prendido al bajarse y el limitador rápido (RB + arriba/abajo, que en Camello son las ventanas). */
+static bool camello_on;
+
 #include "vehicle.h"
 #include "preview.h"
 #include "gameplay.h"
@@ -1043,6 +1047,7 @@ static void menu_frame(uint32_t time)
     // V2.2: mientras se coloca un vehículo, el mando es del modo colocar.
     const bool free_play = connected && !menu.open && !placing.active;
     const uint16_t free_buttons = free_play ? state.gamepad.buttons : 0;
+    camello_on = MmIsAddressValid((const void *)0x91480000);
     mechanics_tick(time, free_buttons, free_play);
     travel_tick(time, free_buttons, free_play);
     ammo_tick(time, free_play);

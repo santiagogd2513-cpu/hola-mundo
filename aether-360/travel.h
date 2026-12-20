@@ -58,14 +58,14 @@ static void engine_tick(uint32_t time, uint32_t car)
             CALL(SET_LIGHTS, car, 0);  // las luces vuelven a su modo normal
             travel.parked_car = 0;
         }
-        if (travel.keep) CALL(KEEP_ENGINE, car, 1);
+        if (travel.keep && !camello_on) CALL(KEEP_ENGINE, car, 1);
     }
     if (car && travel.instant && (int32_t)(travel.engine_until - time) > 0) CALL(ENGINE_ON, car, 1, 1);
     if (!car && travel.driven_car) {
         // Se ha bajado: el motor y las luces siguen encendidos unos segundos (el juego los apaga al salir).
         uint32_t left = travel.driven_car;
         travel.driven_car = 0;
-        if (travel.keep && CALL(ENTITY_EXISTS, left)) {
+        if (travel.keep && !camello_on && CALL(ENTITY_EXISTS, left)) {
             travel.parked_car = left;
             travel.parked_until = time + 4000;
         }
@@ -83,7 +83,7 @@ static void quick_limit_tick(uint16_t buttons, bool active)
 {
     uint16_t pressed = buttons & ~travel.previous;
     travel.previous = buttons;
-    if (!active || !travel.quick_limit || !vehicles.car || !(buttons & INPUT_GAMEPAD_RIGHT_SHOULDER)) return;
+    if (!active || !travel.quick_limit || camello_on || !vehicles.car || !(buttons & INPUT_GAMEPAD_RIGHT_SHOULDER)) return;
     int step = pressed & INPUT_GAMEPAD_DPAD_UP ? 1 : pressed & INPUT_GAMEPAD_DPAD_DOWN ? -1 : 0;
     if (!step) return;
     unsigned count = sizeof limit_steps / sizeof *limit_steps, index = 0;

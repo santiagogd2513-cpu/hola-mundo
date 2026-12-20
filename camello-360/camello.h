@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.2 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.3 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;
@@ -10,6 +10,8 @@
  *
  * Botón X dentro de un bus o un camión: tocada (menos de 0,3 s) abre los trabajos; sostenida, el dibujo del daño.
  * Back sostenido 1 s: primera persona (firstperson.h).
+ * El carro (carro.h): RB + cruceta (direccionales y ventana), B sostenida (menú rojo), Y sostenida al bajarse
+ * (motor prendido) y el carro interactivo a pie (Y sostenida junto a una puerta: solo la abre).
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H
@@ -55,6 +57,7 @@ static void fuel_position(uint32_t entity, uint32_t out[3])
 
 #include "jobs.h"
 #include "firstperson.h"
+#include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
 
@@ -83,6 +86,7 @@ static void camello_reset(void)
     fuel_reset();
     damage_reset();
     mech_reset();
+    cx_reset();
 }
 
 static void camello_pause_systems(void)
@@ -100,6 +104,7 @@ static void camello_suspend(void)
 {
     job.open = false;
     camello.x_since = 0;
+    cx_pause();
     fp_pause();
     camello_pause_systems();
 }
@@ -125,7 +130,12 @@ static void camello_frame(uint32_t time)
 
     // X dentro de bus o camión: tocada = trabajos; sostenida = dibujo del daño (se le pasa X después de 0,3 s).
     uint16_t system_buttons = buttons;
-    if (job.open) {
+    // El menú rojo (B sostenida) y lo del carro; con el azul abierto no se mira.
+    const bool red = !job.open && cx_frame(time, ped, car, driver, buttons, pressed, connected);
+    if (red) {
+        system_buttons = 0;
+        camello.x_since = 0;
+    } else if (job.open) {
         system_buttons = 0;
         camello.x_since = 0;
         CALL(CN_DISABLE_ALL, 0);
@@ -158,7 +168,7 @@ static void camello_frame(uint32_t time)
         camello_pause_systems();
     } else {
         camello.systems_paused = false;
-        const bool free_play = connected && !job.open;
+        const bool free_play = connected && !job.open && !red;
         fuel_frame(time, ped, free_play ? system_buttons : 0, free_play);
         // Junto a un surtidor, X es de la gasolina.
         const uint16_t pad_buttons = free_play && !fuel.prompting ? system_buttons : 0;
@@ -173,8 +183,9 @@ static void camello_frame(uint32_t time)
 
     job_tick(time, ped, car);
     fp_tick(time, ped, car, buttons, connected ? state.gamepad.thumb_rx : 0, connected ? state.gamepad.thumb_ry : 0,
-            connected && !job.open);
+            connected && !job.open && !red);
     if (job.open) job_draw_menu(time);
+    else if (red) cx_draw_menu(time, car);
     else job_draw_hud(time);
 }
 

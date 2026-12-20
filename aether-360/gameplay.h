@@ -140,9 +140,9 @@ static void mechanics_tick(uint32_t time, uint16_t buttons, bool active)
 {
     uint16_t pressed = buttons & ~gameplay.previous;
     gameplay.previous = buttons;
-    if (gameplay.signal_car && (!gameplay.signals || gameplay.signal_car != vehicles.car))
+    if (gameplay.signal_car && (!gameplay.signals || camello_on || gameplay.signal_car != vehicles.car))
         clear_signals();
-    if (active && gameplay.signals && vehicles.car && (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER)) {
+    if (active && gameplay.signals && !camello_on && vehicles.car && (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER)) {
         unsigned signal = pressed & INPUT_GAMEPAD_DPAD_LEFT ? 1 : pressed & INPUT_GAMEPAD_DPAD_RIGHT ? 2 : 0;
         if (signal) {
             unsigned next = gameplay.signal == signal ? 0 : signal;
@@ -155,7 +155,7 @@ static void mechanics_tick(uint32_t time, uint16_t buttons, bool active)
         }
         CALL(DISABLE_CONTROL, 0, 85, 1);
     }
-    if (!active || !gameplay.interactive || !(buttons & INPUT_GAMEPAD_Y)) {
+    if (!active || !gameplay.interactive || camello_on || !(buttons & INPUT_GAMEPAD_Y)) {
         gameplay.door_holding = gameplay.door_used = false;
         return;
     }
