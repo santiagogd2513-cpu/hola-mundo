@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.1: trabajos.
+ * Camello 360 V1.2: trabajos.
  *
  * Dentro de un bus o un camión (de conductor), X tocada abre el menú de trabajos; mientras está abierto el juego no
  * recibe nada del mando (Michael no tira una granada eligiendo ruta).

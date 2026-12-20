@@ -13,8 +13,10 @@ compartidos de Los Santos Zombi y Aether.
 - **X sostenida** en el vehículo: el dibujo del daño por piezas (`shared/damage_core.h`).
 - A pie frente a un auto, **cruceta izquierda**: el mecánico (`shared/mechanic_core.h`).
 - Junto a un surtidor, **cruceta derecha**: gasolina (`shared/fuel_core.h`).
-- **Back sostenido 1 s**: primera persona (a pie y en vehículos). La cámara va pegada al hueso de la cabeza
-  (la sigue en tiempo real) y en el carro cambia según el tipo: superdeportivo, moto, furgón/camión o normal.
+- **Back sostenido 1 s**: primera persona (a pie y en vehículos). La cámara sigue la cabeza en tiempo real
+  (posición del hueso en cada cuadro) y esconde cabeza y pelo solo para la cámara. En el carro queda fija al carro
+  (mira para donde va el capó, sin retraso); el stick derecho voltea la cabeza y R3 mira atrás. Campo de visión y
+  altura según el tipo: superdeportivo, moto, furgón/camión o normal.
 - La ruta del GPS de los trabajos sale **azul** (color de trabajo/misión secundaria).
 
 Si el plugin de Los Santos Zombi está cargado, Camello apaga su gasolina, daño y mecánico (ya los trae LSZ).
