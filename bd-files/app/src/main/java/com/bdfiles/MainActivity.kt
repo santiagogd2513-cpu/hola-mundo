@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -127,6 +128,23 @@ class MainActivity : ComponentActivity() {
         when (intent.action) {
             Intent.ACTION_GET_CONTENT, Intent.ACTION_PICK, Intent.ACTION_OPEN_DOCUMENT -> {
                 vm.pickMode = true
+                vm.pickMultiple = intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)
+                vm.clearSelection()
+                vm.pickManyHandler = { files ->
+                    runCatching {
+                        val uris = files.map { FileProvider.getUriForFile(this, "$packageName.fileprovider", it) }
+                        val clip = android.content.ClipData.newRawUri(files[0].name, uris[0])
+                        for (i in 1 until uris.size) clip.addItem(android.content.ClipData.Item(uris[i]))
+                        setResult(
+                            RESULT_OK,
+                            Intent().setData(uris[0]).apply {
+                                clipData = clip
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            },
+                        )
+                        finish()
+                    }.onFailure { vm.message = "No se pudieron mandar los archivos: ${it.message}" }
+                }
                 vm.pickHandler = { file ->
                     runCatching {
                         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
@@ -143,6 +161,7 @@ class MainActivity : ComponentActivity() {
                 }
                 vm.pickCancel = {
                     vm.pickMode = false
+                    vm.pickMultiple = false
                     setResult(RESULT_CANCELED)
                     finish()
                 }
@@ -279,7 +298,7 @@ private fun AppRoot(vm: AppViewModel) {
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     Text(
-                        "Una app pide\nun archivo",
+                        if (vm.pickMultiple) "Una app pide archivos\n(mantén presionado: varios)" else "Una app pide\nun archivo",
                         style = MaterialTheme.typography.labelSmall,
                         color = com.bdfiles.ui.theme.BD.TextHigh,
                         lineHeight = 13.sp,
@@ -289,6 +308,33 @@ private fun AppRoot(vm: AppViewModel) {
                         contentDescription = "Cancelar",
                         tint = com.bdfiles.ui.theme.BD.Danger,
                         modifier = Modifier.padding(start = 6.dp).size(16.dp),
+                    )
+                }
+            }
+            // Con archivos marcados (mantener presionado): botón azul para mandarlos todos de una vez.
+            val marked = vm.selected.count { !it.isDir }
+            if (marked > 0 && vm.screen == Screen.BROWSER) {
+                androidx.compose.material3.Button(
+                    onClick = { vm.pickSelected() },
+                    modifier = Modifier
+                        .align(androidx.compose.ui.Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 24.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = com.bdfiles.ui.theme.BD.Blue,
+                        contentColor = androidx.compose.ui.graphics.Color.White,
+                    ),
+                    elevation = androidx.compose.material3.ButtonDefaults.buttonElevation(defaultElevation = 6.dp),
+                ) {
+                    androidx.compose.material3.Icon(
+                        androidx.compose.material.icons.Icons.Filled.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        if (marked == 1) "  Aceptar" else "  Aceptar ($marked)",
+                        style = MaterialTheme.typography.titleSmall,
                     )
                 }
             }

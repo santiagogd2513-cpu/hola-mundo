@@ -285,6 +285,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Con nombre: otra app quiere GUARDAR un archivo nuevo (CREATE_DOCUMENT) y se elige dónde. */
     var treePickSaveName by mutableStateOf<String?>(null)
     var pickHandler: ((File) -> Unit)? = null
+    /** La app que pide permite varios archivos (EXTRA_ALLOW_MULTIPLE): sale el botón azul «Aceptar». */
+    var pickMultiple by mutableStateOf(false)
+    var pickManyHandler: ((List<File>) -> Unit)? = null
     var pickCancel: (() -> Unit)? = null
 
     /** Paquete de Xbox 360 sobre el que se ha tocado: y lo que se sabe de él. */
@@ -719,6 +722,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         pickHandler?.invoke(f)
     }
 
+    /** Botón azul «Aceptar»: devuelve todos los archivos marcados a la app que los pidió. */
+    fun pickSelected() {
+        val items = selected.toList()
+        if (items.isEmpty()) return
+        val files = items.filter { !it.isDir }.map { File(it.path) }
+        val notLocal = items.any { !it.isDir && !(it.sourceId == "local" || it.sourceId.startsWith("vol:")) }
+        when {
+            notLocal -> message = "Hay archivos que no están en el móvil, así que no se pueden mandar. Cópialos primero al móvil."
+            files.isEmpty() -> message = "Marcaste solo carpetas. Marca archivos."
+            files.any { !it.isFile } -> message = "No se encontró alguno de los archivos marcados."
+            !pickMultiple && files.size > 1 -> message = "Esa app solo recibe un archivo. Deja marcado solo uno."
+            files.size == 1 && !pickMultiple -> pickHandler?.invoke(files[0])
+            else -> pickManyHandler?.invoke(files)
+        }
+    }
+
     // ---------------------------------------------------------- abrir desde otras apps
 
     /** Una app nos ha pedido abrir una carpeta o un comprimido. */
@@ -949,6 +968,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * estaba marcado, sale el menú de extraerlos todos; si no, se marca o desmarca.
      */
     fun tapWhileSelecting(item: FileItem) {
+        if (pickMode) {  // eligiendo para otra app: tocar solo marca o desmarca
+            toggleSelect(item)
+            return
+        }
         if (isSelected(item) && selected.size >= 2 && selected.all { isExtractable(it) }) {
             multiExtract = MultiExtract(selected.toList(), item)
             return
