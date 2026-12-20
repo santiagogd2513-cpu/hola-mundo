@@ -575,11 +575,21 @@ private fun BrowserScreen(vm: AppViewModel, actions: BrowserActions) {
                                         enabled = modified,
                                         onClick = { menu = false; vm.applyToParent() },
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("Aplicar sin mover nada (pocos cambios)") },
+                                        enabled = modified,
+                                        onClick = { menu = false; vm.saveWithoutMoving() },
+                                    )
                                 } else {
                                     DropdownMenuItem(
                                         text = { Text("Guardar") },
                                         enabled = modified && open.uri != null,
                                         onClick = { menu = false; vm.save() },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Guardar sin mover nada (pocos cambios)") },
+                                        enabled = modified && open.uri != null,
+                                        onClick = { menu = false; vm.saveWithoutMoving() },
                                     )
                                     DropdownMenuItem(
                                         text = { Text("Guardar como…") },

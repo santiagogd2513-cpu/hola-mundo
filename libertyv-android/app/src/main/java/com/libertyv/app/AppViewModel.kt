@@ -114,8 +114,6 @@ class ImportPlan(val dir: RpfDirectory, val items: List<ImportItem>, val folderN
 
 class ConfirmRequest(val title: String, val text: String, val confirmLabel: String, val onConfirm: () -> Unit)
 
-/** Desde este tamaño se guarda «sin mover nada» (vehicles.rpf, las partes del disco de instalación…). */
-private const val STABLE_FROM = 100L * 1024 * 1024
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx = app.applicationContext
@@ -1105,13 +1103,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             else -> {
                 val plan = open.archive.inPlacePlan()
                 val fast = plan.changes
-                val big = open.archive.source.size > STABLE_FROM
+                val big = open.archive.source.size > 300L * 1024 * 1024
                 when {
                     fast != null -> saveInPlace(open, fast)
-                    big -> saveStable(open)
+                    big -> confirm = ConfirmRequest(
+                        "Guardar reescribe todo el RPF",
+                        "Este RPF pesa ${formatSize(open.archive.source.size)}. No se puede guardar solo lo cambiado porque: ${plan.reason}.\n\n" +
+                            "Guardar normal reescribe el archivo entero: tarda y necesita unos ${formatSize(open.archive.source.size * 2)} libres. ¿Seguir?",
+                        "Guardar entero",
+                    ) { saveTo(open.uri, overwriteOriginal = true) }
                     else -> saveTo(open.uri, overwriteOriginal = true)
                 }
             }
+        }
+    }
+
+    /**
+     * «Guardar sin mover nada» (opción del menú, ya no es lo normal): rápido con pocos cambios en RPF grandes;
+     * con muchos cambios es más lento que el guardado normal.
+     */
+    fun saveWithoutMoving() {
+        val open = current ?: return
+        when {
+            open.isNested -> applyToParent(stable = true)
+            open.uri == null -> message = "Este RPF no tiene archivo de origen. Usa «Guardar como»."
+            else -> saveStable(open)
         }
     }
 
@@ -1274,7 +1290,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Guarda un RPF anidado y lo mete en su RPF padre (que queda con cambios pendientes). */
-    fun applyToParent() {
+    fun applyToParent(stable: Boolean = false) {
         val open = current ?: return
         val entry = open.parentEntry ?: return
         val parentOpen = stack.getOrNull(stack.size - 2) ?: return
@@ -1282,9 +1298,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runTask("Aplicando cambios") {
             val out = File.createTempFile("nested_out", ".rpf", importDir)
             try {
-                if (open.archive.source.size > STABLE_FROM) {
-                    // RPF grande (vehicles.rpf): copia exacta y guardado sin mover nada, para que el RPF de fuera
-                    // y el paquete de la consola cambien poquito.
+                if (stable) {
+                    // «Sin mover nada» (pedido desde el menú): copia exacta y guardado sin mover nada, para que el
+                    // RPF de fuera y el paquete de la consola cambien poquito.
                     writeStableCopy(open.archive, out, "Guardando ${open.title}")
                 } else {
                     writeVerified(open.archive, out, "Guardando ${open.title}")
