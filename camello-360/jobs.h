@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.0: trabajos.
+ * Camello 360 V1.1: trabajos.
  *
  * Dentro de un bus o un camión (de conductor), X tocada abre el menú de trabajos; mientras está abierto el juego no
  * recibe nada del mando (Michael no tira una granada eligiendo ruta).
@@ -36,7 +36,8 @@ enum {
     P_LEGION, P_LITTLE_SEOUL, P_VESPUCCI, P_DAVIS, P_STRAWBERRY, P_LA_MESA, P_AIRPORT, P_CHAMBERLAIN,
     P_PACIFIC_BLUFFS, P_MORNINGWOOD, P_VINEWOOD, P_MIRROR_PARK, P_TATAVIAM, P_SENORA, P_SANDY, P_GRAPESEED,
     P_PALETO_EAST, P_PALETO_BAY, P_PALETO, P_HARMONY, P_ROUTE68_A, P_ROUTE68_B, P_ROUTE68_C, P_ZANCUDO,
-    P_PORT, P_SANDY_AIRFIELD, P_PALETO_SOUTH, P_EL_BURRO,
+    P_PORT, P_SANDY_AIRFIELD, P_PALETO_SOUTH, P_EL_BURRO, P_SENORA_NORTH, P_BANHAM, P_STRAWBERRY_WEST,
+    P_SANDY_AIRFIELD_ROAD,
 };
 static const JobPlace job_places[] = {
     [P_LEGION] = {195, -933, 30, "Plaza Legión"},
@@ -67,6 +68,10 @@ static const JobPlace job_places[] = {
     [P_SANDY_AIRFIELD] = {1747, 3273, 42, "Aeródromo de Sandy"},
     [P_PALETO_SOUTH] = {-94, 6420, 31, "Paleto (sur)"},
     [P_EL_BURRO] = {1209, -1403, 35, "El Burro Heights"},
+    [P_SENORA_NORTH] = {2680, 3264, 55, "Senora (norte)"},
+    [P_BANHAM] = {-1800, 804, 139, "Cañón Banham"},
+    [P_STRAWBERRY_WEST] = {-319, -1472, 31, "Strawberry (oeste)"},
+    [P_SANDY_AIRFIELD_ROAD] = {1784, 3331, 41, "Entrada del aeródromo"},
 };
 
 enum { JOB_MAX_STOPS = 8 };
@@ -83,6 +88,13 @@ static const JobRoute job_routes[] = {
     {"Intermunicipal Sandy", 5, {P_LEGION, P_MIRROR_PARK, P_TATAVIAM, P_SENORA, P_SANDY}},
     {"Ruta del Norte", 5, {P_SANDY, P_GRAPESEED, P_PALETO_EAST, P_PALETO_BAY, P_PALETO}},
     {"Ruta 68", 5, {P_HARMONY, P_ROUTE68_A, P_ROUTE68_B, P_ROUTE68_C, P_ZANCUDO}},
+    {"Circular Sur", 6, {P_DAVIS, P_CHAMBERLAIN, P_STRAWBERRY, P_EL_BURRO, P_LA_MESA, P_DAVIS}},
+    {"Vinewood - Mirror Park", 5, {P_VINEWOOD, P_MIRROR_PARK, P_LA_MESA, P_LEGION, P_VINEWOOD}},
+    {"Costera Banham", 4, {P_PACIFIC_BLUFFS, P_BANHAM, P_ZANCUDO, P_ROUTE68_C}},
+    {"Aeropuerto - Playa", 5, {P_AIRPORT, P_VESPUCCI, P_LITTLE_SEOUL, P_MORNINGWOOD, P_PACIFIC_BLUFFS}},
+    {"Sandy - Grapeseed", 4, {P_SANDY_AIRFIELD_ROAD, P_SANDY, P_SENORA_NORTH, P_GRAPESEED}},
+    {"Gran Expreso del Norte", 8, {P_LEGION, P_MIRROR_PARK, P_TATAVIAM, P_SENORA, P_SANDY, P_GRAPESEED, P_PALETO_EAST, P_PALETO_BAY}},
+    {"Barrios del Sur", 6, {P_STRAWBERRY_WEST, P_DAVIS, P_CHAMBERLAIN, P_STRAWBERRY, P_LEGION, P_LITTLE_SEOUL}},
 };
 enum { JOB_ROUTES = sizeof job_routes / sizeof *job_routes };
 
@@ -101,6 +113,17 @@ static const JobCargo job_cargos[] = {
     {"Mercancía a Paleto Bay", UINT32_C(0xCBB2BE0E), P_AIRPORT, P_PALETO_BAY, 100},     // trailers
     {"Carga plana a Harmony", UINT32_C(0xAF62F6B2), P_PORT, P_HARMONY, 90},             // trflat
     {"Carros nuevos (niñera)", UINT32_C(0x7CAB34D0), P_PORT, P_MORNINGWOOD, 140},      // tr4
+    {"Gasolina para Paleto Bay", UINT32_C(0xD46F4737), P_PORT, P_PALETO_BAY, 120},      // tanker
+    {"Gasolina para Davis", UINT32_C(0xD46F4737), P_PORT, P_DAVIS, 120},                // tanker
+    {"Gasolina para la Ruta 68", UINT32_C(0xD46F4737), P_EL_BURRO, P_ROUTE68_B, 120},   // tanker
+    {"Contenedor de regreso al puerto", UINT32_C(0x806EFBEE), P_SANDY_AIRFIELD_ROAD, P_PORT, 100},
+    {"Troncos al aserradero de Paleto", UINT32_C(0x782A236D), P_ZANCUDO, P_PALETO_SOUTH, 95},
+    {"Mercancía a Harmony", UINT32_C(0xCBB2BE0E), P_PORT, P_HARMONY, 100},              // trailers
+    {"Refrigerado a Grapeseed", UINT32_C(0xA1DA3C91), P_PORT, P_GRAPESEED, 110},        // trailers2
+    {"Mudanza grande a Vinewood", UINT32_C(0x8548036D), P_AIRPORT, P_VINEWOOD, 105},    // trailers3
+    {"Carga plana a Tataviam", UINT32_C(0xAF62F6B2), P_PORT, P_TATAVIAM, 90},           // trflat
+    {"Carros nuevos para Sandy", UINT32_C(0x7CAB34D0), P_PORT, P_SANDY, 140},           // tr4
+    {"Tráiler de televisión a Vinewood", UINT32_C(0x967620BE), P_AIRPORT, P_VINEWOOD, 115}, // tvtrailer
 };
 enum { JOB_CARGOS = sizeof job_cargos / sizeof *job_cargos };
 
@@ -110,8 +133,18 @@ static const JobCargo job_parcels[] = {
     {"Víveres para Sandy Shores", 0, P_LA_MESA, P_SANDY, 70},
     {"Repuestos para Paleto", 0, P_HARMONY, P_PALETO_SOUTH, 70},
     {"Electrodomésticos a El Burro", 0, P_LEGION, P_EL_BURRO, 75},
+    {"Mercado para Paleto Bay", 0, P_GRAPESEED, P_PALETO_BAY, 70},
+    {"Paquetes del aeropuerto", 0, P_AIRPORT, P_MORNINGWOOD, 70},
+    {"Trasteo a Mirror Park", 0, P_STRAWBERRY_WEST, P_MIRROR_PARK, 75},
+    {"Repuestos para Sandy", 0, P_EL_BURRO, P_SANDY_AIRFIELD_ROAD, 70},
+    {"Pedido a Cañón Banham", 0, P_LITTLE_SEOUL, P_BANHAM, 80},
+    {"Encomiendas a Chamberlain", 0, P_VESPUCCI, P_CHAMBERLAIN, 70},
+    {"Víveres para la Ruta 68", 0, P_HARMONY, P_ROUTE68_C, 70},
 };
 enum { JOB_PARCELS = sizeof job_parcels / sizeof *job_parcels };
+
+/* Azul: el color de las rutas de trabajo/misión secundaria (el GPS se pinta del color del punto). */
+enum { JOB_BLIP_BLUE = 3 };
 
 enum JobStep { JS_GO, JS_WAIT, JS_TRAILER_SPAWN, JS_TRAILER_HOOK, JS_DELIVER, JS_DONE };
 enum { STOP_WAIT_MS = 6000, LOAD_WAIT_MS = 8000, DROP_WAIT_MS = 2000, SPAWN_RADIUS = 220 };
@@ -128,7 +161,7 @@ static struct {
     enum JobStep step;
     uint32_t vehicle, trailer, blip, blip_target;  // blip_target: 1 + sitio, o el remolque
     uint32_t wait_since, still_since, model_since;
-    bool model_requested, snapped, lost_told;
+    bool model_requested, snapped, lost_told, reverse;
     int16_t target[3];
     uint32_t pay;
     const char *notice;
@@ -177,6 +210,12 @@ static uint32_t job_road(uint32_t straight) { return straight * 13u / 10u; }
 static uint32_t job_place_meters(unsigned a, unsigned b)
 {
     return job_meters(job_places[a].x, job_places[a].y, job_places[b].x, job_places[b].y);
+}
+
+/* Cada ruta se puede hacer de ida o de vuelta (los paraderos al revés). */
+static unsigned job_route_stop(const JobRoute *r, unsigned i, bool reverse)
+{
+    return r->stops[reverse ? r->count - 1u - i : i];
 }
 
 static uint32_t job_route_meters(const JobRoute *r)
@@ -259,7 +298,7 @@ static void job_blip_place(const int16_t at[3], uint32_t tag)
     job_blip_clear();
     job.blip = CALL(CN_BLIP_COORD, fuel_int_f(at[0]), fuel_int_f(at[1]), fuel_int_f(at[2]));
     if (!job.blip) return;
-    CALL(CN_BLIP_COLOUR, job.blip, 5);
+    CALL(CN_BLIP_COLOUR, job.blip, JOB_BLIP_BLUE);
     CALL(CN_BLIP_ROUTE, job.blip, 1);
     job.blip_target = tag;
 }
@@ -270,7 +309,7 @@ static void job_blip_entity(uint32_t entity)
     job_blip_clear();
     job.blip = CALL(CN_BLIP_ENTITY, entity);
     if (!job.blip) return;
-    CALL(CN_BLIP_COLOUR, job.blip, 5);
+    CALL(CN_BLIP_COLOUR, job.blip, JOB_BLIP_BLUE);
     CALL(CN_BLIP_ROUTE, job.blip, 1);
     job.blip_target = entity;
 }
@@ -355,8 +394,11 @@ static void job_start(uint32_t time, enum JobKind kind, unsigned index, uint32_t
     job.step = JS_GO;
     job.lost_told = false;
     if (kind == JV_BUS) {
-        job.pay = job_route_pay(&job_routes[index]);
-        job_target_place(job_routes[index].stops[0]);
+        // En el menú cada ruta sale dos veces: ida (fila par) y vuelta (fila impar).
+        job.index = (uint8_t)(index / 2u);
+        job.reverse = (index & 1u) != 0;
+        job.pay = job_route_pay(&job_routes[job.index]);
+        job_target_place(job_route_stop(&job_routes[job.index], 0, job.reverse));
         job_notice(time, "Ruta aceptada: ve al primer paradero (sigue el GPS).");
     } else {
         const JobCargo *c = job_cargo();
@@ -441,7 +483,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         if (job.kind == JV_BUS) {
             const JobRoute *r = &job_routes[job.index];
             if (++job.stop >= r->count) { job_finish(time, ped); return; }
-            job_target_place(r->stops[job.stop]);
+            job_target_place(job_route_stop(r, job.stop, job.reverse));
             job.step = JS_GO;
             job_notice(time, job.stop + 1u == r->count ? "Listo. Último paradero: sigue el GPS." : "Listo. Siguiente paradero: sigue el GPS.");
         } else if (job.stop == 0) {
@@ -531,7 +573,7 @@ static unsigned job_menu_rows(void)
 {
     if (job.active) return 2;
     switch (job.menu_kind) {
-    case JV_BUS: return JOB_ROUTES;
+    case JV_BUS: return JOB_ROUTES * 2u;
     case JV_TRACTOR: return JOB_CARGOS;
     case JV_TRUCK: return JOB_PARCELS;
     default: return 0;
@@ -566,7 +608,13 @@ static const char *job_row_name(unsigned i)
 {
     if (job.active) return i == 0 ? "Cancelar trabajo" : "Seguir trabajando";
     switch (job.menu_kind) {
-    case JV_BUS: return job_routes[i].name;
+    case JV_BUS: {
+        static char name[48];
+        unsigned n = 0;
+        job_append(name, &n, sizeof name, job_routes[i / 2u].name);
+        job_append(name, &n, sizeof name, i & 1u ? " (vuelta)" : " (ida)");
+        return name;
+    }
     case JV_TRACTOR: return job_cargos[i].name;
     default: return job_parcels[i].name;
     }
@@ -581,11 +629,12 @@ static void job_detail_lines(char a[64], char b[64], char c[64])
         return;
     }
     if (job.menu_kind == JV_BUS) {
-        const JobRoute *r = &job_routes[job.row];
+        const JobRoute *r = &job_routes[job.row / 2u];
+        const bool reverse = (job.row & 1u) != 0;
         const uint32_t m = job_route_meters(r);
-        job_append(a, &na, 64, job_places[r->stops[0]].name);
+        job_append(a, &na, 64, job_places[job_route_stop(r, 0, reverse)].name);
         job_append(a, &na, 64, " -> ");
-        job_append(a, &na, 64, job_places[r->stops[r->count - 1]].name);
+        job_append(a, &na, 64, job_places[job_route_stop(r, r->count - 1u, reverse)].name);
         job_append_number(b, &nb, 64, r->count);
         job_append(b, &nb, 64, " paraderos  ");
         job_append_km(b, &nb, 64, m);
@@ -663,7 +712,7 @@ static void job_draw_hud(uint32_t time)
             job_append(bottom, &nb, 64, " s");
         } else {
             job_append(bottom, &nb, 64, "Paradero: ");
-            job_append(bottom, &nb, 64, job_places[r->stops[job.stop]].name);
+            job_append(bottom, &nb, 64, job_places[job_route_stop(r, job.stop, job.reverse)].name);
         }
     } else {
         const JobCargo *c = job_cargo();
