@@ -2,7 +2,7 @@
 
 Los plugins de Dash Launch se cargan en una dirección fija: si la imagen de uno (código + datos + bss) pasa de la
 dirección donde empieza otro, la consola no puede cargar los dos y uno se queda sin arrancar.
-Mapa: Los Santos Zombi 0x91540000-0x91600000, Aether 360 0x91600000-0x91680000 (ximecore.xex empieza en 0x91680000).
+Mapa: Camello 360 0x91480000-0x91500000, FTP 360 0x91500000-0x91540000, Los Santos Zombi 0x91540000-0x91600000, Aether 360 0x91600000-0x91680000 (ximecore.xex empieza en 0x91680000).
 """
 import struct
 import sys
