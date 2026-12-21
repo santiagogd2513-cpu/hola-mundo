@@ -58,6 +58,7 @@ EXTRAS_NATIVES(ADDRESS)
 
 static bool fuel_signatures(bool (*exact_code)(uint32_t, uint32_t));
 static bool v214_signatures(bool (*exact_code)(uint32_t, uint32_t));  // trains.h
+static bool locuras_signatures(bool (*exact_code)(uint32_t, uint32_t));  // locuras.h
 
 static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
 {
@@ -73,10 +74,10 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     DRIVING_NATIVES(CHECK)
     EXTRAS_NATIVES(CHECK)
 #undef CHECK
-    return fuel_signatures(exact_code) && v214_signatures(exact_code);
+    return fuel_signatures(exact_code) && v214_signatures(exact_code) && locuras_signatures(exact_code);
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE, TRAINS };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE, TRAINS, LOCURAS };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -138,6 +139,7 @@ static bool camello_on;
 #include "garage.h"
 #include "lights.h"  // V2.14
 #include "trains.h"  // V2.14
+#include "locuras.h"  // V2.16
 
 static void world_hold(void);
 
@@ -169,6 +171,7 @@ static void menu_reset(void)
     garage_status = NULL;
     lights_reset();
     trains_reset();
+    locuras_reset();
     for (unsigned i = 0; i < sizeof pad; ++i) ((unsigned char *)&pad)[i] = 0;
     for (unsigned i = 0; i < sizeof placing; ++i) ((unsigned char *)&placing)[i] = 0;
     for (unsigned i = 0; i < sizeof sat; ++i) ((unsigned char *)&sat)[i] = 0;
@@ -213,8 +216,8 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 14, 4, WEATHER_COUNT, 4, 24, 1, PART_LAST + 1, 7, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
-                                     GARAGE_SLOTS + 1, TRAIN_ROWS};
+    static const unsigned sizes[] = {6, 15, 4, WEATHER_COUNT, 4, 24, 1, PART_LAST + 1, 7, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
+                                     GARAGE_SLOTS + 1, TRAIN_ROWS, LOC_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
     return sizes[menu.page];
@@ -323,7 +326,13 @@ static void pad_finish(void)
     }
     unsigned value = 0;
     for (unsigned i = 0; i < pad.length; ++i) value = value * 10 + (unsigned)(pad.text[i] - '0');
-    if (pad.row == 3) {
+    if (pad.row == PAD_FALL) {  // V2.16
+        if (value < FALL_MIN_M || value > FALL_MAX_M) {
+            pad.warning = "Escribe un número de 10 a 999999";
+            return;
+        }
+        loc.fall_m = value;
+    } else if (pad.row == 3) {
         if (value < 1 || value > TORQUE_MAX) {
             pad.warning = "Escribe un número de 1 a 1000";
             return;
@@ -346,7 +355,7 @@ static void pad_type(unsigned key)
     }
     unsigned limit = pad.row == 3 ? 4 : PAD_DIGITS;
     if (pad.length >= limit) {
-        pad.warning = pad.row == 3 ? "Máximo 1000" : "Máximo 999999 km/h";
+        pad.warning = pad.row == 3 ? "Máximo 1000" : pad.row == PAD_FALL ? "Máximo 999999 m" : "Máximo 999999 km/h";
         return;
     }
     if (pad.length == 1 && pad.text[0] == '0') pad.length = 0;  // sin ceros a la izquierda
@@ -429,6 +438,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case DRIVING: page_open(VEHICLES); menu.row = 12; break;
         case GARAGE: page_open(VEHICLES); menu.row = 17; break;
         case TRAINS: page_open(VEHICLES); menu.row = 23; break;
+        case LOCURAS: page_open(PLAYER); menu.row = 14; break;
         case WEAPONS: page_open(PLAYER); menu.row = 4; break;
         case ARM_LIST: page_open(WEAPONS); menu.row = gameplay.group + 2; break;
         case AMMO: page_open(WEAPONS); menu.row = 1; break;
@@ -457,6 +467,15 @@ static void menu_input(uint32_t time, uint16_t buttons)
         if ((released & INPUT_GAMEPAD_X) && menu.x_armed) {
             menu.x_armed = false;
             pad_open(menu.row);
+            return;
+        }
+    }
+    if (menu.page == LOCURAS && menu.row == LOC_ROW_HEIGHT) {  // V2.16: teclado para la altura
+        if (pressed & INPUT_GAMEPAD_X) menu.x_armed = true;
+        if (buttons & INPUT_GAMEPAD_DPAD_RIGHT) menu.x_armed = false;
+        if ((released & INPUT_GAMEPAD_X) && menu.x_armed) {
+            menu.x_armed = false;
+            pad_open(PAD_FALL);
             return;
         }
     }
@@ -501,6 +520,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
     if (menu.page == TRAFFIC && menu.row == 5 && adjust) {  // V2.13
         chaos.traffic_push = (uint8_t)((chaos.traffic_push + 3 + adjust) % 3);
         return;
+    }
+    if (menu.page == LOCURAS && adjust) {  // V2.16
+        switch (menu.row) {
+        case LOC_ROW_VOLARE: loc.volare = (uint8_t)wrapped(loc.volare, adjust, 4); return;
+        case LOC_ROW_GRAVITY: loc.gravity = (uint8_t)wrapped(loc.gravity, adjust, 4); return;
+        case LOC_ROW_CHUTE: loc.chute = (uint8_t)wrapped(loc.chute, adjust, 4); return;
+        case LOC_ROW_HEIGHT: fall_adjust(adjust, (buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) != 0); return;
+        }
     }
     if (menu.page == PLAYER && (menu.row == 8 || menu.row == 10 || menu.row == 13) && adjust) {
         if (menu.row == 8) jump_adjust(adjust * ((buttons & INPUT_GAMEPAD_RIGHT_SHOULDER) ? 5 : 1));
@@ -558,6 +585,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else if (menu.row == 9) powers.run = !powers.run;
         else if (menu.row == 11) replay.enabled = !replay.enabled;
         else if (menu.row == 12) slowmo.on = !slowmo.on;
+        else if (menu.row == 14) page_open(LOCURAS);  // V2.16
         else if (menu.row == 13) slowmo_adjust(1);
         else powers.run_kmh = powers.run_kmh >= RUN_MAX ? RUN_MIN : powers.run_kmh + RUN_STEP;
         break;
@@ -626,6 +654,15 @@ static void menu_input(uint32_t time, uint16_t buttons)
         else vehicles.traffic = menu.row;
         break;
     case DRIVING: drive_choose(menu.row); break;
+    case LOCURAS:  // V2.16
+        if (menu.row == LOC_ROW_SAFE) loc.safe = !loc.safe;
+        else if (menu.row == LOC_ROW_PEDS) loc.peds = !loc.peds;
+        else if (menu.row == LOC_ROW_METEOR) loc.meteor = !loc.meteor;
+        else if (menu.row == LOC_ROW_LAUNCH) free_fall_launch();
+        else if (menu.row == LOC_ROW_VOLARE) loc.volare = (uint8_t)wrapped(loc.volare, 1, 4);
+        else if (menu.row == LOC_ROW_GRAVITY) loc.gravity = (uint8_t)wrapped(loc.gravity, 1, 4);
+        else if (menu.row == LOC_ROW_CHUTE) loc.chute = (uint8_t)wrapped(loc.chute, 1, 4);
+        break;
     case TRAINS:  // V2.14
         if (menu.row < TRAIN_KINDS) {
             train_request(menu.row, time);
@@ -751,12 +788,12 @@ static void draw_pad(unsigned slide, uint32_t elapsed)
     static const float center[] = {.12f, .18f, .215f, .23f}, left[] = {-.043f, .017f, .052f, .067f};
     static const float key_y[] = {.311f, .360f, .409f, .458f}, label_y[] = {.294f, .343f, .392f, .441f};
     char line[24];
-    const char *name = pad.row == 3 ? "Aceleración: " : "Velocidad: ";
+    const char *name = pad.row == 3 ? "Aceleración: " : pad.row == PAD_FALL ? "Altura: " : "Velocidad: ";
     unsigned n = 0;
     for (; name[n]; ++n) line[n] = name[n];
     for (unsigned i = 0; pad.text[i]; ++i) line[n++] = pad.text[i];
     line[n++] = (elapsed / 400u) % 2u ? ' ' : '_';
-    const char *unit = pad.row == 3 ? "x" : " km/h";
+    const char *unit = pad.row == 3 ? "x" : pad.row == PAD_FALL ? " m" : " km/h";
     for (unsigned i = 0; unit[i] && n < sizeof line - 1; ++i) line[n++] = unit[i];
     line[n] = 0;
     box(center[slide], .262f, .354f, .046f, 12, 24, 59, 255);
@@ -770,18 +807,18 @@ static void draw_pad(unsigned slide, uint32_t elapsed)
         centered(x, label_y[k / 3], .37f, pad_keys[k], k == pad.key, elapsed);
     }
     caption(left[slide], .500f, .31f, pad.warning ? pad.warning :
-            pad.row == 3 ? "De 1 a 1000" : "0 = libre. Sin límite: hasta 999999 km/h", true);
+            pad.row == 3 ? "De 1 a 1000" : pad.row == PAD_FALL ? "De 10 a 999999 m" : "0 = libre. Sin límite: hasta 999999 km/h", true);
     caption(left[slide], .550f, .31f, "A: pulsar  X: borrar  Y: listo  B: cancelar", false);
 }
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje","Trenes"};
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje","Trenes","Locuras"};
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
                                          "Súper corrida", "Velocidad de la corrida", "Rebobinado",
-                                         "Cámara lenta", "Velocidad de cámara lenta"};
+                                         "Cámara lenta", "Velocidad de cámara lenta", "Locuras"};
     static const char *const world[] = {"Climas", "Tiempo", "Tráfico", "Revelar todo el mapa"};
     static const char *const clock[] = {"Hora", "Minutos", "Siempre de día", "Siempre de noche"};
     static const float y[] = {.245f,.294f,.343f,.392f,.441f,.490f};
@@ -912,6 +949,16 @@ static void draw_menu(uint32_t elapsed)
             }
             break;
         case CATEGORIES: label = categories[i]; break;
+        case LOCURAS:  // V2.16
+            label = locuras_rows[i];
+            if (i == LOC_ROW_VOLARE) value = volare_names[loc.volare];
+            if (i == LOC_ROW_SAFE) value = loc.safe ? "Sí" : "No";
+            if (i == LOC_ROW_PEDS) value = loc.peds ? "Sí" : "No";
+            if (i == LOC_ROW_GRAVITY) value = gravity_names[loc.gravity];
+            if (i == LOC_ROW_CHUTE) value = chute_names[loc.chute];
+            if (i == LOC_ROW_HEIGHT) { number(digits, loc.fall_m, 1, " m"); value = digits; }
+            if (i == LOC_ROW_METEOR) value = loc.meteor ? "Sí" : "No";
+            break;
         case TRAINS:
             label = i < TRAIN_KINDS ? train_kinds[i].label : train_rows[i - TRAIN_KINDS];
             if (i == TRAIN_ROW_SPEED) value = trains.crazy ? "Loca" : "Normal";
@@ -1015,6 +1062,15 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == PLAYER && menu.row == 11 ? "Mantén LB+RB: hasta 30 s atrás" :
                        menu.page == PLAYER && menu.row == 12 ? "Todo el juego más despacio (el menú va normal)" :
                        menu.page == PLAYER && menu.row == 13 ? "Izq/der: 80, 60, 40, 20 o 10 %" :
+                       menu.page == PLAYER && menu.row == 14 ? "Volaré, gravedad, paracaídas loco, caída libre…" :
+                       menu.page == LOCURAS ? (menu.row == LOC_ROW_VOLARE ? "Al salir volando sigues de largo. Izq/der: nivel" :
+                                               menu.row == LOC_ROW_SAFE ? "No te haces daño mientras vuelas" :
+                                               menu.row == LOC_ROW_PEDS ? "Los peatones cerca de ti también vuelan" :
+                                               menu.row == LOC_ROW_GRAVITY ? "Sobre todo carros y objetos. Izq/der: elegir" :
+                                               menu.row == LOC_ROW_CHUTE ? "Con el paracaídas abierto. Izq/der: elegir" :
+                                               menu.row == LOC_ROW_HEIGHT ? "Izq/der: 100 m (RB: 10000). X: escribirla" :
+                                               menu.row == LOC_ROW_LAUNCH ? "A: subir a esa altura (con vehículo si vas en uno)" :
+                                               "Cae sin límite, te prendes y explotas al llegar") :
                        menu.page == FUEL ? (menu.row == 2 ? "A: cambiar (Realista gasta más)" :
                                             menu.row == 3 ? "A: llenar el tanque del vehículo actual" :
                                             menu.row == 5 ? "Iconos de las 27 gasolineras" :
@@ -1056,6 +1112,7 @@ static void menu_frame(uint32_t time)
     lights_tick(time);  // V2.14
     train_tick(time, connected ? &state.gamepad : NULL, free_play);
     powers_tick(time);
+    locuras_tick(time);  // V2.16
     drive_tick(time, connected ? &state.gamepad : NULL);
     extras_tick(time, free_buttons, free_play);
     car_jump_tick(time, free_buttons, free_play);  // V2.12

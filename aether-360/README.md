@@ -1,5 +1,21 @@
 # Aether 360
 
+**Novedades de la V2.16** (Jugador → **Locuras**, al final):
+- **Volaré:** No / Suave / Fuerte / Sin freno. Cuando sales volando (te atropellan, te golpean, explota algo) sigues
+  de largo deslizándote y con menos gravedad. Suave frena en unos 3 s, Fuerte en unos 12 s y Sin freno sigue hasta que
+  chocas con algo (máximo 5 min). Se corta si caes al agua.
+- **Volar sin daño:** no pierdes vida mientras vuelas.
+- **Volaré a los peatones:** los peatones cerca de ti que salgan volando también se deslizan.
+- **Gravedad del mundo:** Normal / Baja / Luna / Cero. Es la del propio juego: afecta sobre todo a carros y objetos.
+- **Paracaídas loco:** con el paracaídas abierto. Borracho (vaivén de lado a lado y cámara mareada), Tormenta
+  (ráfagas de viento al azar con sacudida) o Licuadora (das vuelta y media por segundo y ráfagas sin parar).
+- **Altura de caída libre:** de 10 a 999.999 m. Izq/der de 100 en 100 (de 10 en 10 abajo de 100 m), RB de 10.000 en
+  10.000, o **X** para escribirla con el teclado.
+- **Caída libre:** A te sube a esa altura sobre donde estás, con paracaídas. Si vas manejando, sube con todo y vehículo.
+- **Meteorito:** al caer (a más de 30 m del suelo y sin paracaídas abierto) no hay velocidad máxima: sigues
+  acelerando, te prendes a los 1,5 s y al llegar al suelo hay una explosión, más grande cuanto más rápido ibas. A ti no
+  te pasa nada. Si abres el paracaídas, se acaba el meteorito.
+
 **Novedades de la V2.14:**
 - **Potencia de las luces** (Vehículos, al final): de 1 a 1.000.000 (izq/der; RB da pasos grandes). Prende las luces
   a la fuerza. «Normal» las deja como vienen.
