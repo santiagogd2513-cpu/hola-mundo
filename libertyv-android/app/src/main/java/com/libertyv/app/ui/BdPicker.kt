@@ -85,10 +85,13 @@ class PickDocument : ActivityResultContract<Array<String>, Uri?>() {
     override fun parseResult(resultCode: Int, intent: Intent?): Uri? = if (resultCode == Activity.RESULT_OK) intent?.data else null
 }
 
-/** Elegir varios archivos. Con BD Files se elige de uno en uno. */
+/**
+ * Elegir varios archivos. Se pide siempre con EXTRA_ALLOW_MULTIPLE: BD Files nuevo deja marcar varios y los
+ * devuelve todos (clipData); uno viejo lo ignora y devuelve uno solo, que también se recibe bien.
+ */
 class PickDocuments : ActivityResultContract<Array<String>, List<Uri>>() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
-        BdPicker.fileIntent(context, input).apply { if (!BdPicker.enabled(context)) putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true) }
+        BdPicker.fileIntent(context, input).putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
 
     override fun parseResult(resultCode: Int, intent: Intent?): List<Uri> {
         if (resultCode != Activity.RESULT_OK || intent == null) return emptyList()
