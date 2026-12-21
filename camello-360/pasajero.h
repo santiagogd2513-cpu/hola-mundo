@@ -22,7 +22,8 @@
     X(PN_NO_DRAG, 0x82dd17f8, 0x236415a9)     /* SET_PED_CAN_BE_DRAGGED_OUT */ \
     X(PN_ABILITY, 0x82dd40f0, 0xd124830d)     /* SET_DRIVER_ABILITY */ \
     X(PN_HALT, 0x82df48f8, 0x570398dd)        /* BRING_VEHICLE_TO_HALT */ \
-    X(PN_PED_IN_CAR, 0x82dd1258, 0xf663ad25)  /* IS_PED_IN_VEHICLE */
+    X(PN_PED_IN_CAR, 0x82dd1258, 0xf663ad25)  /* IS_PED_IN_VEHICLE */ \
+    X(PN_AGGRESSIVE, 0x82dd4100, 0xa43eef28)  /* SET_DRIVER_AGGRESSIVENESS */
 
 #define PAS_ADDRESS(name, address, hash) static const uint32_t name = address;
 PAS_NATIVES(PAS_ADDRESS)
@@ -250,6 +251,7 @@ static bool pas_spawn(uint32_t time)
     CALL(PN_KEEP_TASK, pas.driver, 1);
     CALL(PN_NO_DRAG, pas.driver, 0);   // nadie lo saca del puesto
     CALL(PN_ABILITY, pas.driver, bits(1.0f));
+    CALL(PN_AGGRESSIVE, pas.driver, 0);  // nada de afanes
     CALL(CN_ENGINE_ON, pas.bus, 1, 1);
     pas.blip = CALL(CN_BLIP_ENTITY, pas.bus);
     if (pas.blip) CALL(CN_BLIP_COLOUR, pas.blip, JOB_BLIP_BLUE);
