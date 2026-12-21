@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.7 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.8 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;
@@ -16,6 +16,7 @@
  * V1.5: primera persona: la cámara acompaña la cabeza con tope, trenes, y a pie ya no se ve el pelo al voltear.
  * V1.6: el metro (metro.h, fila «Metro» del menú rojo) con puertas y rutas; X en SITP/metro: tocada = puertas,
  *   sostenida = menú, más sostenida = daño; el bidón de gasolina (bidon.h).
+ * V1.8: el SITP de pasajero (pasajero.h): en un paradero, Y sostenida llama el bus.
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H
@@ -69,6 +70,7 @@ static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y 
 #include "gps.h"
 #include "metro.h"
 #include "bidon.h"
+#include "pasajero.h"  // V1.8
 #include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
@@ -88,6 +90,7 @@ static bool camello_signatures(bool (*exact_code)(uint32_t, uint32_t))
 #undef CHECK
     metro_check_signatures(exact_code);  // V1.6: si no coinciden, solo se apaga el metro
     bidon_check_signatures(exact_code);  // ídem con el bidón
+    pas_check_signatures(exact_code);    // V1.8: ídem con el SITP de pasajero
     return fuel_signatures(exact_code) && damage_signatures(exact_code) && mech_signatures(exact_code);
 }
 
@@ -104,6 +107,7 @@ static void camello_reset(void)
     gps_reset();
     metro_reset();
     bidon_reset();
+    pas_reset();
 }
 
 static void camello_pause_systems(void)
@@ -255,6 +259,7 @@ static void camello_frame(uint32_t time)
     job_tick(time, ped, car);
     gps_tick(time, car, driver && !in_metro);
     bidon_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !red && !camello.lsz);
+    pas_tick(time, ped, car, buttons, pressed, connected && !job.open && !metro.menu_open && !red);  // V1.8
     metro_tick(time, ped, car, buttons, connected ? state.gamepad.right_trigger : 0,
                connected ? state.gamepad.left_trigger : 0, connected && !job.open && !metro.menu_open && !red);
     fp_tick(time, ped, car, buttons, connected ? state.gamepad.thumb_rx : 0, connected ? state.gamepad.thumb_ry : 0,
@@ -262,7 +267,10 @@ static void camello_frame(uint32_t time)
     if (job.open) job_draw_menu(time);
     else if (metro.menu_open) metro_draw_menu(time);
     else if (red) cx_draw_menu(time, car);
-    else job_draw_hud(time);
+    else {
+        job_draw_hud(time);
+        pas_draw_hud(time);  // V1.8
+    }
 }
 
 #endif

@@ -223,7 +223,7 @@ static uint32_t cx_nearest_door(uint32_t ped, uint8_t *door)
     uint32_t here[3];
     fuel_position(ped, here);
     const uint32_t car = CALL(CN_NEAR_CAR, here[0], here[1], here[2], bits(7.0f), 0, 70);
-    if (!car) return 0;
+    if (!car || pas_owns(car)) return 0;  // V1.8: el SITP de pasajero tiene su propia Y (pasajero.h)
     int32_t best = 38 * 38;  // 2,4 m (en dieciseisavos)
     uint32_t target = 0;
     for (unsigned i = 0; i < 6; ++i) {

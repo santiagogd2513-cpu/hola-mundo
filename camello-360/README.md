@@ -34,6 +34,11 @@ compartidos de Los Santos Zombi y Aether.
 - **Gasolinera más cercana (V1.7)**: fila del menú rojo. Pone el punto en el mapa (ruta morada) en la gasolinera más
   cercana; el GPS hablado la sigue. Los iconos de las gasolineras ahora se revisan cada 2 s y se vuelven a poner si el
   juego los borró (al cargar partida o al morir), que era por lo que no se veían.
+- **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
+  aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
+  paradero; para y abre. Junto al bus, **Y sostenida medio segundo** te sube de pasajero y cobra $25 (el conductor no se
+  toca: ahí el Y del juego queda apagado). Luego sigue la ruta parando en cada paradero unos segundos; te bajas con Y.
+  Si te bajas, te alejas o se vara, el bus sigue solo y el juego lo borra. Aún no: modo malandro ni metro de pasajero.
 
 Si el plugin de Los Santos Zombi está cargado, Camello apaga su gasolina, daño y mecánico (ya los trae LSZ).
 
