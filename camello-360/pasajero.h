@@ -23,7 +23,8 @@
     X(PN_ABILITY, 0x82dd40f0, 0xd124830d)     /* SET_DRIVER_ABILITY */ \
     X(PN_HALT, 0x82df48f8, 0x570398dd)        /* BRING_VEHICLE_TO_HALT */ \
     X(PN_PED_IN_CAR, 0x82dd1258, 0xf663ad25)  /* IS_PED_IN_VEHICLE */ \
-    X(PN_AGGRESSIVE, 0x82dd4100, 0xa43eef28)  /* SET_DRIVER_AGGRESSIVENESS */
+    X(PN_AGGRESSIVE, 0x82dd4100, 0xa43eef28)  /* SET_DRIVER_AGGRESSIVENESS */ \
+    X(PN_CLEAR_TASKS, 0x82de6500, 0x6b24257f) /* CLEAR_PED_TASKS (el conductor se queda sentado, sin orden) */
 
 #define PAS_ADDRESS(name, address, hash) static const uint32_t name = address;
 PAS_NATIVES(PAS_ADDRESS)
@@ -43,7 +44,7 @@ enum {
     PAS_SPAWN_M = 250,        // cuántos metros atrás sale el bus
     PAS_LOAD_MS = 10000,      // tiempo para cargar los modelos
     PAS_COME_MS = 180000,     // tiempo para que llegue
-    PAS_WAIT_MS = 45000,      // cuánto te espera en el paradero
+    PAS_WAIT_MS = 45000,      // cuánto te espera en el paradero estando tú a más de 30 m
     PAS_DOORS_MS = 7000,      // cuánto para en cada paradero con el pasajero adentro
     PAS_ENTER_MS = 7000,      // si no logra subirse caminando, se le sienta directo
     PAS_STUCK_MS = 15000,     // sin moverse: se le repite la orden
@@ -305,6 +306,9 @@ static bool pas_arrived(void)
 
 static void pas_halt(uint32_t time)
 {
+    // Prueba 4: se le quita la orden de manejar. Antes la seguía teniendo y, al acabarse el frenazo, arrancaba
+    // otra vez a buscar el punto exacto del paradero (justo cuando ibas llegando).
+    CALL(PN_CLEAR_TASKS, pas.driver);
     CALL(PN_HALT, pas.bus, bits(3.0f), 3, 0);
     pas_doors(true);
     pas.since = time;
@@ -412,7 +416,8 @@ static void pas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
             break;
         }
         const uint32_t d = bus_m;
-        if (time - pas.since > PAS_WAIT_MS || d > 120u) { pas_end(time, "El SITP se cansó de esperar y se fue."); return; }
+        if (d <= 30u) pas.since = time;  // estás cerca: te sigue esperando
+        if (time - pas.since > PAS_WAIT_MS) { pas_end(time, "El SITP se cansó de esperar y se fue."); return; }
         if (d > PAS_BOARD_NEAR_M || car || !free_play) { pas.y_since = 0; break; }
         if ((int32_t)(time - pas.help_at) >= 0) {
             pas_help("Mantén Y: subirte al SITP ($25)", false);
