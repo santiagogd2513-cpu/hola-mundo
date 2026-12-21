@@ -9,3 +9,14 @@ archivo se comprueba: tiene que quedar con su tamaño exacto).
 **Paso 2 (pendiente):** convertir a Games on Demand (GOD) para instalar en la consola con Aurora.
 
 El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado y comprimido.
+
+## Novedades de la 0.2
+
+- **ISO → GOD**: después de abrir la ISO, «Convertir a GOD…» crea `<TitleID>/00007000/<MediaID>` y
+  `<MediaID>.data/Data0000…` en la carpeta que elijas (como Iso2God de PC). Se copia la carpeta del Title ID a
+  `Content/0000000000000000/` del disco de la consola.
+- **Carpeta → ISO**: eliges la carpeta del juego (la del default.xex) y arma una ISO reconstruida (XISO), la que
+  aceptan los emuladores, FSD y Aurora. Al final la vuelve a abrir para comprobarla.
+- **GOD → ISO**: eliges la carpeta del juego GOD, junta los trozos Data, comprueba el SHA-1 de cada bloque y saca
+  una ISO reconstruida.
+- La ISO que sale no es copia exacta del disco: no lleva la parte de video ni la protección del disco.

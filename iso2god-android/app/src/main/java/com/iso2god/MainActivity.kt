@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -76,7 +77,23 @@ private fun Screen(vm: MainViewModel) {
     val pickDir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.extractTo(uri)
     }
+    val pickGodDest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.isoToGod(uri)
+    }
+    val pickGameFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.pickFolder(uri)
+    }
+    val saveFolderIso = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) vm.folderToIso(uri)
+    }
+    val pickGod = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.pickGodFolder(uri)
+    }
+    val saveGodIso = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        if (uri != null) vm.godToIso(uri)
+    }
     val rep = vm.report
+    val idle = !vm.working && !vm.busy
     LazyColumn(
         Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -84,60 +101,196 @@ private fun Screen(vm: MainViewModel) {
         item {
             Spacer(Modifier.height(8.dp))
             Text("ISO 2 GOD", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Green)
-            Text("Paso 1: abrir la ISO, ver qué juego es y extraerla", color = Low)
         }
         item {
-            Button(
-                onClick = { pickIso.launch(arrayOf("*/*")) },
-                enabled = !vm.working && !vm.busy,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black),
-            ) { Text("Elegir ISO", fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ModeButton("ISO", vm.mode == MainViewModel.Mode.ISO, idle, Modifier.weight(1f)) { vm.mode = MainViewModel.Mode.ISO }
+                ModeButton("Carpeta → ISO", vm.mode == MainViewModel.Mode.FOLDER, idle, Modifier.weight(1f)) { vm.mode = MainViewModel.Mode.FOLDER }
+                ModeButton("GOD → ISO", vm.mode == MainViewModel.Mode.GOD, idle, Modifier.weight(1f)) { vm.mode = MainViewModel.Mode.GOD }
+            }
         }
-        vm.isoName?.let { name -> item { Text(name, color = Color.White, fontWeight = FontWeight.Medium) } }
+        when (vm.mode) {
+            MainViewModel.Mode.ISO -> {
+                item { Text("Abre una ISO: dice qué juego es, la extrae a una carpeta o la convierte a GOD.", color = Low) }
+                item {
+                    BigButton("Elegir ISO", idle) { pickIso.launch(arrayOf("*/*")) }
+                }
+                vm.isoName?.let { name -> item { Text(name, color = Color.White, fontWeight = FontWeight.Medium) } }
+            }
+            MainViewModel.Mode.FOLDER -> {
+                item {
+                    Text(
+                        "Elige la carpeta del juego (la que tiene el default.xex adentro) y se arma una ISO con todo lo que hay en ella.",
+                        color = Low,
+                    )
+                }
+                item { BigButton("Elegir carpeta del juego", idle) { pickGameFolder.launch(null) } }
+            }
+            MainViewModel.Mode.GOD -> {
+                item {
+                    Text(
+                        "Elige la carpeta del juego GOD: puede ser la del Title ID, la 00007000 o la que termina en .data. " +
+                            "Se juntan los trozos Data, se comprueba cada bloque y sale una ISO.",
+                        color = Low,
+                    )
+                }
+                item { BigButton("Elegir carpeta GOD", idle) { pickGod.launch(null) } }
+            }
+        }
         if (vm.busy) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.padding(end = 12.dp), color = Green)
-                Text("Leyendo la ISO…", color = Low)
+                Text("Leyendo…", color = Low)
             }
         }
         vm.error?.let { e -> item { Text(e, color = Bad, fontWeight = FontWeight.SemiBold) } }
-        if (rep != null) {
-            item { InfoCard(rep) }
-            item {
-                if (vm.working) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        val f = if (vm.total > 0) vm.done.toFloat() / vm.total else 0f
-                        LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth(), color = Green)
-                        Text("${(f * 100).toInt()} %  ·  ${Units.size(vm.done)} de ${Units.size(vm.total)}", color = Color.White)
-                        Text(vm.current, color = Low, fontSize = 13.sp)
-                        Text("No cierres la app mientras extrae.", color = Warn, fontSize = 13.sp)
-                        OutlinedButton(onClick = { vm.cancelWork() }) { Text("Cancelar", color = Bad) }
+        if (vm.working) item { Progress(vm) }
+        vm.result?.let { r -> item { Text(r, color = Green, fontWeight = FontWeight.SemiBold) } }
+
+        when (vm.mode) {
+            MainViewModel.Mode.ISO -> if (rep != null) {
+                item { InfoCard(rep) }
+                if (!vm.working) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BigButton("Extraer a una carpeta…", idle) { pickDir.launch(null) }
+                            Text(
+                                "Necesitas ${Units.size(rep.volume.totalBytes)} libres. Se crea una carpeta nueva dentro de la que elijas.",
+                                color = Low, fontSize = 13.sp,
+                            )
+                        }
                     }
-                } else {
-                    Button(
-                        onClick = { pickDir.launch(null) },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black),
-                    ) { Text("Extraer a una carpeta…", fontWeight = FontWeight.Bold) }
-                    Text(
-                        "Necesitas ${Units.size(rep.volume.totalBytes)} libres. Se crea una carpeta nueva dentro de la que elijas.",
-                        color = Low, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp),
-                    )
+                    if (rep.xex != null) item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(
+                                value = vm.godTitle,
+                                onValueChange = { vm.godTitle = it.take(63) },
+                                label = { Text("Nombre del juego en el GOD") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            BigButton("Convertir a GOD…", idle) { pickGodDest.launch(null) }
+                            Text(
+                                "Elige dónde guardarlo: se crea la carpeta ${rep.xex.titleIdHex}/00007000 con el juego adentro. " +
+                                    "Necesitas ${Units.size(com.iso2god.core.God.usedSize(rep.volume))} libres.",
+                                color = Low, fontSize = 13.sp,
+                            )
+                        }
+                    }
+                }
+                item { Text("Archivos (${rep.volume.files.size})", color = Green, fontWeight = FontWeight.SemiBold) }
+                items(rep.volume.entries) { e ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                        Text(if (e.isDir) "📁" else "📄", modifier = Modifier.width(28.dp))
+                        // nombre completo, sin cortarlo
+                        Text(e.path, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        if (!e.isDir) Text(Units.size(e.size), color = Low, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
                 }
             }
-            vm.result?.let { r -> item { Text(r, color = Green, fontWeight = FontWeight.SemiBold) } }
-            item { Text("Archivos (${rep.volume.files.size})", color = Green, fontWeight = FontWeight.SemiBold) }
-            items(rep.volume.entries) { e ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                    Text(if (e.isDir) "📁" else "📄", modifier = Modifier.width(28.dp))
-                    // nombre completo, sin cortarlo
-                    Text(e.path, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                    if (!e.isDir) Text(Units.size(e.size), color = Low, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+            MainViewModel.Mode.FOLDER -> vm.folder?.let { f ->
+                item {
+                    InfoBox {
+                        Line("Carpeta", f.name)
+                        f.xex?.let { x ->
+                            Line("Title ID", x.titleIdHex, mono = true)
+                            Line("Media ID", x.mediaIdHex, mono = true)
+                            Line("Versión", x.versionText)
+                            if (x.discCount > 0) Line("Disco", "${x.discNumber} de ${x.discCount}")
+                        }
+                        Line("Archivos", "${f.plan.fileCount} (${Units.size(f.plan.dataBytes)})")
+                        Line("ISO quedará de", Units.size(f.plan.imageBytes))
+                        f.warning?.let { Text("⚠ $it", color = Warn, fontSize = 14.sp) }
+                    }
+                }
+                if (!vm.working) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BigButton("Crear ISO…", idle) { saveFolderIso.launch(vm.suggestedIsoName()) }
+                        Text("Necesitas ${Units.size(f.plan.imageBytes)} libres. Al final se vuelve a abrir la ISO para comprobarla.", color = Low, fontSize = 13.sp)
+                    }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            MainViewModel.Mode.GOD -> {
+                if (vm.gods.size > 1) {
+                    item { Text("Hay ${vm.gods.size} juegos GOD aquí. Toca el que quieres:", color = Color.White) }
+                    items(vm.gods) { g ->
+                        OutlinedButton(onClick = { vm.god = g }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
+                            Text((if (vm.god === g) "✓ " else "") + g.label + "  (${g.parts.size} trozos)", color = if (vm.god === g) Green else Color.White)
+                        }
+                    }
+                }
+                vm.god?.let { g ->
+                    item {
+                        InfoBox {
+                            Line("Juego", g.label)
+                            g.info?.let { i ->
+                                Line("Title ID", i.titleIdHex, mono = true)
+                                Line("Media ID", i.mediaIdHex, mono = true)
+                                if (i.discCount > 0) Line("Disco", "${i.discNumber} de ${i.discCount}")
+                            }
+                            Line("Trozos Data", "${g.parts.size} (${Units.size(g.parts.sumOf { it.size })})")
+                            g.warning?.let { Text("⚠ $it", color = Warn, fontSize = 14.sp) }
+                        }
+                    }
+                    if (!vm.working) item {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            BigButton("Crear ISO…", idle) { saveGodIso.launch(vm.suggestedGodIsoName()) }
+                            Text("Necesitas unos ${Units.size(g.parts.sumOf { it.size })} libres.", color = Low, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
         }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun ModeButton(text: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    if (selected) {
+        Button(
+            onClick = onClick, enabled = enabled, modifier = modifier,
+            colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        ) { Text(text, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+    } else {
+        OutlinedButton(
+            onClick = onClick, enabled = enabled, modifier = modifier,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+        ) { Text(text, fontSize = 13.sp, color = Color.White) }
+    }
+}
+
+@Composable
+private fun BigButton(text: String, enabled: Boolean, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = Green, contentColor = Color.Black),
+    ) { Text(text, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
+}
+
+@Composable
+private fun Progress(vm: MainViewModel) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val f = if (vm.total > 0) (vm.done.toFloat() / vm.total).coerceIn(0f, 1f) else 0f
+        LinearProgressIndicator(progress = { f }, modifier = Modifier.fillMaxWidth(), color = Green)
+        Text("${(f * 100).toInt()} %  ·  ${Units.size(vm.done)} de ${Units.size(vm.total)}", color = Color.White)
+        Text(vm.current, color = Low, fontSize = 13.sp)
+        Text("No cierres la app mientras trabaja.", color = Warn, fontSize = 13.sp)
+        OutlinedButton(onClick = { vm.cancelWork() }) { Text("Cancelar", color = Bad) }
+    }
+}
+
+@Composable
+private fun InfoBox(content: @Composable () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = CardBg),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { content() }
     }
 }
 

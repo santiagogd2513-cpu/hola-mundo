@@ -17,6 +17,8 @@ object Xex {
         val baseVersion: Long,
         val discNumber: Int,
         val discCount: Int,
+        val platform: Int = 0,
+        val executableType: Int = 0,
     ) {
         val titleIdHex: String get() = "%08X".format(titleId)
         val mediaIdHex: String get() = "%08X".format(mediaId)
@@ -47,6 +49,8 @@ object Xex {
                     version = be32(head, p + 4),
                     baseVersion = be32(head, p + 8),
                     titleId = be32(head, p + 12),
+                    platform = head[p + 16].toInt() and 0xFF,
+                    executableType = head[p + 17].toInt() and 0xFF,
                     discNumber = head[p + 18].toInt() and 0xFF,
                     discCount = head[p + 19].toInt() and 0xFF,
                 )

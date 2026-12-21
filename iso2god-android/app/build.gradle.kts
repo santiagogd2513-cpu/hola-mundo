@@ -8,7 +8,7 @@ plugins {
 
 // Número de compilación: se puede fijar desde CI con -PbuildNumber=N
 val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-val appVersion = "0.1"
+val appVersion = "0.2"
 
 android {
     namespace = "com.iso2god"
