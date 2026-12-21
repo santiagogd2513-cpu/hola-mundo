@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.4 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.5 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;
@@ -13,6 +13,7 @@
  * El carro (carro.h): RB + cruceta (direccionales y ventana), B sostenida (menú rojo), Y sostenida al bajarse
  * (motor prendido) y el carro interactivo a pie (Y sostenida junto a una puerta: solo la abre).
  * V1.4: GPS hablado (gps.h, opción del menú rojo) y la cámara en primera persona fija al asiento mientras andas.
+ * V1.5: primera persona: la cámara acompaña la cabeza con tope, trenes, y a pie ya no se ve el pelo al voltear.
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H

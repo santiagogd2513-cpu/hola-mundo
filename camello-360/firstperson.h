@@ -12,6 +12,12 @@
  * V1.4: en el vehículo la cámara ya no sigue la cabeza mientras andas. Al acelerar o frenar el juego tira la cabeza
  * (y el hueso llega un cuadro tarde), y la cámara se iba muy para atrás. Ahora la posición de la cabeza se aprende con
  * el carro quieto o casi quieto (menos de ~7 km/h) y en marcha la cámara se queda fija en ese asiento.
+ * V1.5: en marcha la cámara vuelve a acompañar la cabeza, pero con cuidado: de lado y de arriba/abajo la sigue
+ * suavizada (hasta 6 cm), y de adelante/atrás solo hacia adelante (hasta 10 cm; nunca para atrás, que era el salto).
+ * Así la cabeza ya no se sale de la cámara. Además la cámara va 3 cm más adelante de los ojos y el recorte cercano
+ * es un poco mayor en el vehículo. En los trenes (la locomotora es larguísima) el chequeo acepta hasta 16 m.
+ * A pie, el empujoncito hacia los ojos va hacia donde miras (antes iba hacia el frente del cuerpo): al voltear la
+ * cámara 180° ya no se ve el pelo.
  *
  * Hacia dónde mira:
  * - A pie: hacia donde mira la cámara del juego (stick derecho, apuntar: todo igual que siempre).
@@ -29,10 +35,10 @@ enum { FP_HOLD_MS = 1000, FP_HEAD_BONE = 31086 };  // SKEL_Head
 typedef struct { uint8_t fov; int16_t forward, up, tilt; } FpStyle;
 static const FpStyle fp_foot = {55, 110, 60, 0};
 static const FpStyle fp_styles[] = {
-    {62, 110, 60, -2 * 16},  // 0 normal (sedanes, compactos, SUV, musculosos...)
-    {68, 110, 50, -1 * 16},  // 1 superdeportivos y deportivos: más campo, más bajito
-    {70, 110, 60, -3 * 16},  // 2 motos y bicis: el campo más abierto
-    {60, 110, 70, -4 * 16},  // 3 furgones, camiones, buses: más alto, mira más a la carretera
+    {62, 140, 60, -2 * 16},  // 0 normal (sedanes, compactos, SUV, musculosos...)
+    {68, 140, 50, -1 * 16},  // 1 superdeportivos y deportivos: más campo, más bajito
+    {70, 140, 60, -3 * 16},  // 2 motos y bicis: el campo más abierto
+    {60, 140, 70, -4 * 16},  // 3 furgones, camiones, buses, trenes: más alto, mira más a la carretera
 };
 
 static unsigned fp_style_of(uint32_t car)
@@ -40,7 +46,7 @@ static unsigned fp_style_of(uint32_t car)
     switch (CALL(DN_CLASS, car)) {
     case 6: case 7: return 1;
     case 8: case 13: return 2;
-    case 10: case 11: case 12: case 17: case 20: return 3;
+    case 10: case 11: case 12: case 17: case 20: case 21: return 3;  // 21: trenes
     default: return 0;
     }
 }
@@ -53,7 +59,27 @@ static struct {
     uint32_t seat_car;             // V1.4: el asiento aprendido (cabeza en coordenadas del carro, mm)
     int32_t seat_x, seat_y, seat_z;
     bool seat_ok, seat_still;      // seat_still: aprendido con el carro quieto (si no, es provisional)
+    int32_t cam_x, cam_y, cam_z;   // V1.5: lo que la cámara le sigue a la cabeza (mm, desde el asiento)
 } fp;
+
+/* Seno en milésimas (1024 = 1), por grados enteros. Sin coma flotante. */
+static int32_t fp_sine(int32_t degrees)
+{
+    static const int16_t quarter[91] = {
+        0, 18, 36, 54, 71, 89, 107, 125, 143, 160, 178, 195, 213, 230, 248, 265, 282, 299, 316, 333, 350, 367, 384,
+        400, 416, 433, 449, 465, 481, 496, 512, 527, 543, 558, 573, 587, 602, 616, 630, 644, 658, 672, 685, 698, 711,
+        724, 737, 749, 761, 773, 784, 796, 807, 818, 828, 839, 849, 859, 868, 878, 887, 896, 904, 912, 920, 928, 935,
+        943, 949, 956, 962, 968, 974, 979, 984, 989, 994, 998, 1002, 1005, 1008, 1011, 1014, 1016, 1018, 1020, 1022,
+        1023, 1023, 1024, 1024,
+    };
+    int32_t a = (degrees % 360 + 360) % 360;
+    const bool negative = a >= 180;
+    if (negative) a -= 180;
+    const int32_t r = quarter[a > 90 ? 180 - a : a];
+    return negative ? -r : r;
+}
+
+static int32_t fp_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* Bits de float + dieciseisavos de grado (sin coma flotante). */
 static uint32_t fp_add_sixteenths(uint32_t raw, int32_t sixteenths)
@@ -109,20 +135,23 @@ static void fp_reset(void)
 }
 
 /* Pega la cámara a los ojos: la cabeza en coordenadas de `base` (el personaje o el carro) + el empujoncito. */
-static void fp_place(uint32_t ped, uint32_t base, const FpStyle *st, bool in_car)
+static void fp_place(uint32_t ped, uint32_t base, const FpStyle *st, bool in_car, int32_t look_degrees)
 {
     const int32_t head = (int32_t)CALL(FN_PED_BONE, ped, FP_HEAD_BONE);
     if (head > 0) {
         const DamageVec world = DVEC(DN_BONE_POSITION, ped, (uint32_t)head);
         const DamageVec local = DVEC(DN_WORLD_TO_LOCAL, base, world.x, world.y, world.z);
         int32_t x = fp_mm(local.x), y = fp_mm(local.y), z = fp_mm(local.z);
-        // Sano: la cabeza a menos de 4 m del centro (en un bus el conductor va lejos del centro) y no debajo del piso.
-        if (fp_abs(x) < 4096 && fp_abs(y) < 4096 && z > -1024 && z < 4096 && (x | y | z)) {
+        // Sano: la cabeza cerca del centro (4 m a pie; 16 m en vehículos: en un bus o una locomotora el conductor va
+        // lejos del centro) y no debajo del piso.
+        const int32_t reach = in_car ? 16384 : 4096;
+        if (fp_abs(x) < reach && fp_abs(y) < reach && z > -1024 && z < 4096 && (x | y | z)) {
             if (in_car) {
                 // V1.4: aprender el asiento con el carro quieto; en marcha, quedarse con lo aprendido.
                 if (fp.seat_car != base) {
                     fp.seat_car = base;
                     fp.seat_ok = fp.seat_still = false;
+                    fp.cam_x = fp.cam_y = fp.cam_z = 0;
                 }
                 const bool still = fuel_fixed(CALL(CN_SPEED, base)) < 2 * 16;  // < 2 m/s
                 if (!fp.seat_ok || (still && !fp.seat_still)) {
@@ -135,9 +164,21 @@ static void fp_place(uint32_t ped, uint32_t base, const FpStyle *st, bool in_car
                     fp.seat_y += (y - fp.seat_y) / 8;
                     fp.seat_z += (z - fp.seat_z) / 8;
                 }
-                x = fp.seat_x; y = fp.seat_y; z = fp.seat_z;
+                // V1.5: lo que la cámara acompaña a la cabeza, suavizado (un tercio por cuadro) y con tope.
+                const int32_t want_x = fp_clamp(x - fp.seat_x, -60, 60);
+                const int32_t want_y = fp_clamp(y - fp.seat_y, 0, 100);  // solo hacia adelante
+                const int32_t want_z = fp_clamp(z - fp.seat_z, -60, 60);
+                fp.cam_x += (want_x - fp.cam_x) / 3;
+                fp.cam_y += (want_y - fp.cam_y) / 3;
+                fp.cam_z += (want_z - fp.cam_z) / 3;
+                x = fp.seat_x + fp.cam_x; y = fp.seat_y + fp.cam_y; z = fp.seat_z + fp.cam_z;
+                CALL(CN_CAM_ATTACH, fp.cam, base, fp_from_mm(x), fp_from_mm(y + st->forward), fp_from_mm(z + st->up), 1);
+                return;
             }
-            CALL(CN_CAM_ATTACH, fp.cam, base, fp_from_mm(x), fp_from_mm(y + st->forward), fp_from_mm(z + st->up), 1);
+            // V1.5: a pie, hacia los ojos en la dirección en que miras (forward en el eje de la mirada).
+            const int32_t fx = -fp_sine(look_degrees) * st->forward / 1024;
+            const int32_t fy = fp_sine(look_degrees + 90) * st->forward / 1024;
+            CALL(CN_CAM_ATTACH, fp.cam, base, fp_from_mm(x + fx), fp_from_mm(y + fy), fp_from_mm(z + st->up), 1);
             return;
         }
     }
@@ -194,21 +235,24 @@ static void fp_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons,
     const FpStyle *st = car ? &fp_styles[style] : &fp_foot;
     if (mode != fp.mode || ped != fp.ped) {
         CALL(CN_CAM_FOV, fp.cam, fuel_int_f(st->fov));
-        CALL(CN_CAM_NEAR, fp.cam, bits(.17f));
+        CALL(CN_CAM_NEAR, fp.cam, car ? bits(.21f) : bits(.17f));
         CALL(CN_CAM_ACTIVE, fp.cam, 1);
         CALL(CN_CAM_RENDER, 1, 0, 0, 1, 0);
         fp.mode = mode;
         fp.ped = ped;
         fp.look_yaw = fp.look_pitch = 0;
     }
-    fp_place(ped, car ? car : ped, st, car != 0);
-
     uint32_t rot[4] = {0};
     if (!car) {
         invoke_with_result(CN_GAMEPLAY_ROT, (uint32_t[]){2}, 1, rot);
+        // Hacia dónde miras, en grados, respecto al frente del cuerpo.
+        uint32_t body[4] = {0};
+        invoke_with_result(CN_ENTITY_ROT, (uint32_t[]){ped, 2}, 2, body);
+        fp_place(ped, ped, st, false, (fuel_fixed(rot[2]) - fuel_fixed(body[2])) / 16);
         CALL(CN_CAM_ROT, fp.cam, rot[0], rot[1], rot[2], 2);
         return;
     }
+    fp_place(ped, car, st, true, 0);
     // En el carro: la rotación del carro en este mismo cuadro + hacia dónde voltea la cabeza.
     int32_t want_yaw = -fp_stick(rx, 130 * 16);  // stick a la derecha = mirar a la derecha
     int32_t want_pitch = fp_stick(ry, 45 * 16);
