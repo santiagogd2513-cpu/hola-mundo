@@ -98,6 +98,9 @@ object FileLook {
         if (item.isDir) BD.Violet else byExt[item.extension]?.second ?: BD.TextLow
 }
 
+/** Nombres de archivos y carpetas: completos, hasta 20 renglones (antes se cortaban con «…»). */
+const val NAME_LINES = 20
+
 /** Una fila de la lista: icono o miniatura, nombre y datos debajo. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -178,7 +181,7 @@ fun FileRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     appLabel ?: item.name,
-                    maxLines = 1,
+                    maxLines = NAME_LINES,
                     overflow = TextOverflow.Ellipsis,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.weight(1f, fill = false),
@@ -199,7 +202,7 @@ fun FileRow(
                     style = MaterialTheme.typography.bodySmall,
                     fontSize = 12.sp,
                     color = BD.Cyan,
-                    maxLines = 1,
+                    maxLines = NAME_LINES,
                     overflow = TextOverflow.Ellipsis,
                 )
             } else {

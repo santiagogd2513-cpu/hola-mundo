@@ -732,7 +732,8 @@ private fun EntryRow(e: RpfEntry, showPath: Boolean, marked: Boolean, onClick: (
         Text(if (marked) "☑️" else iconFor(e), fontSize = 24.sp, modifier = Modifier.size(32.dp))
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(e.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+            // nombre completo, hasta 20 renglones (antes se cortaba con «…»)
+            Text(e.name, maxLines = 20, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
             val sub = when (e) {
                 is RpfDirectory -> "${e.children.size} elementos"
                 is RpfFileEntry -> buildString {
@@ -746,7 +747,7 @@ private fun EntryRow(e: RpfEntry, showPath: Boolean, marked: Boolean, onClick: (
             Text(
                 if (showPath) "${e.path} · $sub" else sub,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                maxLines = if (showPath) 20 else 1,
                 overflow = TextOverflow.Ellipsis,
                 color = if (e is RpfFileEntry && e.isImported) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
             )
