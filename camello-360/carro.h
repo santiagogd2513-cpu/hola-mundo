@@ -19,6 +19,7 @@ enum {
     CX_ROW_ALL_DOORS = 0, CX_ROW_DOOR = 1, CX_ROW_WIN_DOWN = CX_ROW_DOOR + CX_DOORS, CX_ROW_WIN_UP,
     CX_ROW_WINDOW, CX_ROW_GPS = CX_ROW_WINDOW + CX_WINDOWS,  // V1.4: GPS hablado sí/no
     CX_ROW_METRO,                                            // V1.6: el metro
+    CX_ROW_METRO_PHYSICS,                                    // V1.9: físicas del juego para el metro
     CX_ROW_FUEL,                                             // V1.7: ruta a la gasolinera más cercana
     CX_ROWS,
 };
@@ -338,6 +339,8 @@ static void cx_menu_input(uint32_t time, uint16_t buttons, uint16_t pressed, uin
     } else if (r == CX_ROW_METRO) {
         cx_close_menu();
         metro_toggle(time);
+    } else if (r == CX_ROW_METRO_PHYSICS) {
+        metro_physics_toggle();
     } else if (r == CX_ROW_FUEL) {
         cx_close_menu();
         cx_nearest_fuel();
@@ -355,6 +358,7 @@ static const char *cx_row_name(unsigned r)
     if (r == CX_ROW_WIN_UP) return "Subir todas las ventanas";
     if (r == CX_ROW_GPS) return "GPS hablado";
     if (r == CX_ROW_METRO) return metro_alive() ? "Metro: borrarlo" : "Metro";
+    if (r == CX_ROW_METRO_PHYSICS) return "Metro: físicas del juego";
     if (r == CX_ROW_FUEL) return "Gasolinera más cercana";
     return cx_window_names[r - CX_ROW_WINDOW];
 }
@@ -386,6 +390,7 @@ static void cx_draw_menu(uint32_t time, uint32_t car)
     if (r >= CX_ROW_DOOR && r < CX_ROW_WIN_DOWN) state = cx_door_open(car, r - CX_ROW_DOOR) ? "Ahora: abierta" : "Ahora: cerrada";
     else if (r == CX_ROW_GPS) state = gps.enabled ? "Ahora: prendido" : "Ahora: apagado";
     else if (r == CX_ROW_METRO) state = metro_alive() ? "A: borrar el metro" : "A: sacarlo en el andén más cercano";
+    else if (r == CX_ROW_METRO_PHYSICS) state = metro_game_physics ? "Ahora: sí (acelera con tu handling)" : "Ahora: no";
     else if (r == CX_ROW_FUEL) state = "A: ponerle la ruta en el mapa";
     else if (r >= CX_ROW_WINDOW && r < CX_ROW_GPS) state = cx_window_is_down(car, r - CX_ROW_WINDOW) ? "Ahora: abajo" : "Ahora: arriba";
     job_text(bits(.018f), bits(.440f), bits(.30f), state, 255, 150, 150);

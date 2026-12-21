@@ -96,7 +96,8 @@ enum MetroPhase { MP_DRIVE, MP_DOORS };
 
 static struct {
     uint32_t train, load_started, last_time, check_at, status_until;
-    int speed;                   // cm/s; negativa = reversa
+    int speed;                   // cm/s; negativa = reversa (con game_physics: la real del tren)
+    int target;                  // V1.9: la meta en cm/s (solo con game_physics)
     bool pending, y_down;
     int8_t step;                 // paso de la locomotora (-1: no se pudo leer)
     uint8_t station;             // andén más cercano (sin ruta)
@@ -116,6 +117,7 @@ static struct {
     int32_t cal_from;
 } metro;
 
+static bool metro_game_physics;  // V1.9: «Físicas del juego» (no se borra al borrar el metro)
 static bool metro_verified;  // las direcciones de arriba coinciden con este juego (si no, la fila no hace nada)
 static uint32_t metro_dir_param = 1;  // el 5.º dato de CREATE_MISSION_TRAIN que hace avanzar en el orden de la vía
 
@@ -274,6 +276,7 @@ static int32_t metro_progress(void)
 static void metro_set_speed(int speed)
 {
     metro.speed = speed;
+    metro.target = speed;
     CALL(MN_TRAIN_SPEED, metro.train, metro_cm_bits(speed));
     CALL(MN_TRAIN_CRUISE, metro.train, metro_cm_bits(speed));
 }
@@ -487,10 +490,39 @@ static bool metro_near(uint32_t ped)
 
 /* ---------------------------------------------------------------- manejarlo */
 
+/* V1.9, «Físicas del juego»: RT sube la meta y LT la baja (por debajo de 0, reversa). Solo se le da al juego la
+ * velocidad de crucero: el metro acelera y frena solo hacia ella, con su handling (el del mod de físicas).
+ * metro.speed queda con la velocidad real (para el andén, las puertas y la pantalla). */
+static void metro_drive_game(int dt, int rt, int lt)
+{
+    const int rate = 560 * dt / 1000;  // la meta cambia ~20 km/h por segundo a fondo
+    int target = metro.target + rt * rate / 255 - lt * rate / 255;
+    if (target > METRO_TOP) target = METRO_TOP;
+    if (target < -1000) target = -1000;
+    if (target > -30 && target < 30 && !rt && !lt) target = 0;
+    metro.target = target;
+    CALL(MN_TRAIN_CRUISE, metro.train, metro_cm_bits(target));
+    int real = fuel_fixed(CALL(CN_SPEED, metro.train)) * 100 / 16;  // dieciseisavos de m/s -> cm/s
+    if (real < 30) real = 0;
+    metro.speed = target < 0 || (target == 0 && metro.speed < 0) ? -real : real;
+}
+
+/* V1.9: cambia de modo sin frenazos: la meta arranca en la velocidad que lleva el metro. */
+static void metro_physics_toggle(void)
+{
+    metro_game_physics = !metro_game_physics;
+    metro.target = metro.speed;
+    if (!metro_game_physics && metro_alive()) metro_set_speed(metro.speed);
+}
+
 static void metro_drive(uint32_t time, int rt, int lt)
 {
     int dt = (int)(time - metro.last_time);
     if (dt <= 0 || dt > 100) dt = 16;
+    if (metro_game_physics) {
+        metro_drive_game(dt, rt, lt);
+        return;
+    }
     const int push = 350 * dt / 1000, brake = 700 * dt / 1000;  // cm/s por fotograma con el gatillo a fondo
     int speed = metro.speed;
     if (speed >= 0) {
@@ -689,6 +721,15 @@ static void metro_draw_menu(uint32_t time)
 
 /* ---------------------------------------------------------------- en pantalla */
 
+/* V1.9: con «Físicas del juego» también se ve la meta. */
+static void metro_append_goal(char *s, unsigned *n, unsigned size)
+{
+    if (!metro_game_physics) return;
+    job_append(s, n, size, " (meta ");
+    job_append_number(s, n, size, (unsigned)((metro.target < 0 ? -metro.target : metro.target) * 36 / 1000));
+    job_append(s, n, size, ")");
+}
+
 static void metro_draw(uint32_t time)
 {
     char a[96], b[96];
@@ -707,6 +748,7 @@ static void metro_draw(uint32_t time)
         job_append(a, &na, sizeof a, "   ");
         job_append_number(a, &na, sizeof a, (unsigned)kmh);
         job_append(a, &na, sizeof a, " km/h");
+        metro_append_goal(a, &na, sizeof a);
         if (metro.phase == MP_DOORS) {
             job_append(b, &nb, sizeof b, "Puertas abiertas: subiendo y bajando gente");
         } else {
@@ -724,7 +766,9 @@ static void metro_draw(uint32_t time)
     } else {
         job_append(a, &na, sizeof a, "Metro: ");
         job_append_number(a, &na, sizeof a, (unsigned)kmh);
-        job_append(a, &na, sizeof a, metro.speed < 0 ? " km/h en reversa   " : " km/h   ");
+        job_append(a, &na, sizeof a, metro.speed < 0 ? " km/h en reversa" : " km/h");
+        metro_append_goal(a, &na, sizeof a);
+        job_append(a, &na, sizeof a, "   ");
         job_append(a, &na, sizeof a, metro_names[metro_stops[metro.station].name]);
         job_append(a, &na, sizeof a, " a ");
         job_append_number(a, &na, sizeof a, metro.station_m);

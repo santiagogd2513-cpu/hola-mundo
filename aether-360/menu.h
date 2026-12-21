@@ -517,6 +517,10 @@ static void menu_input(uint32_t time, uint16_t buttons)
         trains.crazy = !trains.crazy;
         return;
     }
+    if (menu.page == TRAINS && menu.row == TRAIN_ROW_PHYSICS && adjust) {  // V2.18
+        train_physics_toggle();
+        return;
+    }
     if (menu.page == TRAFFIC && menu.row == 5 && adjust) {  // V2.13
         chaos.traffic_push = (uint8_t)((chaos.traffic_push + 3 + adjust) % 3);
         return;
@@ -668,6 +672,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
             train_request(menu.row, time);
             menu.open = false;  // sale montado: se cierra el menú
         } else if (menu.row == TRAIN_ROW_SPEED) trains.crazy = !trains.crazy;
+        else if (menu.row == TRAIN_ROW_PHYSICS) train_physics_toggle();  // V2.18
         else if (menu.row == TRAIN_ROW_BOARD) {
             train_board();
             if (train_alive()) menu.open = false;
@@ -962,6 +967,7 @@ static void draw_menu(uint32_t elapsed)
         case TRAINS:
             label = i < TRAIN_KINDS ? train_kinds[i].label : train_rows[i - TRAIN_KINDS];
             if (i == TRAIN_ROW_SPEED) value = trains.crazy ? "Loca" : "Normal";
+            if (i == TRAIN_ROW_PHYSICS) value = trains.game_physics ? "Sí" : "No";
             if (i == TRAIN_ROW_BOARD || i == TRAIN_ROW_DELETE) if (!train_alive()) value = "Sin tren";
             break;
         case TRAFFIC:
@@ -1034,6 +1040,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == TRAINS ? (trains.status ? trains.status :
                                               menu.row < TRAIN_KINDS ? "A: sacarlo en el riel más cercano y montarte" :
                                               menu.row == TRAIN_ROW_SPEED ? "Normal: carga 150 km/h, metro 240. Loca: 540 km/h" :
+                                              menu.row == TRAIN_ROW_PHYSICS ? "Sí: los gatillos ponen la meta y el tren acelera y frena con tu handling" :
                                               menu.row == TRAIN_ROW_BOARD ? "A: volver a la cabina" : "A: borrar el tren") :
                        menu.page == TRAFFIC && menu.row == 5 ? "Los carros empujan lo que tengan delante (a ti también)" :
                        menu.page == WORLD && menu.row == 3 ? (reveal.active ? "Revelando… A: pausar" :

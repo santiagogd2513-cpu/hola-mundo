@@ -1,5 +1,11 @@
 # Aether 360
 
+**Novedades de la V2.18:** en Vehículos → Trenes hay una opción nueva, **Físicas del juego** (No de fábrica). Con
+**Sí**, RT sube la meta de velocidad y LT la baja (por debajo de 0, reversa); el plugin solo le da al juego esa meta
+(velocidad de crucero) y el tren acelera y frena solo hacia ella, con el handling del juego (el de tu mod de físicas).
+En pantalla sale la velocidad real del tren y la meta. Con **No** todo funciona como en la V2.17. Sin probar en la
+consola: falta ver si en TU0 el tren usa el handling para llegar a la meta.
+
 **Novedades de la V2.17:** los trenes manejables (Vehículos → Trenes) en velocidad Normal ya no se quedan en
 108 km/h: el tren de carga llega a **150 km/h** y el metro a **240 km/h**. «Loca» sigue en 540 km/h y la reversa igual.
 

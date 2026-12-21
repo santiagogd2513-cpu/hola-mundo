@@ -31,9 +31,9 @@ static const struct { const char *label; uint8_t variation; } train_kinds[] = {
     {"Metro", 24},                    // dos vagones de metro
 };
 enum { TRAIN_KINDS = sizeof train_kinds / sizeof *train_kinds,
-       TRAIN_ROW_SPEED = TRAIN_KINDS, TRAIN_ROW_BOARD, TRAIN_ROW_DELETE, TRAIN_ROWS };
+       TRAIN_ROW_SPEED = TRAIN_KINDS, TRAIN_ROW_PHYSICS, TRAIN_ROW_BOARD, TRAIN_ROW_DELETE, TRAIN_ROWS };
 
-static const char *const train_rows[] = {"Velocidad máxima", "Subirte al tren", "Borrar el tren"};
+static const char *const train_rows[] = {"Velocidad máxima", "Físicas del juego", "Subirte al tren", "Borrar el tren"};
 
 static struct {
     uint32_t train, load_started, last_time;
@@ -42,6 +42,8 @@ static struct {
     bool crazy;           // velocidad máxima «Loca»
     bool metro;           // V2.17: el tren que salió es el metro (otra velocidad máxima)
     bool y_down;
+    bool game_physics;    // V2.18: los gatillos mueven la meta (crucero) y el juego acelera y frena con su handling
+    int target;           // V2.18: la meta en cm/s (solo con game_physics)
     const char *status;
 } trains;
 
@@ -63,6 +65,7 @@ static bool riding_train(uint32_t player)
 static void train_set_speed(int speed)
 {
     trains.speed = speed;
+    trains.target = speed;
     CALL(TRAIN_SPEED, trains.train, cm_bits(speed));
     CALL(TRAIN_CRUISE, trains.train, cm_bits(speed));
 }
@@ -136,6 +139,14 @@ static void train_spawn(uint32_t player)
     trains.status = "RT: acelerar  LT: frenar / reversa  Y: bajarte";
 }
 
+/* V2.18: cambia de modo sin frenazos: la meta arranca en la velocidad que lleva el tren. */
+static void train_physics_toggle(void)
+{
+    trains.game_physics = !trains.game_physics;
+    trains.target = trains.speed;
+    if (!trains.game_physics && train_alive()) train_set_speed(trains.speed);
+}
+
 static void train_board(void)
 {
     uint32_t player = CALL0(PLAYER_PED_ID);
@@ -146,6 +157,23 @@ static void train_board(void)
     if (!riding_train(player)) CALL(WARP_INTO, player, trains.train, UINT32_MAX);
 }
 
+/* V2.18, «Físicas del juego»: RT sube la meta y LT la baja (y, por debajo de 0, reversa). Solo se le da al juego la
+ * velocidad de crucero: el tren acelera y frena hacia ella solo, con su propio handling (inercia, motor y frenos del
+ * mod de físicas). En pantalla va la velocidad real del tren. */
+static void train_drive_game(int dt, int rt, int lt, int top)
+{
+    const int rate = (trains.crazy ? 2000 : 560) * dt / 1000;  // la meta cambia ~20 km/h por segundo a fondo
+    int target = trains.target + rt * rate / 255 - lt * rate / 255;
+    if (target > top) target = top;
+    if (target < (trains.crazy ? -5000 : -1000)) target = trains.crazy ? -5000 : -1000;
+    if (target > -30 && target < 30 && !rt && !lt) target = 0;
+    trains.target = target;
+    CALL(TRAIN_CRUISE, trains.train, cm_bits(target));
+    int real = bits_cm(CALL(ENTITY_SPEED, trains.train));
+    if (real < 30) real = 0;
+    trains.speed = target < 0 || (target == 0 && trains.speed < 0) ? -real : real;
+}
+
 static void train_drive(uint32_t time, const INPUT_GAMEPAD *pad)
 {
     int dt = (int)(time - trains.last_time);
@@ -153,6 +181,10 @@ static void train_drive(uint32_t time, const INPUT_GAMEPAD *pad)
     int rt = pad ? pad->right_trigger : 0, lt = pad ? pad->left_trigger : 0;
     // V2.17: Normal ya no es 108 km/h para los dos: carga 150 km/h y metro 240 km/h. Loca sigue en 540.
     int top = trains.crazy ? 15000 : trains.metro ? 6667 : 4167;
+    if (trains.game_physics) {
+        train_drive_game(dt, rt, lt, top);
+        return;
+    }
     int push = (trains.crazy ? 1500 : 350) * dt / 1000;  // cm/s ganados por fotograma con el gatillo a fondo
     int brake = (trains.crazy ? 2500 : 700) * dt / 1000;
     int speed = trains.speed;
@@ -192,13 +224,19 @@ static void train_tick(uint32_t time, const INPUT_GAMEPAD *pad, bool free_play)
         else train_drive(time, free_play ? pad : NULL);
         trains.y_down = y;
         if (free_play) {
-            char text[40] = "Tren: ", digits[14];
+            char text[64] = "Tren: ", digits[14];
             int kmh = (trains.speed < 0 ? -trains.speed : trains.speed) * 36 / 1000;
             number(digits, (unsigned)kmh, 1, "");
             const char *unit = trains.speed < 0 ? " km/h en reversa" : " km/h";
             unsigned n = 6;
             for (unsigned i = 0; digits[i]; ++i) text[n++] = digits[i];
             for (unsigned i = 0; unit[i] && n < sizeof text - 1; ++i) text[n++] = unit[i];
+            if (trains.game_physics) {  // V2.18: también la meta
+                static const char goal[] = "  meta ";
+                for (unsigned i = 0; goal[i] && n < sizeof text - 1; ++i) text[n++] = goal[i];
+                number(digits, (unsigned)((trains.target < 0 ? -trains.target : trains.target) * 36 / 1000), 1, "");
+                for (unsigned i = 0; digits[i] && n < sizeof text - 1; ++i) text[n++] = digits[i];
+            }
             text[n] = 0;
             caption(.07f, .86f, .40f, text, true);
             caption(.07f, .895f, .30f, "RT: acelerar  LT: frenar / reversa  Y: bajarte", false);

@@ -34,6 +34,10 @@ compartidos de Los Santos Zombi y Aether.
 - **Gasolinera más cercana (V1.7)**: fila del menú rojo. Pone el punto en el mapa (ruta morada) en la gasolinera más
   cercana; el GPS hablado la sigue. Los iconos de las gasolineras ahora se revisan cada 2 s y se vuelven a poner si el
   juego los borró (al cargar partida o al morir), que era por lo que no se veían.
+- **Metro: físicas del juego (V1.9, prueba)**: fila nueva del menú rojo (No de fábrica). Con **Sí**, RT sube la meta de
+  velocidad del metro y LT la baja (por debajo de 0, reversa); el juego acelera y frena solo hacia esa meta con su
+  handling (el de tu mod de físicas). En pantalla sale la velocidad real y la meta. Con **No** es como antes. Sin
+  probar en la consola.
 - **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
   aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
   paradero (va a 36 km/h; desde 150 m antes baja a 22 km/h y en los últimos 50 m a 11 km/h, para
