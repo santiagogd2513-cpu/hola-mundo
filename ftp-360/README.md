@@ -73,6 +73,13 @@ pasa por `VdSwap` en 300 ms, captura como la V1.7, sin congelar; `ftp.log` dice 
 Arreglado también: en la V1.7, con muy poca memoria, el BMP por franjas podía fallar porque las franjas se comían la
 memoria del pedazo con que se escribe el archivo; ahora ese pedazo se aparta primero.
 
+**V2.1: congela como Aurora (sin tocar el código del juego).** En la consola, la V1.9 sí encontró el atajo de
+`VdSwap` del GTA V, pero el código del juego no se deja escribir (protección 20) y no congelaba. Ahora hace lo que hace
+Nova, el plugin de Aurora (visto en su ejecutable, sin copiar su código): busca el hilo principal del juego
+(`F9000000`), recorre la lista de hilos de su proceso, los **suspende** (`KeSuspendThread`), espera 100 ms a que la GPU
+suelte el último cuadro, copia la pantalla y los **reanuda** (`KeResumeThread`). Un vigilante reanuda el juego a los
+3 s pase lo que pase. Si no se puede, intenta el atajo de la V1.9 y si no, captura sin congelar; `ftp.log` dice cuál.
+
 **V1.9: el congelamiento encuentra el atajo de más juegos.** En la consola, la V1.8 no congeló el GTA V: el log dijo
 que el juego no llamaba a `VdSwap` por el atajo que buscaba («lis; ori; mtctr; bctr»). Ahora también reconoce el atajo
 con `addi` (la parte baja con signo) y el que lee la dirección de la tabla de importaciones del juego (`lwz`; ahí se

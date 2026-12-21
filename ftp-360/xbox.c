@@ -683,9 +683,130 @@ static bool install_hook(HANDLE title)
     return true;
 }
 
+/* ------------------------------------------------------------------ V2.1: congelar como Aurora (Nova) */
+
+/*
+ * En la consola la V1.9 sí encontró el atajo de VdSwap del GTA V, pero el código del juego no se deja escribir
+ * (protección 20): no congelaba. Nova (el plugin de Aurora) no toca el código: suspende los hilos del juego, copia la
+ * pantalla y los reanuda. Lo mismo aquí, sin copiar su código; solo el método, visto en su ejecutable:
+ *   - El hilo principal del juego tiene siempre el número F9000000 (ObLookupThreadByThreadId, ordinal 0x10A).
+ *   - Su KTHREAD lleva en +0x84 el proceso; el proceso empieza con el candado de su lista de hilos y en +4 la lista.
+ *     Cada hilo está enlazado en su +0x110. Se saltan los que tienen 0x402 en +0x16C (como hace Nova).
+ *   - KeSuspendThread (0xA9) y KeResumeThread (0x92), con KfAcquireSpinLock (0xB1) / KfReleaseSpinLock (0xB4).
+ * Las funciones se buscan por ordinal al vuelo (como VdSwap). Un vigilante reanuda el juego a los 3 s pase lo que pase.
+ */
+enum {
+    ORD_KE_RESUME_THREAD = 0x92, ORD_KE_SUSPEND_THREAD = 0xA9, ORD_KF_ACQUIRE_SPIN_LOCK = 0xB1,
+    ORD_KF_RELEASE_SPIN_LOCK = 0xB4, ORD_OB_LOOKUP_THREAD = 0x10A,
+    TITLE_MAIN_THREAD_ID = 0xF9000000u, KTHREAD_PROCESS = 0x84, KTHREAD_LIST_ENTRY = 0x110, KTHREAD_FLAGS = 0x16C,
+    KTHREAD_SKIP = 0x402, MAX_FROZEN = 128, MAX_WALK = 512,
+    SUSPEND_SETTLE_MS = 100,   /* la GPU termina lo que tenía en cola y la tele se queda en el último cuadro */
+    SUSPEND_LIMIT_MS = 3000,   /* el vigilante: el juego nunca se queda quieto más que esto */
+};
+typedef uint32_t (*ThreadFunction)(uint32_t thread);
+typedef uint32_t (*AcquireFunction)(uint32_t lock);
+typedef void (*ReleaseFunction)(uint32_t lock, uint32_t irql);
+typedef NTSTATUS (*LookupFunction)(uint32_t id, uint32_t *thread);
+static struct {
+    bool tried, ready;
+    ThreadFunction suspend, resume;
+    AcquireFunction acquire;
+    ReleaseFunction release;
+    LookupFunction lookup;
+} kt;
+static uint32_t frozen_threads[MAX_FROZEN];
+static uint32_t frozen_count;
+static uint32_t frozen_flag, frozen_generation;
+
+static void *kernel_ordinal(HANDLE kernel, uint32_t ordinal)
+{
+    void *fn = 0;
+    return XexGetProcedureAddress(kernel, ordinal, &fn) ? 0 : fn;
+}
+
+static bool suspend_ready(void)
+{
+    if (kt.tried) return kt.ready;
+    kt.tried = true;
+    HANDLE kernel;
+    if (XexGetModuleHandle("xboxkrnl.exe", &kernel)) return false;
+    kt.suspend = (ThreadFunction)kernel_ordinal(kernel, ORD_KE_SUSPEND_THREAD);
+    kt.resume = (ThreadFunction)kernel_ordinal(kernel, ORD_KE_RESUME_THREAD);
+    kt.acquire = (AcquireFunction)kernel_ordinal(kernel, ORD_KF_ACQUIRE_SPIN_LOCK);
+    kt.release = (ReleaseFunction)kernel_ordinal(kernel, ORD_KF_RELEASE_SPIN_LOCK);
+    kt.lookup = (LookupFunction)kernel_ordinal(kernel, ORD_OB_LOOKUP_THREAD);
+    kt.ready = kt.suspend && kt.resume && kt.acquire && kt.release && kt.lookup;
+    if (!kt.ready) xsdk_plugin_log("Congelar: faltan funciones del kernel para suspender el juego");
+    return kt.ready;
+}
+
+static void resume_title(void)
+{
+    if (!__atomic_exchange_n(&frozen_flag, 0, __ATOMIC_ACQ_REL)) return;  /* solo una vez (el vigilante o la captura) */
+    for (uint32_t i = frozen_count; i-- > 0;) kt.resume(frozen_threads[i]);
+    frozen_count = 0;
+}
+
+static void suspend_watchdog(void *context)
+{
+    const uint32_t generation = (uint32_t)(uintptr_t)context;
+    for (unsigned waited = 0; waited < SUSPEND_LIMIT_MS; waited += 50) {
+        thread_sleep(50);
+        if (!__atomic_load_n(&frozen_flag, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&frozen_generation, __ATOMIC_ACQUIRE) != generation) return;
+    }
+    if (__atomic_load_n(&frozen_generation, __ATOMIC_ACQUIRE) != generation) return;
+    resume_title();
+    xsdk_plugin_log("Congelar: el vigilante reanudo el juego (la captura tardo mas de %u ms)", (unsigned)SUSPEND_LIMIT_MS);
+}
+
+/* Suspende los hilos del juego. false: no se pudo (nada quedó suspendido). */
+static bool suspend_title(void)
+{
+    if (!suspend_ready()) return false;
+    uint32_t main = 0;
+    if (!NT_SUCCESS(kt.lookup(TITLE_MAIN_THREAD_ID, &main)) || !main || !readable(main) ||
+        !readable(main + KTHREAD_PROCESS)) {
+        xsdk_plugin_log("Congelar: no encontre el hilo principal del juego");
+        return false;
+    }
+    const uint32_t process = *(const volatile uint32_t *)(uintptr_t)(main + KTHREAD_PROCESS);
+    if (!readable(process) || !readable(process + 8)) return false;
+    const uint32_t generation = __atomic_add_fetch(&frozen_generation, 1, __ATOMIC_ACQ_REL);
+    unsigned skipped = 0;
+    KeEnterCriticalRegion();
+    const uint32_t irql = kt.acquire(process);
+    const uint32_t head = process + 4;
+    uint32_t entry = *(const volatile uint32_t *)(uintptr_t)head;
+    frozen_count = 0;
+    for (unsigned walked = 0; entry && entry != head && walked < MAX_WALK && frozen_count < MAX_FROZEN; ++walked) {
+        const uint32_t thread = entry - KTHREAD_LIST_ENTRY;
+        if (*(const volatile uint32_t *)(uintptr_t)(thread + KTHREAD_FLAGS) & KTHREAD_SKIP) {
+            ++skipped;
+        } else {
+            kt.suspend(thread);
+            frozen_threads[frozen_count++] = thread;
+        }
+        entry = *(const volatile uint32_t *)(uintptr_t)entry;
+    }
+    kt.release(process, irql);
+    KeLeaveCriticalRegion();
+    if (!frozen_count) return false;
+    __atomic_store_n(&frozen_flag, 1, __ATOMIC_RELEASE);
+    if (!thread_start(suspend_watchdog, (void *)(uintptr_t)generation)) {
+        resume_title();  /* sin vigilante no se arriesga */
+        xsdk_plugin_log("Congelar: sin hilo vigilante; capturas sin congelar");
+        return false;
+    }
+    xsdk_plugin_log("Congelar: %u hilos del juego suspendidos (%u saltados)", (unsigned)frozen_count, skipped);
+    thread_sleep(SUSPEND_SETTLE_MS);
+    return true;
+}
+
 /* Congela el juego antes de leer la pantalla. false: no se pudo (se captura como antes). */
 static bool freeze_game(void)
 {
+    if (suspend_title()) return true;  /* V2.1: como Nova */
     HANDLE title = *XexExecutableModuleHandle;
     if (title != hooked_title) {
         hooked_title = title;
@@ -709,6 +830,7 @@ static bool freeze_game(void)
 
 static void release_game(void)
 {
+    resume_title();
     freeze_wanted = 0;
     __sync_synchronize();
 }
@@ -901,7 +1023,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V2.0: configuracion de %s" : "FTP 360 V1.9: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V2.1: configuracion de %s" : "FTP 360 V2.1: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }
