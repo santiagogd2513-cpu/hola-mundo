@@ -59,6 +59,7 @@ static struct {
     uint32_t bus, driver, blip;
     uint8_t route, k, place;          // ruta, posición en el sentido en que va, sitio del paradero
     bool reverse, at_stop_told;
+    uint8_t gear;                     // 0 normal, 1 despacio (70 m antes), 2 llegando (25 m antes)
     int16_t stop[3];                  // el punto de la vía donde para
     uint32_t since, y_since, last_move, last_order, help_at, paid_at;
     int16_t spawn[3];
@@ -137,6 +138,7 @@ static void pas_road(int32_t x, int32_t y, int32_t z, int16_t out[3], uint32_t *
 static void pas_set_stop(unsigned place)
 {
     pas.place = (uint8_t)place;
+    pas.gear = 0;
     pas_road(job_places[place].x, job_places[place].y, job_places[place].z, pas.stop, NULL);
     if (job_meters(pas.stop[0], pas.stop[1], job_places[place].x, job_places[place].y) > 80u) {
         pas.stop[0] = job_places[place].x;  // el nodo quedó lejos: el sitio tal cual
@@ -151,10 +153,13 @@ static void pas_blip_clear(void)
     pas.blip = 0;
 }
 
+/* Llegando al paradero baja la velocidad con tiempo: los conductores del juego frenan tarde (y en bajada, peor). */
+static const uint32_t pas_gear_speed[3] = {PAS_SPEED, 0x40C00000u /* 6 m/s, 22 km/h */, 0x40400000u /* 3 m/s, 11 km/h */};
+
 static void pas_drive(uint32_t time)
 {
     CALL(PN_DRIVE_TO, pas.driver, pas.bus, fuel_int_f(pas.stop[0]), fuel_int_f(pas.stop[1]), fuel_int_f(pas.stop[2]),
-         PAS_SPEED, PAS_STYLE, bits(4.0f));
+         pas_gear_speed[pas.gear], PAS_STYLE, bits(4.0f));
     pas.last_order = time;
     pas.last_move = time;
 }
@@ -281,6 +286,12 @@ static bool pas_driving_tick(uint32_t time)
 {
     if (!job_still(pas.bus)) pas.last_move = time;
     if (time - pas.last_move > PAS_GIVE_UP_MS) return false;
+    const uint8_t gear = job_entity_at(pas.bus, pas.stop, 25) ? 2 : job_entity_at(pas.bus, pas.stop, 70) ? 1 : 0;
+    if (gear > pas.gear) {
+        pas.gear = gear;
+        pas_drive(time);
+        return true;
+    }
     if (time - pas.last_move > PAS_STUCK_MS && time - pas.last_order > PAS_STUCK_MS) pas_drive(time);
     return true;
 }
