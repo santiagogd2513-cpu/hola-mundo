@@ -1,22 +1,28 @@
 /*
- * Camello 360 V1.6 (prueba): el metro.
+ * Camello 360 V1.6: el metro.
  *
- * Menú rojo (B sostenida manejando cualquier vehículo) → «Metro (prueba)»: saca el metro de dos vagones en el andén
- * más cercano de las 10 estaciones y te monta en la cabina. Otra vez la misma fila (ya con metro): lo borra.
+ * Menú rojo (B sostenida manejando cualquier vehículo) → «Metro»: saca el metro de dos vagones en el andén más
+ * cercano de las 10 estaciones y te monta en la cabina. Otra vez la misma fila (ya con metro): lo borra.
  * Manejando el metro:
  *   - RT acelera, LT frena (quieto: reversa). Sin gatillos sigue a la misma velocidad. Y: bajarte.
- *   - X (quieto): puertas con el método del propio juego. Cada vagón tiene un «paso» (m_TrainState, CTrain+0xB14):
- *       0 andando, 1 llegando, 2 abriendo puertas, 3 puertas abiertas (sube y baja gente), 4 cerrando, 5 arrancando.
- *     El metro normal se pone solo en 1 al llegar a un andén; aquí X lo pone en 2 con la función del juego que
- *     cambia el paso (0x82ea3ea0) y el juego hace lo demás: abre hacia el lado del andén, espera, cierra y arranca.
- *     X con las puertas abiertas (paso 3): cerrar ya.
- *   - Cruceta abajo: plan B, abrir/cerrar las puertas como las de un carro (SET_VEHICLE_DOOR_OPEN).
- * En pantalla sale lo que hace falta para saber si funciona: el paso, cuánto se abrieron las puertas y cuánta gente
- * va adentro.
+ *     A pie junto al metro, Y te devuelve a la cabina (el juego no deja subirse a un tren).
+ *   - X tocada (quieto): abrir / cerrar puertas. X sostenida 0,5 s: rutas. Sostenida hasta 1,5 s: el daño (camello.h).
+ *
+ * Las puertas son las del propio juego. Cada vagón tiene un «paso» (m_TrainState, CTrain+0xB14):
+ *   0 andando, 1 llegando, 2 abriendo puertas, 3 puertas abiertas (sube y baja gente), 4 cerrando, 5 arrancando.
+ * El metro normal se pone solo en 1 al llegar a un andén; aquí X lo pone en 2 con la función del juego que cambia el
+ * paso (0x82ea3ea0) y el juego hace lo demás: abre, sube y baja gente, anuncia la estación, cierra.
+ * Pero el juego solo abre hacia los lados que dicen los bits 6-7 de CTrain+0xADD (0 ninguno, 1 y 2 según el andén,
+ * 3 los dos), y esos los llena él cuando su metro llega solo: con el nuestro quedaban en 0. Se ponen en 3.
+ *
+ * Rutas (V1.6): la vía es una vuelta cerrada (metro_track.h); las rutas son tramos de esa vuelta. La siguiente
+ * estación sale en el mapa; hay que parar en el andén (±20 m del punto donde para el metro del juego), abrir y esperar
+ * a que el juego cierre. Pago según los km y el horario del juego; propina por esperar bien, descuento por pasarse
+ * una estación, por cerrarle la puerta en la cara a la gente o por arrancar con las puertas abiertas.
  *
  * Direcciones del juego (TU0, sacadas del código del juego; se revisan con su huella antes de usarlas):
  *   0x82362db8: número de entidad → dirección (la misma que usan todas las funciones de vehículos).
- *   CTrain+0x644 = 11 (es un tren), +0xAC4 locomotora, +0xACC vagón siguiente, +0xB14 paso.
+ *   CTrain+0x644 = 11 (es un tren), +0xAC4 locomotora, +0xACC vagón siguiente, +0xADD lados, +0xB14 paso.
  */
 
 #define METRO_NATIVES(X) \
@@ -28,6 +34,7 @@
     X(MN_WARP_INTO, 0x82de6990, 0xf0bc2d49)    /* SET_PED_INTO_VEHICLE */ \
     X(MN_LOCAL_OFFSET, 0x82d77658, 0x33983abe) /* GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS */ \
     X(MN_SET_COORDS, 0x82d78380, 0xa33a2dea)   /* SET_ENTITY_COORDS */ \
+    X(MN_CLOCK_HOURS, 0x82d5a6d8, 0x9b505a3f)  /* GET_CLOCK_HOURS */ \
     X(MN_ENTITY_PTR, 0x82362db8, 0xf4e6b6be)   /* del juego: número de entidad → dirección */ \
     X(MN_TRAIN_STATE, 0x82ea3ea0, 0xb1eba320)  /* del juego: CTrain, cambiar de paso */
 
@@ -35,12 +42,19 @@
 METRO_NATIVES(METRO_ADDRESS)
 #undef METRO_ADDRESS
 
+#include "metro_track.h"
+
 #define METRO_MODEL UINT32_C(0x33c9e158)  // joaat("metrotrain")
 
 enum {
     METRO_VARIATION = 24, METRO_LOAD_MS = 8000, METRO_MAX_CARS = 6, METRO_TOP = 3000,  // 108 km/h
     MT_TYPE = 0x644, MT_ENGINE = 0xAC4, MT_NEXT = 0xACC, MT_SIDES = 0xADD, MT_STATE = 0xB14, MT_IS_TRAIN = 11,
-    METRO_BOARD_M = 9,  // a pie, a menos de esto de un vagón: Y te sube
+    METRO_BOARD_M = 9,       // a pie, a menos de esto de un vagón: Y te sube
+    METRO_ZONE_M = 20,       // el andén: hasta 20 m antes o después del punto donde para el metro del juego
+    METRO_PASS_M = 30,       // más de 30 m después sin abrir: te pasaste
+    METRO_GOOD_MS = 8000,    // cerrar tú antes de esto: le cerraste la puerta en la cara a alguien
+    METRO_TIP = 15, METRO_MISS = 40, METRO_RUDE = 20, METRO_RUSH_OFF = 30,
+    MT_L16 = MTRACK_LENGTH * 16,
 };
 
 static const char *const metro_names[] = {
@@ -48,7 +62,7 @@ static const char *const metro_names[] = {
     "Portola Drive", "Del Perro", "Little Seoul", "Pillbox Sur", "Davis",
 };
 
-/* Los andenes: los nodos de estación de la vía del metro (trains4.dat), ida y vuelta. */
+/* Los andenes: los nodos de estación de la vía del metro (trains4.dat), en el orden de la vía. */
 static const struct { int16_t x, y, z; uint8_t name; } metro_stops[] = {
     {244, -1199, 37, 0},  {-549, -1291, 25, 1}, {-900, -2344, -14, 2}, {-1104, -2729, -9, 3},
     {-1067, -2708, -9, 3}, {-867, -2295, -14, 2}, {-529, -1267, 25, 1}, {285, -1210, 37, 0},
@@ -58,28 +72,57 @@ static const struct { int16_t x, y, z; uint8_t name; } metro_stops[] = {
 };
 enum { METRO_STOPS = sizeof metro_stops / sizeof *metro_stops };
 
-static const char *const metro_step_names[] = {
-    "andando", "llegando", "abriendo puertas", "puertas abiertas", "cerrando", "arrancando",
+/* Las rutas: andenes (índices de metro_stops) en el orden en que avanza el metro. */
+typedef struct { const char *name; uint8_t count; uint8_t stops[METRO_STOPS]; } MetroRoute;
+static const MetroRoute metro_routes[] = {
+    {"Davis - Aeropuerto", 10, {14, 15, 16, 17, 18, 19, 0, 1, 2, 3}},
+    {"Aeropuerto - Davis", 10, {4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
+    {"Strawberry - Aeropuerto", 4, {0, 1, 2, 3}},
+    {"Aeropuerto - Strawberry", 4, {4, 5, 6, 7}},
+    {"Burton - Davis", 6, {8, 9, 10, 11, 12, 13}},
+    {"Davis - Burton", 6, {14, 15, 16, 17, 18, 19}},
+    {"Expreso Davis - Aeropuerto", 5, {14, 16, 19, 0, 3}},
+    {"Expreso Aeropuerto - Davis", 5, {4, 7, 8, 10, 13}},
+    {"Vuelta completa", 20, {14, 15, 16, 17, 18, 19, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}},
 };
+enum { METRO_ROUTES = sizeof metro_routes / sizeof *metro_routes };
+
+/* El horario sale de la hora del juego. */
+static const struct { const char *name; uint8_t percent; } metro_shifts[] = {
+    {"Mañana, hora pico", 150}, {"Mediodía", 100}, {"Tarde, hora pico", 130}, {"Noche", 120},
+};
+
+enum MetroPhase { MP_DRIVE, MP_DOORS };
 
 static struct {
     uint32_t train, load_started, last_time, check_at, status_until;
     int speed;                   // cm/s; negativa = reversa
-    bool pending, y_down, car_doors;
-    uint8_t cars, riders, door_pct, station;
+    bool pending, y_down;
     int8_t step;                 // paso de la locomotora (-1: no se pudo leer)
+    uint8_t station;             // andén más cercano (sin ruta)
     uint16_t station_m;
     const char *status;
-    char trace[24];              // los pasos que va mostrando el tren después de X ("2 3 4 5 0")
-    uint8_t trace_n;
+    // rutas
+    bool menu_open, route_on, closed_by_player, terminal_told;
+    uint8_t menu_row, route, leg, shift, tips, misses, rude, rush_off, pending_route;  // pending_route: ruta + 1
+    enum MetroPhase phase;
+    uint32_t doors_at, blip, base_pay;
+    int32_t progress16, left16;  // posición en la vuelta y lo que falta a la estación (dieciseisavos de metro)
+    uint16_t track_i;
+    bool tracked;
+    // la orientación del metro recién sacado (ver metro_calibrate)
+    uint8_t cal_tries;
+    uint32_t cal_until;
+    int32_t cal_from;
 } metro;
+
+static bool metro_verified;  // las direcciones de arriba coinciden con este juego (si no, la fila no hace nada)
+static uint32_t metro_dir_param = 1;  // el 5.º dato de CREATE_MISSION_TRAIN que hace avanzar en el orden de la vía
 
 static void metro_reset(void)
 {
     for (unsigned i = 0; i < sizeof metro; ++i) ((unsigned char *)&metro)[i] = 0;
 }
-
-static bool metro_verified;  // las direcciones de arriba coinciden con este juego (si no, la fila no hace nada)
 
 static bool metro_alive(void) { return metro.train && CALL(CN_EXISTS, metro.train); }
 
@@ -142,17 +185,22 @@ static void metro_set_step(int step)
     const unsigned n = metro_cars(cars);
     for (unsigned i = 0; i < n; ++i) {
         if (step == 2) {
-            // Prueba 7: no abría nada. El juego abre solo hacia los lados que dicen los bits 6-7 de CTrain+0xADD
-            // (0 ninguno, 1 y 2 según el andén, 3 los dos), y esos bits los llena él cuando su metro llega solo a una
-            // estación. El nuestro llega manejado: quedaban en 0. Se ponen en 3: abre a los dos lados.
             volatile uint8_t *sides = (volatile uint8_t *)(uintptr_t)(cars[i] + MT_SIDES);
-            *sides = (uint8_t)((*sides & 0x3Fu) | 0xC0u);
+            *sides = (uint8_t)((*sides & 0x3Fu) | 0xC0u);  // abrir a los dos lados (ver arriba)
         }
         ((void (*)(uint32_t, int))(uintptr_t)MN_TRAIN_STATE)(cars[i], step);
     }
 }
 
-/* Los vagones como vehículos del juego (para las puertas de carro y contar gente). */
+static int8_t metro_read_step(void)
+{
+    uint32_t cars[METRO_MAX_CARS];
+    return metro_cars(cars) ? (int8_t)metro_word(cars[0] + MT_STATE) : -1;
+}
+
+static bool metro_doors_busy(int8_t step) { return step == 2 || step == 3; }
+
+/* Los vagones como vehículos del juego. */
 static unsigned metro_handles(uint32_t out[METRO_MAX_CARS])
 {
     unsigned n = 0;
@@ -165,6 +213,60 @@ static unsigned metro_handles(uint32_t out[METRO_MAX_CARS])
         if (!seen) out[n++] = c;
     }
     return n;
+}
+
+/* ---------------------------------------------------------------- dónde va en la vía */
+
+/* Diferencia en la vuelta (dieciseisavos), llevada a (-media vuelta, media vuelta]. */
+static int32_t metro_wrap(int32_t d)
+{
+    d %= MT_L16;
+    if (d > MT_L16 / 2) d -= MT_L16;
+    if (d <= -MT_L16 / 2) d += MT_L16;
+    return d;
+}
+
+static int32_t metro_stop16(unsigned stop) { return (int32_t)mtrack_at[mtrack_stop[stop]] * 16; }
+
+/* Avance en la vuelta (dieciseisavos de metro) de la posición x,y (dieciseisavos). Cerca del último punto conocido,
+ * para no saltar a la vía de al lado (en muchas partes las dos vías van pegadas). */
+static int32_t metro_locate(int32_t x16, int32_t y16)
+{
+    unsigned best = metro.track_i;
+    int32_t best_d = INT32_MAX;
+    const int span = metro.tracked ? 6 : MTRACK_POINTS / 2;
+    for (int k = -span; k <= span; ++k) {
+        const unsigned i = (unsigned)(((int)metro.track_i + k + MTRACK_POINTS) % MTRACK_POINTS);
+        const int32_t dx = x16 / 16 - mtrack_xy[i][0], dy = y16 / 16 - mtrack_xy[i][1];
+        if (dx < -3000 || dx > 3000 || dy < -3000 || dy > 3000) continue;
+        const int32_t d = dx * dx + dy * dy;
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    metro.track_i = (uint16_t)best;
+    metro.tracked = true;
+    // Sobre el tramo que sigue (o el anterior si quedó antes del punto).
+    for (int back = 0; back < 2; ++back) {
+        const unsigned a = back ? (best + MTRACK_POINTS - 1u) % MTRACK_POINTS : best;
+        const unsigned b = (a + 1u) % MTRACK_POINTS;
+        const int32_t len = b ? (int32_t)mtrack_at[b] - (int32_t)mtrack_at[a] : MTRACK_LENGTH - (int32_t)mtrack_at[a];
+        if (len <= 0) continue;
+        const int32_t sx = mtrack_xy[b][0] - mtrack_xy[a][0], sy = mtrack_xy[b][1] - mtrack_xy[a][1];
+        const int32_t px = x16 - mtrack_xy[a][0] * 16, py = y16 - mtrack_xy[a][1] * 16;
+        int32_t t16 = (px * sx + py * sy) / len;  // dieciseisavos sobre el tramo
+        if (t16 < 0 && !back) continue;
+        if (t16 < 0) t16 = 0;
+        if (t16 > len * 16) t16 = len * 16;
+        int32_t v = ((int32_t)mtrack_at[a] * 16 + t16) % MT_L16;
+        return v < 0 ? v + MT_L16 : v;
+    }
+    return (int32_t)mtrack_at[best] * 16;
+}
+
+static int32_t metro_progress(void)
+{
+    uint32_t at[3];
+    fuel_position(metro.train, at);
+    return metro_locate(fuel_fixed(at[0]), fuel_fixed(at[1]));
 }
 
 /* ---------------------------------------------------------------- sacarlo, bajarse, borrarlo */
@@ -184,6 +286,18 @@ static void metro_leave(uint32_t ped)
     metro_set_speed(0);
 }
 
+static void metro_blip_clear(void)
+{
+    if (metro.blip && CALL(CN_BLIP_EXISTS, metro.blip)) CALL(CN_BLIP_REMOVE, (uintptr_t)&metro.blip);
+    metro.blip = 0;
+}
+
+static void metro_route_end(void)
+{
+    metro_blip_clear();
+    metro.route_on = false;
+}
+
 static void metro_delete(uint32_t ped)
 {
     if (metro_alive()) {
@@ -193,9 +307,18 @@ static void metro_delete(uint32_t ped)
     }
     metro.train = 0;
     metro.speed = 0;
+    metro.cal_until = 0;
 }
 
-/* Menú rojo: sin metro lo pide; con metro lo borra. */
+static void metro_request(uint32_t time, unsigned route_plus_one)
+{
+    CALL(CN_REQUEST_MODEL, METRO_MODEL);
+    metro.pending = true;
+    metro.pending_route = (uint8_t)route_plus_one;
+    metro.load_started = time;
+}
+
+/* Menú rojo: sin metro lo pide; con metro lo borra (y la ruta, si había). */
 static void metro_toggle(uint32_t time)
 {
     if (!metro_verified) {
@@ -204,13 +327,12 @@ static void metro_toggle(uint32_t time)
     }
     if (metro.pending) return;
     if (metro_alive()) {
+        metro_route_end();
         metro_delete(CALL0(PLAYER_PED_ID));
         job_help("Metro borrado.");
         return;
     }
-    CALL(CN_REQUEST_MODEL, METRO_MODEL);
-    metro.pending = true;
-    metro.load_started = time;
+    metro_request(time, 0);
     job_help("Sacando el metro en el andén más cercano…");
 }
 
@@ -231,22 +353,114 @@ static unsigned metro_nearest(uint32_t entity, uint16_t *meters)
     return best;
 }
 
-static void metro_spawn(uint32_t time, uint32_t ped)
+/* Crea el metro en un andén y te monta. Con ruta: además revisa hacia dónde quedó mirando (metro_calibrate). */
+static bool metro_place(uint32_t time, uint32_t ped, unsigned s, bool calibrate)
 {
-    metro.pending = false;
     metro_delete(ped);  // uno a la vez
-    const unsigned s = metro_nearest(ped, NULL);
     const uint32_t train = CALL(MN_NEW_TRAIN, METRO_VARIATION, fuel_int_f(metro_stops[s].x), fuel_int_f(metro_stops[s].y),
-                                fuel_int_f(metro_stops[s].z), 1);
-    CALL(CN_RELEASE_MODEL, METRO_MODEL);
-    if (!train || !CALL(CN_EXISTS, train)) {
-        job_help("No se pudo sacar el metro.");
-        return;
-    }
+                                fuel_int_f(metro_stops[s].z), metro_dir_param);
+    if (!train || !CALL(CN_EXISTS, train)) return false;
     metro.train = train;
     metro_set_speed(0);
     CALL(MN_WARP_INTO, ped, train, UINT32_MAX);  // a la cabina
-    metro_say(time, metro_names[metro_stops[s].name]);
+    metro.track_i = mtrack_stop[s];
+    metro.tracked = true;
+    if (calibrate) {
+        // Se mueve solito un metro: si avanzó al revés del orden de la vía, se saca otra vez con el otro sentido.
+        metro.cal_from = metro_progress();
+        metro.cal_until = time + 800u;
+        metro_set_speed(150);
+        metro_say(time, "Acomodando el metro…");
+    }
+    return true;
+}
+
+static void metro_calibrate(uint32_t time, uint32_t ped)
+{
+    if ((int32_t)(time - metro.cal_until) < 0) {
+        metro_set_speed(150);
+        return;
+    }
+    metro.cal_until = 0;
+    metro_set_speed(0);
+    const int32_t moved = metro_wrap(metro_progress() - metro.cal_from);
+    if (moved < -4 && metro.cal_tries < 2) {
+        ++metro.cal_tries;
+        metro_dir_param ^= 1u;
+        const unsigned s = metro.route_on ? metro_routes[metro.route].stops[metro.leg] : metro_nearest(ped, NULL);
+        CALL(CN_REQUEST_MODEL, METRO_MODEL);  // sigue cargado: se acaba de usar
+        if (!metro_place(time, ped, s, true)) metro_say(time, "No se pudo voltear el metro.");
+        CALL(CN_RELEASE_MODEL, METRO_MODEL);
+        return;
+    }
+    metro_say(time, metro.route_on ? "Listo: abre las puertas con X." : "Listo.");
+}
+
+static void metro_route_blip(void)
+{
+    metro_blip_clear();
+    const unsigned s = metro_routes[metro.route].stops[metro.leg];
+    metro.blip = CALL(CN_BLIP_COORD, fuel_int_f(metro_stops[s].x), fuel_int_f(metro_stops[s].y), fuel_int_f(metro_stops[s].z));
+    if (metro.blip) CALL(CN_BLIP_COLOUR, metro.blip, JOB_BLIP_BLUE);  // sin ruta de GPS: las calles no llevan al riel
+}
+
+static unsigned metro_shift_now(void)
+{
+    const uint32_t h = CALL0(MN_CLOCK_HOURS);
+    return h < 5 ? 3u : h < 11 ? 0u : h < 17 ? 1u : h < 21 ? 2u : 3u;
+}
+
+static uint32_t metro_route_meters(const MetroRoute *r)
+{
+    const int32_t d = metro_wrap(metro_stop16(r->stops[r->count - 1u]) - metro_stop16(r->stops[0]) + MT_L16);
+    return (uint32_t)(d < 0 ? d + MT_L16 : d == 0 ? MT_L16 : d) / 16u;
+}
+
+static uint32_t metro_route_base(const MetroRoute *r, unsigned shift)
+{
+    return (metro_route_meters(r) * 90u / 1000u + r->count * 20u) * metro_shifts[shift].percent / 100u;
+}
+
+static int32_t metro_route_total(void)
+{
+    const int32_t pct = metro_shifts[metro.shift].percent;
+    const int32_t t = (int32_t)metro.base_pay + metro.tips * METRO_TIP * pct / 100 - metro.misses * METRO_MISS -
+                      metro.rude * METRO_RUDE - metro.rush_off * METRO_RUSH_OFF;
+    return t < 0 ? 0 : t;
+}
+
+static void metro_spawn(uint32_t time, uint32_t ped)
+{
+    metro.pending = false;
+    const unsigned route = metro.pending_route;
+    metro.pending_route = 0;
+    metro.cal_tries = 0;
+    unsigned s = metro_nearest(ped, NULL);
+    if (route) {
+        metro.route = (uint8_t)(route - 1u);
+        metro.leg = 0;
+        metro.phase = MP_DRIVE;
+        metro.shift = (uint8_t)metro_shift_now();
+        metro.base_pay = metro_route_base(&metro_routes[metro.route], metro.shift);
+        metro.tips = metro.misses = metro.rude = metro.rush_off = 0;
+        metro.terminal_told = false;
+        metro.route_on = true;
+        s = metro_routes[metro.route].stops[0];
+    }
+    const bool ok = metro_place(time, ped, s, route != 0);
+    CALL(CN_RELEASE_MODEL, METRO_MODEL);
+    if (!ok) {
+        metro_route_end();
+        job_help("No se pudo sacar el metro.");
+        return;
+    }
+    if (route) {
+        metro_route_blip();
+        gps_event(GPS_INICIO);
+        job_help("Ruta aceptada: abre las puertas con X para que suba la gente.");
+    } else {
+        metro_say(time, metro_names[metro_stops[s].name]);
+    }
 }
 
 /* ¿Hay un vagón del metro a menos de METRO_BOARD_M? */
@@ -292,132 +506,269 @@ static void metro_drive(uint32_t time, int rt, int lt)
     metro_set_speed(speed);
 }
 
-static void metro_doors_game(uint32_t time)
+/* X tocada en el metro (camello.h). */
+static void metro_x_tap(uint32_t time)
 {
+    if (metro.cal_until) return;
     if (metro.speed) {
         metro_say(time, "Primero frena del todo.");
         return;
     }
-    if (metro.step < 0) {
+    const int8_t step = metro_read_step();
+    if (step < 0) {
         metro_say(time, "No se pudo leer el paso del tren.");
         return;
     }
-    if (metro.step == 3) {
+    if (step == 3) {
+        metro.closed_by_player = true;
         metro_set_step(4);
-        metro_say(time, "Cerrando puertas (método del juego).");
-    } else {
-        metro.trace_n = 0;
-        metro.trace[0] = 0;
+        metro_say(time, "Cerrando puertas.");
+    } else if (step == 0 || step == 5) {
         metro_set_step(2);
-        metro_say(time, "Abriendo puertas (método del juego).");
+        metro_say(time, "Abriendo puertas.");
     }
 }
 
-static void metro_doors_car(uint32_t time)
+/* ---------------------------------------------------------------- la ruta */
+
+static void metro_route_finish(uint32_t time, uint32_t ped)
 {
-    uint32_t cars[METRO_MAX_CARS];
-    const unsigned n = metro_handles(cars);
-    metro.car_doors = !metro.car_doors;
-    for (unsigned i = 0; i < n; ++i)
-        for (unsigned d = 0; d < 6; ++d) {
-            if (metro.car_doors) CALL(CN_DOOR_OPEN, cars[i], d, 0, 0);
-            else CALL(CN_DOOR_SHUT, cars[i], d, 0);
-        }
-    metro_say(time, metro.car_doors ? "Puertas abiertas (plan B, como carro)." : "Puertas cerradas (plan B).");
+    static char line[64];
+    unsigned n = 0;
+    const int32_t total = metro_route_total();
+    job_pay(ped, (uint32_t)total);
+    job_append(line, &n, sizeof line, "Ruta terminada: +$");
+    job_append_number(line, &n, sizeof line, (unsigned)total);
+    metro_route_end();
+    metro_say(time, line);
+    job_help(line);
 }
 
-/* Cada medio segundo: el paso, cuánto se abrieron las puertas y cuánta gente va adentro. */
-static void metro_check(uint32_t time, uint32_t ped)
+static void metro_next_leg(uint32_t time, uint32_t ped)
 {
-    if ((int32_t)(time - metro.check_at) < 0) return;
-    metro.check_at = time + 250u;
-    uint32_t cars[METRO_MAX_CARS];
-    metro.cars = (uint8_t)metro_cars(cars);
-    const int8_t step = metro.cars ? (int8_t)metro_word(cars[0] + MT_STATE) : -1;
-    if (step >= 0 && step <= 9 && (!metro.trace_n || metro.trace[metro.trace_n - 1] != '0' + step) &&
-        metro.trace_n + 2u < sizeof metro.trace) {
-        if (metro.trace_n) metro.trace[metro.trace_n++] = ' ';
-        metro.trace[metro.trace_n++] = (char)('0' + step);
-        metro.trace[metro.trace_n] = 0;
+    const MetroRoute *r = &metro_routes[metro.route];
+    if (++metro.leg >= r->count) {
+        metro_route_finish(time, ped);
+        return;
     }
-    metro.step = step;
-    uint32_t handles[METRO_MAX_CARS];
-    const unsigned n = metro_handles(handles);
-    unsigned riders = 0, open = 0;
-    for (unsigned i = 0; i < n; ++i) {
-        for (int seat = -1; seat < 15; ++seat) {
-            const uint32_t who = CALL(CN_DRIVER, handles[i], (uint32_t)seat);
-            if (who && who != ped) ++riders;
-        }
-        for (unsigned d = 0; d < 6; ++d) {
-            const int32_t a = fuel_fixed(CALL(CN_DOOR_ANGLE, handles[i], d));  // 0..16
-            const unsigned pct = a <= 0 ? 0u : a >= 16 ? 100u : (unsigned)a * 100u / 16u;
-            if (pct > open) open = pct;
-        }
-    }
-    metro.riders = (uint8_t)(riders > 255 ? 255 : riders);
-    metro.door_pct = (uint8_t)open;
-    metro.station = (uint8_t)metro_nearest(metro.train, &metro.station_m);
+    metro.phase = MP_DRIVE;
+    metro.terminal_told = false;
+    metro_route_blip();
 }
+
+static void metro_route_tick(uint32_t time, uint32_t ped)
+{
+    const MetroRoute *r = &metro_routes[metro.route];
+    const unsigned s = r->stops[metro.leg];
+    metro.progress16 = metro_progress();
+    metro.left16 = metro_wrap(metro_stop16(s) - metro.progress16);
+    const bool last = metro.leg + 1u >= r->count;
+    const bool in_zone = metro.left16 >= -METRO_ZONE_M * 16 && metro.left16 <= METRO_ZONE_M * 16;
+    const int8_t step = metro.step;
+    if (metro.phase == MP_DRIVE) {
+        if (metro_doors_busy(step)) {
+            if (in_zone) {
+                metro.phase = MP_DOORS;
+                metro.doors_at = time;
+                metro.closed_by_player = false;
+                gps_event(last ? GPS_TERMINAL : GPS_PARADA);
+                metro_say(time, last ? "Terminal: se baja todo el mundo." : "Subiendo y bajando gente…");
+            } else if ((int32_t)(time - metro.status_until) >= 0) {
+                metro_say(time, "Aquí no hay andén: cierra las puertas (X).");
+            }
+        } else if (metro.left16 < -METRO_PASS_M * 16) {
+            if (last) {
+                if (!metro.terminal_told) job_help("Te pasaste la terminal: échale reversa (LT) hasta el andén.");
+                metro.terminal_told = true;
+            } else {
+                ++metro.misses;
+                job_help("¡Te pasaste la estación! La gente se quedó esperando. -$40");
+                metro_next_leg(time, ped);
+            }
+        }
+        return;
+    }
+    // MP_DOORS: las puertas abrieron en el andén.
+    if (metro.speed && metro_doors_busy(step)) {
+        ++metro.rush_off;
+        metro_set_step(4);
+        job_help("¡Arrancaste con las puertas abiertas! -$30");
+        metro_next_leg(time, ped);
+        return;
+    }
+    if (!metro_doors_busy(step)) {
+        if (metro.closed_by_player && time - metro.doors_at < METRO_GOOD_MS) {
+            ++metro.rude;
+            job_help("Le cerraste la puerta en la cara a alguien. -$20");
+        } else {
+            ++metro.tips;
+            job_help("Buen servicio: propina.");
+        }
+        metro_next_leg(time, ped);
+    }
+}
+
+/* ---------------------------------------------------------------- menú de rutas (X sostenida en el metro) */
+
+static unsigned metro_menu_rows(void) { return metro.route_on ? 2u : METRO_ROUTES; }
+
+static void metro_menu_open(uint32_t time)
+{
+    (void)time;
+    metro.menu_open = true;
+    metro.menu_row = 0;
+}
+
+static void metro_menu_input(uint32_t time, uint16_t pressed)
+{
+    const unsigned rows = metro_menu_rows();
+    if (pressed & INPUT_GAMEPAD_B) { metro.menu_open = false; return; }
+    if (pressed & INPUT_GAMEPAD_DPAD_UP) metro.menu_row = (uint8_t)(metro.menu_row ? metro.menu_row - 1u : rows - 1u);
+    if (pressed & INPUT_GAMEPAD_DPAD_DOWN) metro.menu_row = (uint8_t)((metro.menu_row + 1u) % rows);
+    if (!(pressed & INPUT_GAMEPAD_A)) return;
+    metro.menu_open = false;
+    if (metro.route_on) {
+        if (metro.menu_row == 0) {
+            metro_route_end();
+            job_help("Ruta cancelada. No te pagaron nada.");
+        }
+        return;
+    }
+    if (!metro_verified || metro.pending) return;
+    metro_request(time, metro.menu_row + 1u);
+    job_help("Llevando el metro a la primera estación…");
+}
+
+static void metro_draw_menu(uint32_t time)
+{
+    const unsigned rows = metro_menu_rows();
+    const unsigned visible = rows < 6 ? rows : 6;
+    const unsigned start = metro.menu_row >= 6 ? metro.menu_row - 5u : 0u;
+    job_box(bits(.13f), bits(.120f), bits(.24f), bits(.080f), 0, 0, 0, 255);
+    job_box(bits(.13f), bits(.405f), bits(.24f), bits(.490f), 0, 0, 0, 220);
+    job_text(bits(.018f), bits(.090f), bits(.53f), "CAMELLO 360", 241, 247, 255);
+    job_text(bits(.018f), bits(.168f), bits(.36f), metro.route_on ? "Ruta en curso" : "Rutas de metro", 114, 219, 255);
+    static const float text_y[] = {.212f, .244f, .276f, .308f, .340f, .372f};
+    static const float band_y[] = {.228f, .260f, .292f, .324f, .356f, .388f};
+    for (unsigned i = 0; i < visible; ++i) {
+        const unsigned r = start + i;
+        const char *name = metro.route_on ? (r == 0 ? "Cancelar ruta" : "Seguir trabajando") : metro_routes[r].name;
+        if (r == metro.menu_row) {
+            job_box(bits(.13f), bits(band_y[i]), bits(.236f), bits(.030f), 12, 24, 59, 255);
+            job_text_selected(bits(.018f), bits(text_y[i]), bits(.34f), name, time);
+        } else {
+            job_text(bits(.018f), bits(text_y[i]), bits(.34f), name, 241, 247, 255);
+        }
+    }
+    char a[64], b[64], c[64];
+    unsigned na = 0, nb = 0, nc = 0;
+    a[0] = b[0] = c[0] = 0;
+    if (metro.route_on) {
+        job_append(a, &na, 64, "Si cancelas no te pagan.");
+    } else {
+        const MetroRoute *r = &metro_routes[metro.menu_row];
+        const unsigned shift = metro_shift_now();
+        job_append(a, &na, 64, metro_names[metro_stops[r->stops[0]].name]);
+        job_append(a, &na, 64, " -> ");
+        job_append(a, &na, 64, metro_names[metro_stops[r->stops[r->count - 1u]].name]);
+        job_append_number(b, &nb, 64, r->count);
+        job_append(b, &nb, 64, " estaciones  ");
+        job_append_km(b, &nb, 64, metro_route_meters(r));
+        job_append(c, &nc, 64, "Pago: $");
+        job_append_number(c, &nc, 64, metro_route_base(r, shift));
+        job_append(c, &nc, 64, "  (");
+        job_append(c, &nc, 64, metro_shifts[shift].name);
+        job_append(c, &nc, 64, ")");
+    }
+    job_text(bits(.018f), bits(.440f), bits(.30f), a, 241, 247, 255);
+    job_text(bits(.018f), bits(.470f), bits(.30f), b, 241, 247, 255);
+    job_text(bits(.018f), bits(.505f), bits(.30f), c, 120, 230, 140);
+    job_text(bits(.018f), bits(.600f), bits(.28f), metro.route_on ? "A: elegir   B: cerrar" : "Arriba/abajo: elegir   A: aceptar   B: cerrar",
+             170, 180, 200);
+}
+
+/* ---------------------------------------------------------------- en pantalla */
 
 static void metro_draw(uint32_t time)
 {
     char a[96], b[96];
-    unsigned n = 0;
+    unsigned na = 0, nb = 0;
+    a[0] = b[0] = 0;
     const int kmh = (metro.speed < 0 ? -metro.speed : metro.speed) * 36 / 1000;
-    a[0] = 0;
-    job_append(a, &n, sizeof a, "Metro: ");
-    job_append_number(a, &n, sizeof a, (unsigned)kmh);
-    job_append(a, &n, sizeof a, metro.speed < 0 ? " km/h en reversa   " : " km/h   ");
-    job_append(a, &n, sizeof a, metro_names[metro_stops[metro.station].name]);
-    job_append(a, &n, sizeof a, " a ");
-    job_append_number(a, &n, sizeof a, metro.station_m);
-    job_append(a, &n, sizeof a, " m");
-    n = 0;
-    b[0] = 0;
-    job_append(b, &n, sizeof b, "Paso ");
-    if (metro.step < 0) job_append(b, &n, sizeof b, "?");
-    else {
-        job_append_number(b, &n, sizeof b, (unsigned)metro.step);
-        if (metro.step <= 5) {
-            job_append(b, &n, sizeof b, " (");
-            job_append(b, &n, sizeof b, metro_step_names[metro.step]);
-            job_append(b, &n, sizeof b, ")");
+    if (metro.route_on) {
+        const MetroRoute *r = &metro_routes[metro.route];
+        job_append(a, &na, sizeof a, r->name);
+        job_append(a, &na, sizeof a, "  ");
+        job_append_number(a, &na, sizeof a, metro.leg + 1u);
+        job_append(a, &na, sizeof a, "/");
+        job_append_number(a, &na, sizeof a, r->count);
+        job_append(a, &na, sizeof a, "   $");
+        job_append_number(a, &na, sizeof a, (unsigned)metro_route_total());
+        job_append(a, &na, sizeof a, "   ");
+        job_append_number(a, &na, sizeof a, (unsigned)kmh);
+        job_append(a, &na, sizeof a, " km/h");
+        if (metro.phase == MP_DOORS) {
+            job_append(b, &nb, sizeof b, "Puertas abiertas: subiendo y bajando gente");
+        } else {
+            const int32_t left = metro.left16 / 16;
+            job_append(b, &nb, sizeof b, left < -METRO_ZONE_M ? "Te pasaste de " : "Próxima: ");
+            job_append(b, &nb, sizeof b, metro_names[metro_stops[r->stops[metro.leg]].name]);
+            if (left >= -METRO_ZONE_M && left <= METRO_ZONE_M) {
+                job_append(b, &nb, sizeof b, metro.speed ? "  ¡Frena, ya estás en el andén!" : "  En el andén: X abre las puertas");
+            } else {
+                job_append(b, &nb, sizeof b, " a ");
+                job_append_number(b, &nb, sizeof b, (unsigned)(left < 0 ? -left : left));
+                job_append(b, &nb, sizeof b, " m");
+            }
         }
-    }
-    job_append(b, &n, sizeof b, "   Vagones ");
-    job_append_number(b, &n, sizeof b, metro.cars);
-    job_append(b, &n, sizeof b, "   Puertas ");
-    job_append_number(b, &n, sizeof b, metro.door_pct);
-    job_append(b, &n, sizeof b, " %   Gente ");
-    job_append_number(b, &n, sizeof b, metro.riders);
-    if (metro.trace_n) {
-        job_append(b, &n, sizeof b, "   Pasos: ");
-        job_append(b, &n, sizeof b, metro.trace);
+    } else {
+        job_append(a, &na, sizeof a, "Metro: ");
+        job_append_number(a, &na, sizeof a, (unsigned)kmh);
+        job_append(a, &na, sizeof a, metro.speed < 0 ? " km/h en reversa   " : " km/h   ");
+        job_append(a, &na, sizeof a, metro_names[metro_stops[metro.station].name]);
+        job_append(a, &na, sizeof a, " a ");
+        job_append_number(a, &na, sizeof a, metro.station_m);
+        job_append(a, &na, sizeof a, " m");
+        job_append(b, &nb, sizeof b, metro_doors_busy(metro.step) ? "Puertas abiertas" :
+                                     metro.step == 4 ? "Cerrando puertas" : "Puertas cerradas");
     }
     job_box(bits(.50f), bits(.885f), bits(.62f), bits(.115f), 0, 0, 0, 170);
     job_text(bits(.20f), bits(.832f), bits(.36f), a, 120, 200, 255);
     job_text(bits(.20f), bits(.862f), bits(.32f), b, 240, 240, 240);
     const bool fresh = metro.status && (int32_t)(metro.status_until - time) > 0;
     job_text(bits(.20f), bits(.892f), bits(.30f),
-             fresh ? metro.status : "RT acelerar  LT frenar  X puertas (juego)  Abajo puertas (carro)  Y bajarte",
-             255, 220, 120);
+             fresh ? metro.status : "RT/LT manejar   X puertas   X sostenida: rutas   Y bajarte", 255, 220, 120);
 }
 
-static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t pressed, uint16_t buttons, int rt, int lt,
-                       bool free_play)
+/* ---------------------------------------------------------------- cada fotograma */
+
+static bool metro_riding(uint32_t ped, uint32_t car) { return metro.train && ped && car == metro.train; }
+
+static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons, int rt, int lt, bool free_play)
 {
     if (metro.pending && ped) {
         if (CALL(CN_MODEL_LOADED, METRO_MODEL)) metro_spawn(time, ped);
         else if ((int32_t)(time - metro.load_started) > METRO_LOAD_MS) {
             metro.pending = false;
+            metro.pending_route = 0;
             CALL(CN_RELEASE_MODEL, METRO_MODEL);
             job_help("No se pudo cargar el metro.");
         }
     }
-    if (metro.train && !CALL(CN_EXISTS, metro.train)) metro.train = 0;
-    const bool riding = metro.train && ped && car == metro.train;
+    if (metro.train && !CALL(CN_EXISTS, metro.train)) {
+        metro.train = 0;
+        if (metro.route_on) {
+            metro_route_end();
+            job_help("El metro desapareció. Ruta perdida.");
+        }
+    }
+    if (metro.route_on && ped && CALL(CN_PED_DEAD, ped, 1)) {
+        metro_route_end();
+        job_help("Ruta perdida.");
+    }
+    const bool riding = metro_riding(ped, car);
     if (!riding) {
+        metro.menu_open = false;
         // A pie junto al metro: el juego no deja subirse a un tren, así que Y te pone en la cabina.
         const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
         if (metro.train && ped && !car && free_play && metro_near(ped)) {
@@ -435,19 +786,21 @@ static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t press
         return;
     }
     CALL(CN_DISABLE_CONTROL, 0, 75, 1);  // salir del vehículo: lo hace la Y de aquí
-    CALL(CN_DISABLE_CONTROL, 0, 73, 1);  // X es de las puertas
-    CALL(CN_DISABLE_CONTROL, 0, 19, 1);  // cruceta abajo: puertas, no la rueda de personajes
     const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
-    if (y && !metro.y_down) {
+    if (metro.cal_until) {
+        metro_calibrate(time, ped);
+    } else if (y && !metro.y_down) {
         metro_leave(ped);
     } else {
         metro_drive(time, free_play ? rt : 0, free_play ? lt : 0);
-        if (free_play && (pressed & INPUT_GAMEPAD_X)) metro_doors_game(time);
-        if (free_play && (pressed & INPUT_GAMEPAD_DPAD_DOWN) && !(buttons & INPUT_GAMEPAD_RIGHT_SHOULDER))
-            metro_doors_car(time);
-        metro_check(time, ped);
-        if (free_play) metro_draw(time);
+        if ((int32_t)(time - metro.check_at) >= 0) {
+            metro.check_at = time + 250u;
+            metro.step = metro_read_step();
+            if (metro.route_on) metro_route_tick(time, ped);
+            else metro.station = (uint8_t)metro_nearest(metro.train, &metro.station_m);
+        }
     }
+    if (free_play && !metro.menu_open) metro_draw(time);
     metro.y_down = y;
     metro.last_time = time;
 }

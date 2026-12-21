@@ -328,7 +328,7 @@ static const char *cx_row_name(unsigned r)
     if (r == CX_ROW_WIN_DOWN) return "Bajar todas las ventanas";
     if (r == CX_ROW_WIN_UP) return "Subir todas las ventanas";
     if (r == CX_ROW_GPS) return "GPS hablado";
-    if (r == CX_ROW_METRO) return metro_alive() ? "Metro (prueba): borrarlo" : "Metro (prueba)";
+    if (r == CX_ROW_METRO) return metro_alive() ? "Metro: borrarlo" : "Metro";
     return cx_window_names[r - CX_ROW_WINDOW];
 }
 
