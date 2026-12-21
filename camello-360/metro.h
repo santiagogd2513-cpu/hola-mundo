@@ -47,7 +47,7 @@ METRO_NATIVES(METRO_ADDRESS)
 #define METRO_MODEL UINT32_C(0x33c9e158)  // joaat("metrotrain")
 
 enum {
-    METRO_VARIATION = 24, METRO_LOAD_MS = 8000, METRO_MAX_CARS = 6, METRO_TOP = 3000,  // 108 km/h
+    METRO_VARIATION = 24, METRO_LOAD_MS = 8000, METRO_MAX_CARS = 6, METRO_TOP = 6667,  // V1.8: 240 km/h (antes 108)
     MT_TYPE = 0x644, MT_ENGINE = 0xAC4, MT_NEXT = 0xACC, MT_SIDES = 0xADD, MT_STATE = 0xB14, MT_IS_TRAIN = 11,
     METRO_BOARD_M = 9,       // a pie, a menos de esto de un vagón: Y te sube
     METRO_ZONE_M = 20,       // el andén: hasta 20 m antes o después del punto donde para el metro del juego
@@ -501,7 +501,7 @@ static void metro_drive(uint32_t time, int rt, int lt)
         if (rt) speed += rt * brake / 255;
     }
     if (speed > METRO_TOP) speed = METRO_TOP;
-    if (speed < -METRO_TOP / 3) speed = -METRO_TOP / 3;
+    if (speed < -1000) speed = -1000;  // reversa: 36 km/h, como antes
     if (speed > -30 && speed < 30 && !rt && !lt) speed = 0;
     metro_set_speed(speed);
 }

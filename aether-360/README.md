@@ -1,5 +1,8 @@
 # Aether 360
 
+**Novedades de la V2.17:** los trenes manejables (Vehículos → Trenes) en velocidad Normal ya no se quedan en
+108 km/h: el tren de carga llega a **150 km/h** y el metro a **240 km/h**. «Loca» sigue en 540 km/h y la reversa igual.
+
 **Novedades de la V2.16** (Jugador → **Locuras**, al final):
 - **Volaré:** No / Suave / Fuerte / Sin freno. Cuando sales volando (te atropellan, te golpean, explota algo) sigues
   de largo deslizándote y con menos gravedad. Suave frena en unos 3 s, Fuerte en unos 12 s y Sin freno sigue hasta que
@@ -28,7 +31,7 @@
   vehículo» y al «Empuje» Bestia.
 - **Trenes:** tren de carga corto, largo, larguísimo (40 contenedores) o metro, de verdad en el riel más cercano, y
   quedas en la cabina. **RT** acelera, **LT** frena y, ya quieto, echa para atrás; sin tocar nada sigue a la misma
-  velocidad. **Y** te baja (y el tren frena). Velocidad máxima Normal (108 km/h) o Loca (540 km/h). También «Subirte
+  velocidad. **Y** te baja (y el tren frena). Velocidad máxima Normal (V2.17: carga 150 km/h, metro 240 km/h) o Loca (540 km/h). También «Subirte
   al tren» y «Borrar el tren». Si en «Aparecer vehículo» eliges la locomotora (freight) o el metro, ahora sale un tren
   manejable.
 - **Tráfico alocado** (Mundo → Tráfico, al final): los conductores se pasan los semáforos, adelantan, van a fondo y con

@@ -1033,7 +1033,7 @@ static void draw_menu(uint32_t elapsed)
                        menu.page == VEHICLES && menu.row == 23 ? "Trenes de verdad en el riel, para manejarlos" :
                        menu.page == TRAINS ? (trains.status ? trains.status :
                                               menu.row < TRAIN_KINDS ? "A: sacarlo en el riel más cercano y montarte" :
-                                              menu.row == TRAIN_ROW_SPEED ? "Normal: hasta 108 km/h. Loca: hasta 540 km/h" :
+                                              menu.row == TRAIN_ROW_SPEED ? "Normal: carga 150 km/h, metro 240. Loca: 540 km/h" :
                                               menu.row == TRAIN_ROW_BOARD ? "A: volver a la cabina" : "A: borrar el tren") :
                        menu.page == TRAFFIC && menu.row == 5 ? "Los carros empujan lo que tengan delante (a ti también)" :
                        menu.page == WORLD && menu.row == 3 ? (reveal.active ? "Revelando… A: pausar" :

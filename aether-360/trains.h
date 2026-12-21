@@ -40,6 +40,7 @@ static struct {
     int speed;            // cm/s; negativa = en reversa
     uint8_t pending;      // variación pedida + 1 (0: nada cargando)
     bool crazy;           // velocidad máxima «Loca»
+    bool metro;           // V2.17: el tren que salió es el metro (otra velocidad máxima)
     bool y_down;
     const char *status;
 } trains;
@@ -119,6 +120,7 @@ static void train_spawn(uint32_t player)
 {
     unsigned variation = trains.pending - 1u;
     trains.pending = 0;
+    trains.metro = variation == 24;
     train_delete();  // uno a la vez
     uint32_t at[4] = {0};
     invoke_with_result(COORDS, (uint32_t[]){player, 0}, 2, at);
@@ -149,7 +151,8 @@ static void train_drive(uint32_t time, const INPUT_GAMEPAD *pad)
     int dt = (int)(time - trains.last_time);
     if (dt <= 0 || dt > 100) dt = 16;
     int rt = pad ? pad->right_trigger : 0, lt = pad ? pad->left_trigger : 0;
-    int top = trains.crazy ? 15000 : 3000;              // 540 km/h o 108 km/h
+    // V2.17: Normal ya no es 108 km/h para los dos: carga 150 km/h y metro 240 km/h. Loca sigue en 540.
+    int top = trains.crazy ? 15000 : trains.metro ? 6667 : 4167;
     int push = (trains.crazy ? 1500 : 350) * dt / 1000;  // cm/s ganados por fotograma con el gatillo a fondo
     int brake = (trains.crazy ? 2500 : 700) * dt / 1000;
     int speed = trains.speed;
@@ -161,7 +164,7 @@ static void train_drive(uint32_t time, const INPUT_GAMEPAD *pad)
         if (rt) speed += rt * brake / 255;
     }
     if (speed > top) speed = top;
-    if (speed < -top / 3) speed = -top / 3;
+    if (speed < (trains.crazy ? -5000 : -1000)) speed = trains.crazy ? -5000 : -1000;  // reversa: 180 o 36 km/h, como antes
     if (speed > -30 && speed < 30 && !rt && !lt) speed = 0;  // casi quieto: quieto
     train_set_speed(speed);  // sin gatillos se queda igual (crucero)
 }
