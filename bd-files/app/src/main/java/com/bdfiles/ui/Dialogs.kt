@@ -83,7 +83,7 @@ fun DialogActions(content: @Composable () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProgressOverlay(p: OpProgress, onCancel: () -> Unit) {
+fun ProgressOverlay(p: OpProgress, onBackground: (() -> Unit)? = null, onCancel: () -> Unit) {
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(
@@ -169,8 +169,16 @@ fun ProgressOverlay(p: OpProgress, onCancel: () -> Unit) {
                     }
 
                     Spacer(Modifier.height(18.dp))
-                    TextButton(onClick = onCancel, modifier = Modifier.align(Alignment.End)) {
-                        Text("Cancelar", color = BD.Danger)
+                    Row(Modifier.align(Alignment.End)) {
+                        // Esconde esta ventana y la tarea sigue sola: mientras tanto se puede usar la app.
+                        if (onBackground != null) {
+                            TextButton(onClick = onBackground) {
+                                Text("Segundo plano", color = BD.Cyan)
+                            }
+                        }
+                        TextButton(onClick = onCancel) {
+                            Text("Cancelar", color = BD.Danger)
+                        }
                     }
                 }
             }

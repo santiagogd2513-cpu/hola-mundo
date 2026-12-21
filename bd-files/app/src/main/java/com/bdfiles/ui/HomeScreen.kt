@@ -84,6 +84,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     }
                 },
                 actions = {
+                    TasksIcon(vm)
                     IconButton(onClick = {
                         vm.navigate(vm.internalRoot, "local")
                         vm.startSearch()

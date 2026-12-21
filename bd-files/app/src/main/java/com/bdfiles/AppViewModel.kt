@@ -52,6 +52,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 /** Una pestaña abierta. */
@@ -68,8 +69,26 @@ class Tab(sourceId: String, path: String, title: String, atHome: Boolean = true)
     val scrollMemory = HashMap<String, Int>()
 }
 
-/** Lo que se ha copiado o cortado. */
-class Clipboard(val sourceId: String, val items: List<FileItem>, val isMove: Boolean)
+/** Lo que se ha copiado o cortado. [label] es lo que sale en la lista de tareas. */
+class Clipboard(val sourceId: String, val items: List<FileItem>, val isMove: Boolean, val label: String = "") {
+    /** true mientras se está pegando (un «mover» no se puede pegar dos veces a la vez). */
+    var running by mutableStateOf(false)
+}
+
+enum class TaskState { QUEUED, RUNNING, DONE, FAILED, CANCELLED }
+
+/** Una tarea (copiar, mover, borrar, extraer…). Puede ir en primer plano, con su ventana, o en segundo plano. */
+class BgTask(val id: Int, val title: String) {
+    val progress = MutableStateFlow<OpProgress?>(null)
+    var state by mutableStateOf(TaskState.QUEUED)
+    /** Cómo terminó: «Terminada», «Cancelada» o el error. */
+    var outcome by mutableStateOf("")
+    /** true desde que se mandó a segundo plano. */
+    var background by mutableStateOf(false)
+    @Volatile var cancelled = false
+    var job: Job? = null
+    val active: Boolean get() = state == TaskState.QUEUED || state == TaskState.RUNNING
+}
 
 /** Pantallas aparte del explorador. */
 enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS, USB_TOOLS }
@@ -99,7 +118,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------- orígenes
 
-    private val sources = HashMap<String, FileSource>()
+    private val sources = java.util.concurrent.ConcurrentHashMap<String, FileSource>()
 
     val internalRoot: String = Environment.getExternalStorageDirectory().absolutePath
 
@@ -197,13 +216,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val tab = activeTab ?: return
         val arc = source(tab.sourceId) as? ArchiveSource ?: return
         askExtractDestination("Extraer todo “${arc.archiveFile.name}” en…") { sid, dest ->
-            runTask {
+            runTask("Extraer todo “${arc.archiveFile.name}”", lockOn = listOf(tab.sourceId, sid)) {
                 val items = arc.list(arc.rootPath)
                 val r = operations().copy(
                     from = arc, items = items, to = source(sid), destDir = dest, move = false, conflict = Conflict.KEEP_BOTH,
                 )
                 withContext(Dispatchers.Main + NonCancellable) {
-                    selected.clear()
+                    clearSelection()
                     result = OpResult("Extraído", "Todo el contenido se sacó a “${nameOf(dest)}”.", r.errors)
                 }
             }
@@ -212,7 +231,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun extractItemsTo(items: List<FileItem>, arc: ArchiveSource, destSourceId: String, dest: String) {
         if (items.isEmpty()) return
-        runTask {
+        runTask("Extraer de “${arc.archiveFile.name}”", lockOn = listOf(activeTab?.sourceId, destSourceId)) {
             val r = operations().copy(
                 from = arc,
                 items = items,
@@ -222,7 +241,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 conflict = Conflict.KEEP_BOTH,
             )
             withContext(Dispatchers.Main + NonCancellable) {
-                selected.clear()
+                clearSelection()
                 result = OpResult(
                     "Extraído",
                     "Lo seleccionado se sacó a la carpeta “${nameOf(dest)}”.",
@@ -238,11 +257,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val folder = File(dest)
             val stfs = archiveIsStfs
             closeArchive()
-            runTask {
+            runTask("Extraer “${item.name}”") {
                 val r = if (stfs) {
-                    StfsOps.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                    StfsOps.extract(File(item.path), folder, only, report = { setProgress(it) }, isCancelled = { cancelRequested })
                 } else {
-                    Archives.extract(File(item.path), folder, only, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                    Archives.extract(File(item.path), folder, only, report = { setProgress(it) }, isCancelled = { cancelRequested })
                 }
                 withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
             }
@@ -309,10 +328,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var uiRevision by mutableIntStateOf(0)
         private set
 
-    private val _progress = MutableStateFlow<OpProgress?>(null)
-    val progress: StateFlow<OpProgress?> = _progress
-    private var job: Job? = null
-    private var cancelRequested = false
 
     var shizukuReady by mutableStateOf(false)
         private set
@@ -537,6 +552,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun reload() {
         val tab = activeTab ?: return
+        // La consola o el disco que está usando una tarea en segundo plano no se puede leer a la vez.
+        if (busyInBackground(tab.sourceId)) {
+            tab.loading = false
+            tab.items.clear()
+            tab.error = "«${source(tab.sourceId).title}» está ocupado con una tarea en segundo plano. " +
+                "Cuando termine, toca «Reintentar». Puedes verla en la lista de tareas (la hoja con el lápiz, arriba)."
+            return
+        }
         tab.loading = true
         tab.error = null
         viewModelScope.launch {
@@ -789,8 +812,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message = "BD Files abre carpetas y comprimidos que le mandan otras apps. “$name” no es ninguno de los dos."
             return
         }
-        runTask {
-            _progress.value = OpProgress("Copiando", name, indeterminate = true)
+        runTask("Copiar “$name”") {
+            setProgress(OpProgress("Copiando", name, indeterminate = true))
             val dir = File(ctx.cacheDir, "entrantes").apply { mkdirs() }
             val target = File(dir, name)
             ctx.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
@@ -986,7 +1009,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun extractMany(items: List<FileItem>, newFolders: Boolean) {
         multiExtract = null
         closeArchive()
-        runTask {
+        runTask("Extraer ${items.size} comprimidos") {
             val errors = ArrayList<String>()
             var ok = 0
             for (item in items) {
@@ -999,9 +1022,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 else stfsFolder(item, true) ?: parent
                 val r = try {
                     if (archive) {
-                        Archives.extract(file, dest, null, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                        Archives.extract(file, dest, null, report = { setProgress(it) }, isCancelled = { cancelRequested })
                     } else {
-                        StfsOps.extract(file, dest, null, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                        StfsOps.extract(file, dest, null, report = { setProgress(it) }, isCancelled = { cancelRequested })
                     }
                 } catch (e: CancelledException) {
                     throw e
@@ -1012,7 +1035,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 errors += r.errors.map { "${item.name}: $it" }
             }
             withContext(Dispatchers.Main + NonCancellable) {
-                selected.clear()
+                clearSelection()
                 selectionAnchor = null
                 result = OpResult(
                     "Extraídos",
@@ -1066,21 +1089,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun isPinned(item: FileItem) = item.key in prefs.pinned
 
-    // ---------------------------------------------------------- tareas
-
     // ---------------------------------------------------------- segundo plano
 
     private var bgSeenSince = 0L
 
-    /** Pone la notificación de segundo plano según lo que haya en marcha: una operación, o conexiones FTP abiertas. */
-    private fun updateBackground(p: OpProgress?) {
+    /** Pone la notificación de segundo plano según lo que haya en marcha: tareas, o conexiones FTP abiertas. */
+    private fun updateBackground() {
         if (!prefs.backgroundMode) { BackgroundService.stop(ctx); return }
-        if (p != null) {
+        val running = tasks.filter { it.active }
+        if (running.isNotEmpty()) {
             val now = System.currentTimeMillis()
             if (bgSeenSince == 0L) bgSeenSince = now
             if (now - bgSeenSince < 1500) return // las tareas cortas no merecen notificación
+            val p = running.firstNotNullOfOrNull { it.progress.value }
+                ?: OpProgress(running[0].title, indeterminate = true)
             val t = com.bdfiles.core.BackgroundText.describe(p)
-            BackgroundService.show(ctx, t.title, t.text, t.fraction, cancellable = true, disconnect = false)
+            val title = if (running.size == 1) t.title else "${running.size} tareas en marcha · ${t.title}"
+            BackgroundService.show(ctx, title, t.text, t.fraction, cancellable = true, disconnect = false)
             return
         }
         bgSeenSince = 0L
@@ -1095,7 +1120,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Vuelve a comprobar si hace falta el segundo plano (al cambiar el ajuste o cerrar una conexión). */
-    fun refreshBackground() = updateBackground(_progress.value)
+    fun refreshBackground() = updateBackground()
 
     private fun disconnectAllFtp() {
         viewModelScope.launch(Dispatchers.Main) {
@@ -1107,54 +1132,175 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startBackgroundWatch() {
-        BackgroundBridge.onCancel = { cancelTask() }
+        // El «Cancelar» de la notificación cancela todo lo que esté en marcha.
+        BackgroundBridge.onCancel = { viewModelScope.launch(Dispatchers.Main) { cancelAllTasks() } }
         BackgroundBridge.onDisconnect = { disconnectAllFtp() }
-        viewModelScope.launch(Dispatchers.Main) { _progress.collect { updateBackground(it) } }
+        viewModelScope.launch(Dispatchers.Main) { taskTick.collect { updateBackground() } }
         // Cada 25 s se manda un NOOP a los servidores FTP libres para que no cierren la conexión por inactividad.
+        // Solo a los que no está usando ninguna tarea (se aparta el servidor mientras tanto, para no cruzarse).
         viewModelScope.launch(Dispatchers.IO) {
             while (true) {
                 kotlinx.coroutines.delay(25_000)
-                if (job?.isActive != true) {
-                    sources.values.filterIsInstance<com.bdfiles.net.FtpSource>().forEach { runCatching { it.keepAlive() } }
+                for ((id, s) in sources.entries.toList()) {
+                    if (s !is com.bdfiles.net.FtpSource) continue
+                    val m = taskLocks.getOrPut(id) { Mutex() }
+                    if (!m.tryLock()) continue
+                    try { runCatching { s.keepAlive() } } finally { m.unlock() }
                 }
                 withContext(Dispatchers.Main) { refreshBackground() }
             }
         }
     }
 
-    private fun runTask(block: suspend CoroutineScope.() -> Unit) {
-        if (job?.isActive == true) {
-            message = "Espera a que termine la tarea que hay en marcha."
-            return
+    // ---------------------------------------------------------- tareas
+
+    /**
+     * Lo que puede hacer una tarea mientras corre: avisar de cómo va y mirar si la cancelaron.
+     * Cada tarea tiene lo suyo, así varias pueden ir a la vez sin pisarse.
+     */
+    inner class TaskScope(val task: BgTask, scope: CoroutineScope) : CoroutineScope by scope {
+        fun setProgress(p: OpProgress?) {
+            task.progress.value = p
+            taskTick.value = taskTick.value + 1
         }
-        cancelRequested = false
-        job = viewModelScope.launch(Dispatchers.IO) {
+        val cancelRequested: Boolean get() = task.cancelled
+        /** Al terminar, quita la selección solo si la tarea no se mandó a segundo plano (no se borra lo que estés marcando). */
+        fun clearSelection() { if (!task.background) selected.clear() }
+    }
+
+    /** Todas las tareas: las que están en marcha y las últimas que terminaron (las más nuevas primero). */
+    val tasks = mutableStateListOf<BgTask>()
+    /** La tarea cuya ventana de progreso se está enseñando (null = ninguna, se puede usar la app). */
+    var foregroundTask by mutableStateOf<BgTask?>(null)
+        private set
+    /** Lista de tareas abierta. */
+    var tasksOpen by mutableStateOf(false)
+    private var nextTaskId = 1
+    private val taskTick = MutableStateFlow(0L)
+
+    /**
+     * La consola por FTP, el disco de la Xbox por USB y los comprimidos solo aguantan una cosa a la vez:
+     * dos tareas sobre el mismo van en fila. Lo del celular puede ir a la vez.
+     */
+    private val taskLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private val lockOwners = java.util.concurrent.ConcurrentHashMap<String, BgTask>()
+
+    private fun lockKeyOf(sourceId: String?): String? = when {
+        sourceId == null -> null
+        sourceId.startsWith("ftp:") || sourceId.startsWith("arc:") || sourceId == com.bdfiles.usb.FatxSource.ID -> sourceId
+        else -> null
+    }
+
+    /** true si ese origen lo tiene ocupado una tarea que está en segundo plano. */
+    fun busyInBackground(sourceId: String?): Boolean {
+        val key = lockKeyOf(sourceId) ?: return false
+        return lockOwners[key]?.background == true
+    }
+
+    private fun lockTitle(key: String): String =
+        runCatching { sources[key]?.title }.getOrNull() ?: key.substringAfter(':').substringAfterLast('/')
+
+    val activeTaskCount: Int get() = tasks.count { it.active }
+
+    private fun runTask(
+        title: String = "Tarea",
+        lockOn: List<String?> = listOf(activeTab?.sourceId),
+        onFinish: (() -> Unit)? = null,
+        block: suspend TaskScope.() -> Unit,
+    ) {
+        val keys = lockOn.mapNotNull(::lockKeyOf).distinct().sorted()
+        val t = BgTask(nextTaskId++, title)
+        // Si había otra ventana de progreso abierta, esa tarea sigue sola en segundo plano.
+        foregroundTask?.let { if (it.active) it.background = true }
+        tasks.add(0, t)
+        trimTasks()
+        foregroundTask = t
+        t.job = viewModelScope.launch(Dispatchers.IO) {
+            val scope = TaskScope(t, this)
+            val held = ArrayList<String>()
+            var state = TaskState.DONE
+            var outcome = "Terminada"
             try {
-                block()
+                for (k in keys) {
+                    val m = taskLocks.getOrPut(k) { Mutex() }
+                    if (!m.tryLock()) {
+                        scope.setProgress(OpProgress("En fila", "Espera a que termine la otra tarea en «${lockTitle(k)}»", indeterminate = true))
+                        m.lock()
+                        scope.setProgress(null)
+                    }
+                    held.add(k)
+                    lockOwners[k] = t
+                }
+                withContext(Dispatchers.Main) { t.state = TaskState.RUNNING; taskTick.value = taskTick.value + 1 }
+                scope.block()
             } catch (e: CancelledException) {
+                state = TaskState.CANCELLED; outcome = "Cancelada"
                 withContext(Dispatchers.Main + NonCancellable) { message = "Operación cancelada." }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // Cancelada mientras esperaba en la fila.
+                state = TaskState.CANCELLED; outcome = "Cancelada"
             } catch (e: OutOfMemoryError) {
+                state = TaskState.FAILED; outcome = "No hay memoria suficiente"
                 withContext(Dispatchers.Main + NonCancellable) { message = "No hay memoria suficiente." }
             } catch (e: Exception) {
                 val text = e.message ?: e.javaClass.simpleName
+                state = TaskState.FAILED; outcome = text
                 withContext(Dispatchers.Main + NonCancellable) { message = text }
             } finally {
-                _progress.value = null
-                withContext(Dispatchers.Main + NonCancellable) { reload() }
+                for (k in held) {
+                    lockOwners.remove(k, t)
+                    taskLocks[k]?.unlock()
+                }
+                t.progress.value = null
+                withContext(Dispatchers.Main + NonCancellable) {
+                    t.state = state
+                    t.outcome = outcome
+                    if (foregroundTask === t) foregroundTask = null
+                    runCatching { onFinish?.invoke() }
+                    taskTick.value = taskTick.value + 1
+                    reload()
+                }
             }
         }
     }
 
-    fun cancelTask() {
-        cancelRequested = true
+    /** Deja como mucho 15 tareas terminadas en la lista. */
+    private fun trimTasks() {
+        val done = tasks.filter { !it.active }
+        if (done.size > 15) done.drop(15).forEach { tasks.remove(it) }
     }
 
-    private fun operations() = FileOperations(
-        report = { _progress.value = it },
+    /** «Segundo plano»: esconde la ventana de progreso y la tarea sigue sola. */
+    fun sendToBackground() {
+        val t = foregroundTask ?: return
+        t.background = true
+        foregroundTask = null
+        message = "La tarea sigue en segundo plano. Para verla, toca el icono de la hoja con el lápiz, arriba."
+    }
+
+    /** Desde la lista de tareas: vuelve a enseñar la ventana de progreso de una tarea en marcha. */
+    fun showTask(t: BgTask) {
+        if (!t.active) return
+        foregroundTask?.let { if (it !== t && it.active) it.background = true }
+        tasksOpen = false
+        foregroundTask = t
+    }
+
+    fun cancelTask(t: BgTask) {
+        t.cancelled = true
+        // Si todavía está en la fila, se quita de una vez.
+        if (t.state == TaskState.QUEUED) t.job?.cancel()
+    }
+
+    fun cancelAllTasks() = tasks.filter { it.active }.forEach { cancelTask(it) }
+
+    fun clearFinishedTasks() = tasks.removeAll { !it.active }
+
+    private fun TaskScope.operations() = FileOperations(
+        report = { setProgress(it) },
         isCancelled = { cancelRequested },
         verify = prefs.verifyCopies,
     )
-
     // ---------------------------------------------------------- copiar, mover, pegar
 
     fun copySelection(move: Boolean) {
@@ -1164,7 +1310,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // no deja volver a meter lo que se quita: se copia y listo.
         val fromPackage = (source(tab.sourceId) as? ArchiveSource)?.isXboxPackage == true
         val realMove = move && !fromPackage
-        clipboard = Clipboard(tab.sourceId, selected.toList(), realMove)
+        val what = if (selected.size == 1) "“${selected[0].name}”" else "${selected.size} elementos"
+        val from = if (tab.path == "/") source(tab.sourceId).title else nameOf(tab.path)
+        val clip = Clipboard(tab.sourceId, selected.toList(), realMove, "${if (realMove) "Mover" else "Copiar"} $what de «$from»")
+        clipboard = clip
+        // También queda en la lista de tareas, para pegarlo luego aunque copies otra cosa.
+        pendingClips.add(0, clip)
+        while (pendingClips.size > 20) pendingClips.removeAt(pendingClips.lastIndex)
         message = when {
             move && fromPackage ->
                 "Dentro de un paquete de Xbox 360 no se puede mover (se borraría del paquete y no se puede volver " +
@@ -1175,10 +1327,42 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         selected.clear()
     }
 
+    /** Lo copiado o cortado que todavía se puede pegar, lo más nuevo primero (lista de tareas). */
+    val pendingClips = mutableStateListOf<Clipboard>()
+
+    /** Quita algo de la lista de pendientes (no toca los archivos). */
+    fun forgetClip(clip: Clipboard) {
+        if (clip.running) return
+        pendingClips.remove(clip)
+        if (clipboard === clip) clipboard = null
+    }
+
     fun paste() {
-        val clip = clipboard ?: return
+        clipboard?.let { pasteClip(it) }
+    }
+
+    /** Desde la lista de tareas: pega lo elegido en la carpeta que esté abierta ahora. */
+    fun pasteFromTasks(clip: Clipboard) {
+        val tab = activeTab
+        if (screen != Screen.BROWSER || tab == null || tab.atHome) {
+            message = "Entra antes en la carpeta donde lo quieres poner y vuelve a tocarlo en la lista de tareas."
+            return
+        }
+        if (!source(tab.sourceId).canWrite) {
+            message = "En esta carpeta no se puede escribir. Entra en otra y vuelve a tocarlo."
+            return
+        }
+        tasksOpen = false
+        pasteClip(clip)
+    }
+
+    private fun pasteClip(clip: Clipboard) {
         val tab = activeTab ?: return
         val dest = tab.path
+        if (clip.isMove && clip.running) {
+            message = "Eso ya se está moviendo. Mira cómo va en la lista de tareas."
+            return
+        }
         if (clip.items.any { it.isDir && dest.startsWith(it.path) && clip.sourceId == tab.sourceId }) {
             message = "No se puede pegar una carpeta dentro de sí misma."
             return
@@ -1204,7 +1388,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pasteWith(clip: Clipboard, tab: Tab, dest: String, conflict: Conflict) {
-        runTask {
+        val what = if (clip.items.size == 1) "“${clip.items[0].name}”" else "${clip.items.size} elementos"
+        val title = "${if (clip.isMove) "Mover" else "Copiar"} $what a «${nameOf(dest)}»"
+        clip.running = true
+        runTask(title, lockOn = listOf(clip.sourceId, tab.sourceId), onFinish = { clip.running = false }) {
             val r = operations().copy(
                 from = source(clip.sourceId),
                 items = clip.items,
@@ -1215,7 +1402,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 conflict = conflict,
             )
             withContext(Dispatchers.Main + NonCancellable) {
-                if (clip.isMove) clipboard = null
+                if (clip.isMove) {
+                    if (clipboard === clip) clipboard = null
+                    pendingClips.remove(clip)
+                }
                 result = r
             }
         }
@@ -1245,7 +1435,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun doDelete(items: List<FileItem>, toTrash: Boolean) {
         deleteRequest = null
         val tab = activeTab ?: return
-        runTask {
+        val what = if (items.size == 1) "“${items[0].name}”" else "${items.size} elementos"
+        runTask(if (toTrash) "Mandar $what a la papelera" else "Borrar $what") {
             val src = source(tab.sourceId)
             val r = if (toTrash) {
                 operations().moveToTrash(src, items, joinPath(src.rootPath, TRASH_DIR))
@@ -1253,7 +1444,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 operations().delete(src, items)
             }
             withContext(Dispatchers.Main + NonCancellable) {
-                selected.clear()
+                clearSelection()
                 result = r
             }
         }
@@ -1273,7 +1464,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             "Vaciar",
             danger = true,
         ) {
-            runTask {
+            runTask("Vaciar la papelera", lockOn = emptyList()) {
                 val r = operations().delete(src, items)
                 withContext(Dispatchers.Main + NonCancellable) { result = r }
             }
@@ -1340,14 +1531,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         nameRequest = NameRequest("Comprimir en ZIP", suggested, "Comprimir", "Se guardará en esta carpeta") { name ->
             nameRequest = null
             val target = File(tab.path, if (name.endsWith(".zip", true)) name else "$name.zip")
-            runTask {
+            runTask("Comprimir en “${target.name}”") {
                 val r = Archives.createZip(
                     items.map { File(it.path) }, target,
-                    report = { _progress.value = it },
+                    report = { setProgress(it) },
                     isCancelled = { cancelRequested },
                 )
                 withContext(Dispatchers.Main + NonCancellable) {
-                    selected.clear()
+                    clearSelection()
                     result = r
                 }
             }
@@ -1366,10 +1557,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             while (dest.exists()) dest = File(parent, "$base ($n)").also { n++ }
         }
         val finalDest = dest
-        runTask {
+        runTask("Extraer “${item.name}”") {
             val r = Archives.extract(
                 File(item.path), finalDest, null,
-                report = { _progress.value = it },
+                report = { setProgress(it) },
                 isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
@@ -1380,10 +1571,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun extractMarked(archive: FileItem, paths: Set<String>) {
         closeArchive()
         val parent = File(archive.path).parentFile ?: return
-        runTask {
+        runTask("Extraer de “${archive.name}”") {
             val r = Archives.extract(
                 File(archive.path), parent, paths,
-                report = { _progress.value = it },
+                report = { setProgress(it) },
                 isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
@@ -1392,10 +1583,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun copyMoveInArchive(archive: FileItem, paths: Set<String>, destDir: String, move: Boolean) {
         closeArchive()
-        runTask {
+        runTask("${if (move) "Mover" else "Copiar"} dentro de “${archive.name}”") {
             val r = Archives.copyWithinZip(
                 File(archive.path), paths, destDir, move,
-                report = { _progress.value = it }, isCancelled = { cancelRequested },
+                report = { setProgress(it) }, isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
         }
@@ -1403,11 +1594,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testArchive(item: FileItem) {
         archiveMenu = null
-        runTask {
-            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
+        runTask("Comprobar “${item.name}”") {
+            setProgress(OpProgress("Comprobando", item.name, indeterminate = true))
             val r = Archives.test(
                 File(item.path),
-                report = { _progress.value = it },
+                report = { setProgress(it) },
                 isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r }
@@ -1484,10 +1675,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun extractStfs(item: FileItem, newFolder: Boolean, only: Set<String>? = null) {
         closeArchive()
         val dest = stfsFolder(item, newFolder && only == null) ?: return
-        runTask {
+        runTask("Extraer “${item.name}”") {
             val r = StfsOps.extract(
                 File(item.path), dest, only,
-                report = { _progress.value = it }, isCancelled = { cancelRequested },
+                report = { setProgress(it) }, isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
         }
@@ -1495,9 +1686,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun testStfs(item: FileItem) {
         stfsMenu = null
-        runTask {
-            _progress.value = OpProgress("Comprobando", item.name, indeterminate = true)
-            val r = StfsOps.test(File(item.path), { _progress.value = it }, { cancelRequested })
+        runTask("Comprobar “${item.name}”") {
+            setProgress(OpProgress("Comprobando", item.name, indeterminate = true))
+            val r = StfsOps.test(File(item.path), { setProgress(it) }, { cancelRequested })
             withContext(Dispatchers.Main + NonCancellable) { result = r }
         }
     }
@@ -1523,10 +1714,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             danger = false,
             onConfirm = {
                 closeArchive()
-                runTask {
+                runTask("Reemplazar dentro de “${item.name}”") {
                     val r = StfsOps.replace(
                         File(item.path), entryPath, replacement,
-                        report = { _progress.value = it }, isCancelled = { cancelRequested },
+                        report = { setProgress(it) }, isCancelled = { cancelRequested },
                     )
                     withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
                 }
@@ -1545,10 +1736,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addToArchive(archive: FileItem, files: List<FileItem>) {
-        runTask {
+        runTask("Añadir a “${archive.name}”") {
             val r = Archives.addToZip(
                 File(archive.path), files.map { File(it.path) }, "",
-                report = { _progress.value = it }, isCancelled = { cancelRequested },
+                report = { setProgress(it) }, isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r }
         }
@@ -1556,10 +1747,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeFromArchive(archive: FileItem, paths: Set<String>) {
         closeArchive()
-        runTask {
+        runTask("Quitar de “${archive.name}”") {
             val r = Archives.removeFromZip(
                 File(archive.path), paths,
-                report = { _progress.value = it }, isCancelled = { cancelRequested },
+                report = { setProgress(it) }, isCancelled = { cancelRequested },
             )
             withContext(Dispatchers.Main + NonCancellable) { result = r }
         }
@@ -1574,8 +1765,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun viewFile(item: FileItem, limit: Int = 512 * 1024) {
         if (item.isDir) return
-        runTask {
-            _progress.value = OpProgress("Leyendo", item.name, indeterminate = true)
+        runTask("Leer “${item.name}”", lockOn = listOf(item.sourceId)) {
+            setProgress(OpProgress("Leyendo", item.name, indeterminate = true))
             val want = if (item.size in 1..limit.toLong()) item.size.toInt() else limit
             val buf = ByteArray(want.coerceAtLeast(1))
             var read = 0
@@ -1607,8 +1798,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun cutSample(item: FileItem, megabytes: Int = 2) {
         if (item.isDir) return
         val src = source(item.sourceId)
-        runTask {
-            _progress.value = OpProgress("Cortando muestra", item.name, indeterminate = true)
+        runTask("Cortar muestra de “${item.name}”", lockOn = listOf(item.sourceId)) {
+            setProgress(OpProgress("Cortando muestra", item.name, indeterminate = true))
             val limit = megabytes.toLong() * 1024 * 1024
             val parent = parentOf(item.path) ?: "/"
             val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
@@ -1654,7 +1845,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun splitFile(item: FileItem, partMb: Int = 25) {
         if (item.isDir) return
         val src = source(item.sourceId)
-        runTask {
+        runTask("Dividir “${item.name}”", lockOn = listOf(item.sourceId)) {
             val partSize = partMb.toLong() * 1024 * 1024
             val parent = parentOf(item.path) ?: "/"
             val existing = runCatching { src.list(parent).map { it.name }.toSet() }.getOrDefault(emptySet())
@@ -1682,7 +1873,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                             wroteAny = true
                             val elapsed = ((System.currentTimeMillis() - start) / 1000).coerceAtLeast(1)
                             val speed = done.toDouble() / elapsed
-                            _progress.value = OpProgress(
+                            setProgress(OpProgress(
                                 action = "Dividiendo",
                                 currentName = name,
                                 doneBytes = done,
@@ -1693,7 +1884,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                                 elapsedSeconds = elapsed,
                                 remainingSeconds = if (speed > 1) ((total - done) / speed).toLong() else -1,
                                 fraction = (done.toFloat() / total).coerceIn(0f, 1f),
-                            )
+                            ))
                         }
                     }
                     if (!wroteAny) {
@@ -1740,6 +1931,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val q = searchQuery.trim()
         if (q.length < 2) {
             message = "Escribe al menos 2 letras para buscar."
+            return
+        }
+        if (busyInBackground(tab.sourceId)) {
+            message = "Aquí no se puede buscar mientras la tarea en segundo plano esté usando «${source(tab.sourceId).title}»."
             return
         }
         searchJob?.cancel()
@@ -1816,8 +2011,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Abre el disco duro de una Xbox 360 (FATX) conectado por USB, en una pestaña nueva y solo para leer. */
     fun openXboxDisk(device: android.hardware.usb.UsbDevice) {
-        runTask {
-            _progress.value = OpProgress("Abriendo el disco de la Xbox 360", "Esperando a que el disco arranque…", indeterminate = true)
+        runTask("Abrir el disco de la Xbox 360", lockOn = listOf(com.bdfiles.usb.FatxSource.ID)) {
+            setProgress(OpProgress("Abriendo el disco de la Xbox 360", "Esperando a que el disco arranque…", indeterminate = true))
             sources.remove(com.bdfiles.usb.FatxSource.ID)?.let { runCatching { it.close() } }
             val usb = ctx.getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
             val dev = com.bdfiles.usb.UsbMassStorage.open(usb, device, readyMs = 30_000)
@@ -1830,7 +2025,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val parts = s.list("/").joinToString(", ") { it.name }
             sources[com.bdfiles.usb.FatxSource.ID] = s
             withContext(Dispatchers.Main + NonCancellable) {
-                _progress.value = null
+                setProgress(null)
                 newTab(com.bdfiles.usb.FatxSource.ID, "/")
                 screen = Screen.BROWSER
                 message = "Disco de Xbox 360 abierto (solo lectura): $parts"
@@ -1840,13 +2035,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Copia el disco del lector de CD/DVD conectado por USB a un .iso en Download/BD Files/ISO. */
     fun ripDisc(device: android.hardware.usb.UsbDevice) {
-        runTask {
-            _progress.value = OpProgress("Preparando el lector", "Esperando a que el disco gire…", indeterminate = true)
+        runTask("Copiar disco a ISO", lockOn = emptyList()) {
+            setProgress(OpProgress("Preparando el lector", "Esperando a que el disco gire…", indeterminate = true))
             val usb = ctx.getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
             val dev = com.bdfiles.usb.UsbMassStorage.open(usb, device, readyMs = 40_000)
             val res = try {
                 val out = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BD Files/ISO")
-                com.bdfiles.usb.DiscRipper.rip(dev, out, report = { _progress.value = it }, isCancelled = { cancelRequested })
+                com.bdfiles.usb.DiscRipper.rip(dev, out, report = { setProgress(it) }, isCancelled = { cancelRequested })
             } finally {
                 runCatching { dev.close() }
             }
@@ -1862,8 +2057,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun connectServer(config: FtpServerConfig) {
-        runTask {
-            _progress.value = OpProgress("Conectando", "${config.host}:${config.port}", indeterminate = true)
+        runTask("Conectar a ${config.name}", lockOn = listOf(config.id)) {
+            setProgress(OpProgress("Conectando", "${config.host}:${config.port}", indeterminate = true))
             // Si ya había una conexión con ese nombre, se cierra antes.
             sources.remove(config.id)?.let { runCatching { it.close() } }
             val s = FtpSource(config)
@@ -1881,7 +2076,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main + NonCancellable) {
                 prefs.saveServer(config)
                 lastFtpLog = null
-                _progress.value = null
+                setProgress(null)
                 newTab(config.id, config.startPath)
                 screen = Screen.BROWSER
                 message = info
@@ -1909,10 +2104,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             message = "Entra antes en una carpeta del móvil: las descargas se guardan ahí."
             return
         }
-        runTask {
+        runTask("Descargar en “${nameOf(tab.path)}”") {
             val file = com.bdfiles.net.Downloader.download(
                 url, File(tab.path),
-                report = { _progress.value = it },
+                report = { setProgress(it) },
                 isCancelled = { cancelRequested },
                 suggestedName = suggestedName,
             )

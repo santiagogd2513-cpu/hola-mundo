@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -273,6 +274,7 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
             }
         },
         actions = {
+            TasksIcon(vm)
             if (vm.activeTab?.sourceId?.startsWith("arc:") == true) {
                 IconButton(onClick = { vm.extractAllToChosen() }) {
                     Icon(Icons.Filled.FolderOpen, "Extraer todo en una carpeta…", tint = BD.CyanSoft)
@@ -632,6 +634,34 @@ private fun CreateFab(
             shape = RoundedCornerShape(20.dp),
         ) {
             Icon(if (open) Icons.Filled.Close else Icons.Filled.Add, "Crear")
+        }
+    }
+}
+
+/**
+ * Icono de la lista de tareas (hoja con lápiz). Solo sale cuando hay algo: tareas en marcha o
+ * terminadas, o algo copiado o cortado para pegar. Con tareas en marcha se pone azul y con el número.
+ */
+@Composable
+fun TasksIcon(vm: AppViewModel) {
+    val running = vm.activeTaskCount
+    if (running == 0 && vm.tasks.isEmpty() && vm.pendingClips.isEmpty()) return
+    IconButton(onClick = { vm.tasksOpen = true }) {
+        Box {
+            Icon(Icons.Filled.EditNote, "Lista de tareas", tint = if (running > 0) BD.Cyan else BD.LightPurple)
+            if (running > 0) {
+                Text(
+                    "$running",
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .clip(RoundedCornerShape(50))
+                        .background(BD.Pink)
+                        .padding(horizontal = 4.dp),
+                    fontSize = 9.sp,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

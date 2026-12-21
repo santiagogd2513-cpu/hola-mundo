@@ -547,8 +547,14 @@ private fun AppRoot(vm: AppViewModel) {
         }
     }
 
-    val progress by vm.progress.collectAsStateWithLifecycle()
-    progress?.let { p -> ProgressOverlay(p) { vm.cancelTask() } }
+    if (vm.tasksOpen) com.bdfiles.ui.TasksDialog(vm) { vm.tasksOpen = false }
+
+    vm.foregroundTask?.let { task ->
+        androidx.compose.runtime.key(task.id) {
+            val progress by task.progress.collectAsStateWithLifecycle()
+            progress?.let { p -> ProgressOverlay(p, onBackground = { vm.sendToBackground() }) { vm.cancelTask(task) } }
+        }
+    }
 
     // ------------------------------------------------------ permiso de almacenamiento
 
