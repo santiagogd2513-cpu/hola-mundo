@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.5 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.6 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;
@@ -14,6 +14,7 @@
  * (motor prendido) y el carro interactivo a pie (Y sostenida junto a una puerta: solo la abre).
  * V1.4: GPS hablado (gps.h, opción del menú rojo) y la cámara en primera persona fija al asiento mientras andas.
  * V1.5: primera persona: la cámara acompaña la cabeza con tope, trenes, y a pie ya no se ve el pelo al voltear.
+ * V1.6 (prueba): el metro (metro.h, fila «Metro (prueba)» del menú rojo): manejarlo y probar sus puertas.
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H
@@ -65,6 +66,7 @@ static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y 
 #include "jobs.h"
 #include "firstperson.h"
 #include "gps.h"
+#include "metro.h"
 #include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
@@ -82,6 +84,7 @@ static bool camello_signatures(bool (*exact_code)(uint32_t, uint32_t))
 #define CHECK(name, address, hash) if (!exact_code(name, hash)) return false;
     CAMELLO_NATIVES(CHECK)
 #undef CHECK
+    metro_check_signatures(exact_code);  // V1.6: si no coinciden, solo se apaga el metro
     return fuel_signatures(exact_code) && damage_signatures(exact_code) && mech_signatures(exact_code);
 }
 
@@ -96,6 +99,7 @@ static void camello_reset(void)
     mech_reset();
     cx_reset();
     gps_reset();
+    metro_reset();
 }
 
 static void camello_pause_systems(void)
@@ -193,6 +197,8 @@ static void camello_frame(uint32_t time)
 
     job_tick(time, ped, car);
     gps_tick(time, car, driver);
+    metro_tick(time, ped, car, pressed, buttons, connected ? state.gamepad.right_trigger : 0,
+               connected ? state.gamepad.left_trigger : 0, connected && !job.open && !red);
     fp_tick(time, ped, car, buttons, connected ? state.gamepad.thumb_rx : 0, connected ? state.gamepad.thumb_ry : 0,
             connected && !job.open && !red);
     if (job.open) job_draw_menu(time);

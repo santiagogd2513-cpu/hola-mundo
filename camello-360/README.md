@@ -18,6 +18,10 @@ compartidos de Los Santos Zombi y Aether.
   (mira para donde va el capó, sin retraso); el stick derecho voltea la cabeza y R3 mira atrás. Campo de visión y
   altura según el tipo: superdeportivo, moto, furgón/camión o normal.
 - La ruta del GPS de los trabajos sale **azul** (color de trabajo/misión secundaria).
+- **Metro (prueba, V1.6)**: última fila del menú rojo. Saca el metro en el andén más cercano de las 10 estaciones
+  y te monta en la cabina (RT/LT/Y como los trenes de Aether). Quieto en el andén, **X** pone los vagones en el
+  paso «abriendo puertas» de la propia lógica del juego (`metro.h`); **cruceta abajo** prueba las puertas como de
+  carro. En pantalla: el paso del tren, cuánto abren las puertas y cuánta gente va adentro.
 
 Si el plugin de Los Santos Zombi está cargado, Camello apaga su gasolina, daño y mecánico (ya los trae LSZ).
 

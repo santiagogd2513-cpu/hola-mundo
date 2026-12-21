@@ -14,9 +14,9 @@ RUNTIME := $(XSDK_DIR_ABS)/build/libxsdk_plugin.a
 LINK_SCRIPT := $(XSDK_DIR_ABS)/src/xsdk_plugin.ld
 PACKER := $(XSDK_DIR_ABS)/tools/elf2xex.py
 CHECKER := $(XSDK_DIR_ABS)/tools/check_plugin.py
-NAME ?= Camello360-V1.5-TU0
+NAME ?= Camello360-V1.6-TU0
 SOURCE := plugin.c
-HEADERS := camello.h camello_natives.h jobs.h firstperson.h gps.h carro.h ../shared/fuel_core.h ../shared/damage_core.h ../shared/mechanic_core.h tu0_title.h tu0_programs.h
+HEADERS := camello.h camello_natives.h jobs.h firstperson.h gps.h metro.h carro.h ../shared/fuel_core.h ../shared/damage_core.h ../shared/mechanic_core.h tu0_title.h tu0_programs.h
 
 .PHONY: all check-tools
 
