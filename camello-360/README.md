@@ -47,6 +47,12 @@ compartidos de Los Santos Zombi y Aether.
   surtidor, **cruceta derecha** agarra la manguera. «Póngame $X»: RT echa (a medias, más despacio), sueltas en la
   rayita y cruceta derecha cuelga; exacto = propina $10, a $1 = $5. «Lleno»: un toque de RT y para sola. Si no lo
   atiendes en 60 s se va. Alejarte más de 80 m acaba el turno. Sin probar en la consola.
+- **Desastres naturales (V1.12, prueba)**: vienen solos. **Huracán** (todo el mapa, nunca en misión): categoría 1 a 5
+  al azar (los 1 los más comunes, los 5 los más raros). Alerta de 1 min, 3 a 5 min de huracán y 1 min de calma. El
+  viento empuja a ráfagas: cat. 1 mece gente; 2 tumba gente y motos; 3 arrastra carros y levanta motos; 4 levanta
+  carros; 5 levanta buses y tractomulas. **Tormenta de arena**: solo en el desierto de Senora / Sandy, niebla y viento;
+  usa el modificador de colores «camello_arena» si existe en tu mod. Saliendo del desierto se va. La versión «prueba»
+  trae el huracán al minuto (y cada 7 min) y la arena cada minuto en el desierto. Sin probar en la consola.
 - **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
   aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
   paradero (va a 36 km/h; desde 150 m antes baja a 22 km/h y en los últimos 50 m a 11 km/h, para
