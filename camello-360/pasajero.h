@@ -47,7 +47,7 @@ enum {
     PAS_ENTER_MS = 7000,      // si no logra subirse caminando, se le sienta directo
     PAS_STUCK_MS = 15000,     // sin moverse: se le repite la orden
     PAS_GIVE_UP_MS = 90000,   // varado del todo
-    PAS_SPEED = 0x41500000,   // 13 m/s (47 km/h), en bits
+    PAS_SPEED = 0x41200000,   // 10 m/s (36 km/h), en bits: con física tipo GTA IV frena mucho más largo
     PAS_STYLE = 786603,       // manejo normal: para en semáforos y por los carros
 };
 
@@ -59,7 +59,7 @@ static struct {
     uint32_t bus, driver, blip;
     uint8_t route, k, place;          // ruta, posición en el sentido en que va, sitio del paradero
     bool reverse, at_stop_told;
-    uint8_t gear;                     // 0 normal, 1 despacio (70 m antes), 2 llegando (25 m antes)
+    uint8_t gear;                     // 0 normal, 1 despacio (150 m antes), 2 llegando (50 m antes)
     int16_t stop[3];                  // el punto de la vía donde para
     uint32_t since, y_since, last_move, last_order, help_at, paid_at;
     int16_t spawn[3];
@@ -286,7 +286,7 @@ static bool pas_driving_tick(uint32_t time)
 {
     if (!job_still(pas.bus)) pas.last_move = time;
     if (time - pas.last_move > PAS_GIVE_UP_MS) return false;
-    const uint8_t gear = job_entity_at(pas.bus, pas.stop, 25) ? 2 : job_entity_at(pas.bus, pas.stop, 70) ? 1 : 0;
+    const uint8_t gear = job_entity_at(pas.bus, pas.stop, 50) ? 2 : job_entity_at(pas.bus, pas.stop, 150) ? 1 : 0;
     if (gear > pas.gear) {
         pas.gear = gear;
         pas_drive(time);
