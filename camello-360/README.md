@@ -41,6 +41,12 @@ compartidos de Los Santos Zombi y Aether.
 - **Rellenar el radiador (V1.10)**: a pie junto a un surtidor y a tu carro, **cruceta izquierda** ($30). Amarillo o
   verde: queda al 75 % y deja de recalentar. Rojo (roto): sube al 45 % pero el agua se sale en ~3 min y vuelve a como
   estaba (para llegar al mecánico). En 0 solo el mecánico. Solo en Camello. Sin probar en la consola.
+- **Gasolinero (V1.11, prueba)**: a pie pegado a un surtidor, con tu carro a más de 8 m, **cruceta izquierda
+  sostenida 1 s** empieza el turno (otra vez, lo acaba). Llegan 8 clientes a ese surtidor (del Ingot, el más común, al
+  Infernus, el más raro; también motos, busetas, buses, maquinaria y tractomulas, que van con diésel). Junto al
+  surtidor, **cruceta derecha** agarra la manguera. «Póngame $X»: RT echa (a medias, más despacio), sueltas en la
+  rayita y cruceta derecha cuelga; exacto = propina $10, a $1 = $5. «Lleno»: un toque de RT y para sola. Si no lo
+  atiendes en 60 s se va. Alejarte más de 80 m acaba el turno. Sin probar en la consola.
 - **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
   aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
   paradero (va a 36 km/h; desde 150 m antes baja a 22 km/h y en los últimos 50 m a 11 km/h, para
