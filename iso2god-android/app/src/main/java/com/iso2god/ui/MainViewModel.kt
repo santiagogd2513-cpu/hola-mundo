@@ -192,37 +192,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val iso = isoUri ?: return
         val title = godTitle.trim().ifEmpty { isoName?.substringBeforeLast('.') ?: xex.titleIdHex }
         work(God.usedSize(rep.volume)) { prog ->
-            val c = ctx()
-            val root = DocumentFile.fromTreeUri(c, tree) ?: throw IOException("No pude abrir esa carpeta")
-            fun dir(parent: DocumentFile, name: String): DocumentFile =
-                parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)
-                    ?: throw IOException("No pude crear la carpeta $name")
-            val type = dir(dir(root, xex.titleIdHex), "%08X".format(God.CONTENT_TYPE_GOD))
-            val name = God.fileName(xex)
-            if (type.findFile(name) != null || type.findFile("$name.data") != null)
-                throw IOException("Ya hay un GOD de este disco en ${xex.titleIdHex}/00007000. Bórralo o elige otra carpeta.")
-            val data = type.createDirectory("$name.data") ?: throw IOException("No pude crear $name.data")
-            val res = open(iso).use { r ->
-                God.fromIso(r, rep.volume, xex, title, { i ->
-                    val partName = "Data%04d".format(i)
-                    val f = data.createFile("application/octet-stream", partName) ?: throw IOException("No pude crear $partName")
-                    val pfd = c.contentResolver.openFileDescriptor(f.uri, "rw") ?: throw IOException("No pude escribir $partName")
-                    object : God.PartWriter {
-                        val ch = FileOutputStream(pfd.fileDescriptor).channel
-                        override fun write(pos: Long, b: ByteArray, off: Int, len: Int) {
-                            val bb = ByteBuffer.wrap(b, off, len)
-                            var p = pos
-                            while (bb.hasRemaining()) p += ch.write(bb, p)
-                        }
-                        override fun close() { ch.force(true); ch.close(); pfd.close() }
-                    }
-                }, { d, t -> prog(d, t, "Haciendo los trozos Data (del último al primero)") }, { cancel })
-            }
-            val hf = type.createFile("application/octet-stream", name) ?: throw IOException("No pude crear la cabecera $name")
-            (c.contentResolver.openOutputStream(hf.uri, "w") ?: throw IOException("No pude escribir la cabecera")).use { it.write(res.header) }
-            "Listo: GOD de «$title» en ${xex.titleIdHex}/00007000/$name (${res.partCount} trozo${if (res.partCount == 1) "" else "s"}, " +
-                "${Units.size(res.partsBytes)}). Copia la carpeta ${xex.titleIdHex} entera a Content/0000000000000000/ del disco de la consola."
+            open(iso).use { r -> writeGod(tree, r, rep.volume, xex, title, prog) }
         }
+    }
+
+    /** Carpeta del juego (XEX extraído) → GOD, sin armar la ISO en el celular: se lee directo de los archivos. */
+    fun folderToGod(tree: Uri) {
+        val f = folder ?: return
+        val xex = f.xex ?: run { error = "Sin default.xex no se puede hacer GOD (no se sabe qué juego es)."; return }
+        val title = godTitle.trim().ifEmpty { f.name }
+        work(f.plan.imageBytes) { prog ->
+            XisoWriter.VirtualIso(f.plan).use { r ->
+                val vol = Xdvdfs.open(r)
+                writeGod(tree, r, vol, xex, title, prog)
+            }
+        }
+    }
+
+    private fun writeGod(
+        tree: Uri, r: RandomReader, vol: Xdvdfs.Volume, xex: Xex.Info, title: String,
+        prog: (Long, Long, String) -> Unit,
+    ): String {
+        val c = ctx()
+        val root = DocumentFile.fromTreeUri(c, tree) ?: throw IOException("No pude abrir esa carpeta")
+        fun dir(parent: DocumentFile, name: String): DocumentFile =
+            parent.findFile(name)?.takeIf { it.isDirectory } ?: parent.createDirectory(name)
+                ?: throw IOException("No pude crear la carpeta $name")
+        val type = dir(dir(root, xex.titleIdHex), "%08X".format(God.CONTENT_TYPE_GOD))
+        val name = God.fileName(xex)
+        if (type.findFile(name) != null || type.findFile("$name.data") != null)
+            throw IOException("Ya hay un GOD de este disco en ${xex.titleIdHex}/00007000. Bórralo o elige otra carpeta.")
+        val data = type.createDirectory("$name.data") ?: throw IOException("No pude crear $name.data")
+        val res = God.fromIso(r, vol, xex, title, { i ->
+            val partName = "Data%04d".format(i)
+            val f = data.createFile("application/octet-stream", partName) ?: throw IOException("No pude crear $partName")
+            val pfd = c.contentResolver.openFileDescriptor(f.uri, "rw") ?: throw IOException("No pude escribir $partName")
+            object : God.PartWriter {
+                val ch = FileOutputStream(pfd.fileDescriptor).channel
+                override fun write(pos: Long, b: ByteArray, off: Int, len: Int) {
+                    val bb = ByteBuffer.wrap(b, off, len)
+                    var p = pos
+                    while (bb.hasRemaining()) p += ch.write(bb, p)
+                }
+                override fun close() { ch.force(true); ch.close(); pfd.close() }
+            }
+        }, { d, t -> prog(d, t, "Haciendo los trozos Data (del último al primero)") }, { cancel })
+        val hf = type.createFile("application/octet-stream", name) ?: throw IOException("No pude crear la cabecera $name")
+        (c.contentResolver.openOutputStream(hf.uri, "w") ?: throw IOException("No pude escribir la cabecera")).use { it.write(res.header) }
+        return "Listo: GOD de «$title» en ${xex.titleIdHex}/00007000/$name (${res.partCount} trozo${if (res.partCount == 1) "" else "s"}, " +
+            "${Units.size(res.partsBytes)}). Copia la carpeta ${xex.titleIdHex} entera a Content/0000000000000000/ del disco de la consola."
     }
 
     // ------------------------------------------------------------------ carpeta → ISO
@@ -246,6 +264,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             if (item.isDir) build(item.docId, item.name, depth + 1)
                             else XisoWriter.Node(item.name, false, item.size, open = {
                                 c.contentResolver.openInputStream(item.uri) ?: throw IOException("No pude leer ${item.name}")
+                            }, openRandom = {
+                                UriReader(c.contentResolver.openFileDescriptor(item.uri, "r") ?: throw IOException("No pude leer ${item.name}"))
                             })
                         }
                         return XisoWriter.Node(name, true, children = kids)
@@ -260,6 +280,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else try { xex = readXex(xexNode.open!!, xexNode.size) } catch (e: Exception) { warn = "No pude leer el default.xex: ${e.message}" }
                     FolderInfo(name, plan, xex, warn)
                 }
+                folder?.let { godTitle = it.name }
             } catch (e: Exception) {
                 error = "No pude preparar la carpeta: ${e.message ?: e.javaClass.simpleName}"
             } finally {

@@ -20,6 +20,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,6 +99,11 @@ private fun Screen(vm: MainViewModel) {
     val pickGod = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.pickGodFolder(uri)
     }
+    val pickFolderGodDest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.folderToGod(uri)
+    }
+    var showInfo by remember { mutableStateOf(false) }
+    if (showInfo) AboutDialog { showInfo = false }
     val saveGodIso = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.godToIso(uri)
     }
@@ -100,7 +115,12 @@ private fun Screen(vm: MainViewModel) {
     ) {
         item {
             Spacer(Modifier.height(8.dp))
-            Text("ISO 2 GOD", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Green)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("ISO 2 GOD", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Green, modifier = Modifier.weight(1f))
+                IconButton(onClick = { showInfo = true }) {
+                    Icon(Icons.Outlined.Info, "Información de la app", tint = Low)
+                }
+            }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -209,6 +229,23 @@ private fun Screen(vm: MainViewModel) {
                         Text("Necesitas ${Units.size(f.plan.imageBytes)} libres. Al final se vuelve a abrir la ISO para comprobarla.", color = Low, fontSize = 13.sp)
                     }
                 }
+                if (!vm.working && f.xex != null) item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = vm.godTitle,
+                            onValueChange = { vm.godTitle = it.take(63) },
+                            label = { Text("Nombre del juego en el GOD") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        BigButton("Convertir a GOD…", idle) { pickFolderGodDest.launch(null) }
+                        Text(
+                            "Va directo de la carpeta al GOD, sin hacer la ISO en medio. Elige dónde guardarlo: se crea " +
+                                "${f.xex.titleIdHex}/00007000 con el juego adentro. Necesitas unos ${Units.size(f.plan.imageBytes)} libres.",
+                            color = Low, fontSize = 13.sp,
+                        )
+                    }
+                }
             }
             MainViewModel.Mode.GOD -> {
                 if (vm.gods.size > 1) {
@@ -243,6 +280,30 @@ private fun Screen(vm: MainViewModel) {
         }
         item { Spacer(Modifier.height(24.dp)) }
     }
+}
+
+/** Información de la app (el icono de la «i»). */
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        title = { Text("ISO 2 GOD", color = Green, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Line("Versión", "v${BuildConfig.VERSION_NAME}")
+                Line("Compilación", "número ${BuildConfig.BUILD_NUMBER}")
+                Line("Autor original", BuildConfig.ORIGINAL_AUTHOR)
+                Line("Adaptación hecha por", BuildConfig.ADAPTED_BY)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "El formato GOD se armó siguiendo cómo lo hace iso2god-rs (de iliazeus), otra versión libre de Iso2God.",
+                    color = Low, fontSize = 13.sp,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar", color = Green) } },
+    )
 }
 
 @Composable

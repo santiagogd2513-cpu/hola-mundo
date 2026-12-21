@@ -27,6 +27,8 @@ object XisoWriter {
         val size: Long = 0,
         val children: List<Node> = emptyList(),
         val open: (() -> InputStream)? = null,
+        /** Para leer el archivo en cualquier posición (carpeta → GOD, sin armar la ISO en disco). */
+        val openRandom: (() -> RandomReader)? = null,
     )
 
     class Dir(val node: Node, val path: String) {
@@ -191,11 +193,7 @@ object XisoWriter {
             }
         }
         padTo(32L * SECTOR)
-        val desc = ByteArray(SECTOR)
-        System.arraycopy(MAGIC, 0, desc, 0, MAGIC.size)
-        put32(desc, 20, plan.rootSector)
-        put32(desc, 24, plan.rootSize)
-        System.arraycopy(MAGIC, 0, desc, 0x7EC, MAGIC.size)
+        val desc = descriptor(plan)
         out.write(desc); pos += SECTOR
         for (d in plan.dirs) {
             if (pos != d.sector * SECTOR) throw IllegalStateException("tabla fuera de sitio")
@@ -225,6 +223,82 @@ object XisoWriter {
         padTo(total)
         out.flush()
         progress(total, total, "")
+    }
+
+    private fun descriptor(plan: Plan): ByteArray {
+        val desc = ByteArray(SECTOR)
+        System.arraycopy(MAGIC, 0, desc, 0, MAGIC.size)
+        put32(desc, 20, plan.rootSector)
+        put32(desc, 24, plan.rootSize)
+        System.arraycopy(MAGIC, 0, desc, 0x7EC, MAGIC.size)
+        return desc
+    }
+
+    /**
+     * La ISO que saldría de [plan], pero sin escribirla: el principio (descriptor y tablas) va en memoria y lo de
+     * cada archivo se lee del archivo original cuando se pide. Sirve para pasar una carpeta directo a GOD.
+     */
+    class VirtualIso(plan: Plan) : RandomReader, AutoCloseable {
+        override val size: Long = plan.imageBytes
+        private val meta: ByteArray
+        private val files = plan.files.filter { it.node.size > 0 }.sortedBy { it.sector }
+        private val starts = LongArray(files.size) { files[it].sector * SECTOR }
+        private var openIdx = -1
+        private var openR: RandomReader? = null
+
+        init {
+            val last = plan.dirs.maxBy { it.sector }
+            meta = ByteArray((last.sector * SECTOR + last.table.size).toInt())
+            descriptor(plan).copyInto(meta, 32 * SECTOR)
+            for (d in plan.dirs) d.table.copyInto(meta, (d.sector * SECTOR).toInt())
+        }
+
+        private fun reader(i: Int): RandomReader {
+            if (i != openIdx) {
+                (openR as? AutoCloseable)?.close()
+                openR = null; openIdx = -1
+                val f = files[i]
+                val r = (f.node.openRandom ?: throw IOException("No se puede leer ${f.path}"))()
+                if (r.size != f.node.size) {
+                    (r as? AutoCloseable)?.close()
+                    throw IOException("${f.path} cambió de tamaño mientras tanto")
+                }
+                openR = r; openIdx = i
+            }
+            return openR!!
+        }
+
+        override fun readFully(offset: Long, buf: ByteArray, off: Int, len: Int) {
+            if (offset < 0 || offset + len > size) throw IOException("Lectura fuera de la ISO")
+            var pos = offset
+            var o = off
+            var left = len
+            while (left > 0) {
+                val n: Int
+                if (pos < meta.size) {
+                    n = minOf(left.toLong(), meta.size - pos).toInt()
+                    System.arraycopy(meta, pos.toInt(), buf, o, n)
+                } else {
+                    // el último archivo que empieza antes de pos
+                    var lo = 0; var hi = files.size - 1; var idx = -1
+                    while (lo <= hi) {
+                        val mid = (lo + hi) ushr 1
+                        if (starts[mid] <= pos) { idx = mid; lo = mid + 1 } else hi = mid - 1
+                    }
+                    if (idx >= 0 && pos < starts[idx] + files[idx].node.size) {
+                        n = minOf(left.toLong(), starts[idx] + files[idx].node.size - pos).toInt()
+                        reader(idx).readFully(pos - starts[idx], buf, o, n)
+                    } else {
+                        val next = if (idx + 1 < files.size) starts[idx + 1] else size
+                        n = minOf(left.toLong(), next - pos).toInt()
+                        java.util.Arrays.fill(buf, o, o + n, 0)
+                    }
+                }
+                pos += n; o += n; left -= n
+            }
+        }
+
+        override fun close() { (openR as? AutoCloseable)?.close(); openR = null; openIdx = -1 }
     }
 
     private fun put16(b: ByteArray, o: Int, v: Int) { b[o] = v.toByte(); b[o + 1] = (v shr 8).toByte() }

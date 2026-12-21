@@ -20,3 +20,10 @@ El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado
 - **GOD → ISO**: eliges la carpeta del juego GOD, junta los trozos Data, comprueba el SHA-1 de cada bloque y saca
   una ISO reconstruida.
 - La ISO que sale no es copia exacta del disco: no lleva la parte de video ni la protección del disco.
+
+## Novedades de la 0.3
+
+- **Carpeta → GOD**: en «Carpeta → ISO», si la carpeta tiene default.xex, sale «Convertir a GOD…». Va directo de
+  los archivos al GOD, sin armar la ISO en el celular (no hace falta espacio para la ISO).
+- Icono de información (la «i», arriba a la derecha): versión, número de compilación, autor original de Iso2God
+  (KrK e InsaneNutter, Iso2God para PC) y la adaptación hecha por Santiago.

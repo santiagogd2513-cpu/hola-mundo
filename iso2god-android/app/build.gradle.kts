@@ -8,7 +8,7 @@ plugins {
 
 // Número de compilación: se puede fijar desde CI con -PbuildNumber=N
 val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
-val appVersion = "0.2"
+val appVersion = "0.3"
 
 android {
     namespace = "com.iso2god"
@@ -20,6 +20,9 @@ android {
         targetSdk = 35
         versionCode = buildNumber
         versionName = appVersion
+        buildConfigField("int", "BUILD_NUMBER", "$buildNumber")
+        buildConfigField("String", "ORIGINAL_AUTHOR", "\"KrK y InsaneNutter (Iso2God para PC)\"")
+        buildConfigField("String", "ADAPTED_BY", "\"Santiago\"")
     }
 
     // Clave de depuración fija: así cada APK nuevo se instala encima del anterior.
@@ -44,7 +47,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 kotlin {
@@ -56,6 +59,7 @@ dependencies {
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

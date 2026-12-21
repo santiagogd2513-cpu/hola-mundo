@@ -27,7 +27,7 @@ class ConvertTest {
     }
 
     private fun file(name: String, data: ByteArray) =
-        XisoWriter.Node(name, false, data.size.toLong(), open = { ByteArrayInputStream(data) })
+        XisoWriter.Node(name, false, data.size.toLong(), open = { ByteArrayInputStream(data) }, openRandom = { ByteArrayReader(data) })
 
     private fun dir(name: String, vararg kids: XisoWriter.Node) = XisoWriter.Node(name, true, children = kids.toList())
 
@@ -177,5 +177,32 @@ class ConvertTest {
         // trozos cambiados de orden: también
         val swapped = listOf(parts[0], parts[2], parts[1]) + parts.drop(3)
         try { backToIso(swapped, geo); fail() } catch (e: IOException) { assertTrue(e.message, e.message!!.contains("anterior")) }
+    }
+
+    /** Carpeta → GOD directo: la ISO «virtual» tiene que dar exactamente los mismos bytes que la escrita. */
+    @Test fun folderToGodDirect() {
+        val img = buildIso()
+        val plan = XisoWriter.plan(game())
+        XisoWriter.VirtualIso(plan).use { v ->
+            assertEquals(img.size.toLong(), v.size)
+            val all = ByteArray(img.size)
+            // leído en pedazos raros, para pasar por los bordes de archivos y rellenos
+            var pos = 0
+            val steps = intArrayOf(1, 7, 2048, 4095, 13, 70000)
+            var k = 0
+            while (pos < all.size) {
+                val n = minOf(steps[k++ % steps.size], all.size - pos)
+                v.readFully(pos.toLong(), all, pos, n)
+                pos += n
+            }
+            assertArrayEquals(img, all)
+            val geo = God.Geometry(blocksPerSubpart = 3, subpartsPerPart = 2)
+            val rep = IsoJob.analyze(v)
+            val parts = HashMap<Int, MemPart>()
+            val res = God.fromIso(v, rep.volume, rep.xex!!, "Juego de prueba", { i -> MemPart().also { parts[i] = it } }, { _, _ -> }, { false }, geo)
+            val (res2, parts2) = roundTrip(img, geo)
+            assertArrayEquals(res2.header, res.header)
+            for (i in 0 until res.partCount) assertArrayEquals(parts2[i].data, parts.getValue(i).data)
+        }
     }
 }
