@@ -38,6 +38,9 @@ compartidos de Los Santos Zombi y Aether.
   velocidad del metro y LT la baja (por debajo de 0, reversa); el juego acelera y frena solo hacia esa meta con su
   handling (el de tu mod de físicas). En pantalla sale la velocidad real y la meta. Con **No** es como antes. Sin
   probar en la consola.
+- **Rellenar el radiador (V1.10)**: a pie junto a un surtidor y a tu carro, **cruceta izquierda** ($30). Amarillo o
+  verde: queda al 75 % y deja de recalentar. Rojo (roto): sube al 45 % pero el agua se sale en ~3 min y vuelve a como
+  estaba (para llegar al mecánico). En 0 solo el mecánico. Solo en Camello. Sin probar en la consola.
 - **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
   aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
   paradero (va a 36 km/h; desde 150 m antes baja a 22 km/h y en los últimos 50 m a 11 km/h, para

@@ -70,6 +70,7 @@ static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y 
 #include "gps.h"
 #include "metro.h"
 #include "bidon.h"
+#include "radiador.h"  // V1.10
 #include "pasajero.h"  // V1.8
 #include "carro.h"
 
@@ -107,6 +108,7 @@ static void camello_reset(void)
     gps_reset();
     metro_reset();
     bidon_reset();
+    rad_reset();
     pas_reset();
 }
 
@@ -259,6 +261,7 @@ static void camello_frame(uint32_t time)
     job_tick(time, ped, car);
     gps_tick(time, car, driver && !in_metro);
     bidon_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !red && !camello.lsz);
+    rad_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !red && !camello.lsz);  // V1.10
     pas_tick(time, ped, car, buttons, pressed, connected && !job.open && !metro.menu_open && !red);  // V1.8
     metro_tick(time, ped, car, buttons, connected ? state.gamepad.right_trigger : 0,
                connected ? state.gamepad.left_trigger : 0, connected && !job.open && !metro.menu_open && !red);

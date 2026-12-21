@@ -413,6 +413,9 @@ FUEL_FN unsigned fuel_price(uint32_t car)
     return fuel_kind(car, &factor) == FUEL_DIESEL ? 2u : 1u;
 }
 
+/* Una línea más para el aviso del surtidor (Camello: rellenar el radiador). Sin poner: el aviso de siempre. */
+static const char *(*fuel_prompt_extra)(uint32_t car, uint32_t ped);
+
 FUEL_FN void fuel_prompt(uint32_t car, uint32_t ped)
 {
     char text[160];
@@ -433,6 +436,10 @@ FUEL_FN void fuel_prompt(uint32_t car, uint32_t ped)
         } else if (!fuel.paid) {
             fuel_append(text, &n, sizeof text, "~n~Gratis: ya no queda nadie que cobre.");
         }
+    }
+    if (fuel_prompt_extra) {
+        const char *extra = fuel_prompt_extra(car, ped);
+        if (extra) { fuel_append(text, &n, sizeof text, "~n~"); fuel_append(text, &n, sizeof text, extra); }
     }
     fuel_help(text, false);
 }
