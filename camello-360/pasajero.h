@@ -44,7 +44,9 @@ enum {
     PAS_SPAWN_M = 250,        // cuántos metros atrás sale el bus
     PAS_LOAD_MS = 10000,      // tiempo para cargar los modelos
     PAS_COME_MS = 180000,     // tiempo para que llegue
-    PAS_WAIT_MS = 45000,      // cuánto te espera en el paradero estando tú a más de 30 m
+    PAS_WAIT_MS = 15000,      // cuánto te espera en el paradero si te alejas a más de 30 m
+    PAS_WAIT_MAX_MS = 30000,  // cuánto te espera en total aunque estés cerca (prueba 5: antes era para siempre)
+    PAS_LEAVE_WARN_MS = 10000, // aviso «sale en 10 s»
     PAS_DOORS_MS = 7000,      // cuánto para en cada paradero con el pasajero adentro
     PAS_ENTER_MS = 7000,      // si no logra subirse caminando, se le sienta directo
     PAS_STUCK_MS = 15000,     // sin moverse: se le repite la orden
@@ -63,7 +65,8 @@ static struct {
     bool reverse, at_stop_told;
     uint8_t gear;                     // 0 normal, 1 despacio (150 m antes), 2 llegando (50 m antes)
     int16_t stop[3];                  // el punto de la vía donde para
-    uint32_t since, y_since, last_move, last_order, help_at, paid_at;
+    uint32_t since, y_since, last_move, last_order, help_at, paid_at, arrived_at;
+    bool leave_told;
     int16_t spawn[3];
     uint32_t spawn_heading;
     const char *notice;
@@ -383,6 +386,8 @@ static void pas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
         if (pas_arrived()) {
             pas_halt(time);
             pas.step = PS_WAITING;
+            pas.arrived_at = time;
+            pas.leave_told = false;
             pas_blip_clear();
             pas_help("Llegó el SITP. Mantén Y junto a la puerta: subirte ($25)", true);
             pas.help_at = time + 5000u;
@@ -416,8 +421,16 @@ static void pas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
             break;
         }
         const uint32_t d = bus_m;
-        if (d <= 30u) pas.since = time;  // estás cerca: te sigue esperando
-        if (time - pas.since > PAS_WAIT_MS) { pas_end(time, "El SITP se cansó de esperar y se fue."); return; }
+        if (d <= 30u) pas.since = time;  // estás cerca: no cuenta como dejarlo plantado
+        if (time - pas.since > PAS_WAIT_MS || (!pas.paid_at && time - pas.arrived_at > PAS_WAIT_MAX_MS)) {
+            pas_end(time, "El SITP se cansó de esperar y se fue.");
+            return;
+        }
+        if (!pas.leave_told && !pas.paid_at && time - pas.arrived_at > PAS_WAIT_MAX_MS - PAS_LEAVE_WARN_MS) {
+            pas.leave_told = true;
+            pas_help("¡El SITP sale en 10 s! Mantén Y junto a la puerta: subirte ($25)", true);
+            pas.help_at = time + 5000u;
+        }
         if (d > PAS_BOARD_NEAR_M || car || !free_play) { pas.y_since = 0; break; }
         if ((int32_t)(time - pas.help_at) >= 0) {
             pas_help("Mantén Y: subirte al SITP ($25)", false);
