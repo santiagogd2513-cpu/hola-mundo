@@ -11,10 +11,10 @@ a="frames.append(enc.frame_bits(subs,sf))"; assert a in src; src=src.replace(a,"
 i=src.index("    # el último frame"); j=src.index("    return frames")
 src=src[:i]+"    frames[-1]=enc.frame_bits(subs,sf,trim_end=T)\n"+src[j:]
 ns=dict(wav2xma.__dict__); exec(src,ns); _enc=ns['_enc']
-def encode_loop(y,rate):
+def encode_loop(y,rate,coarse=0):
     L=len(y); assert L%128==0
     inp=np.concatenate([y[L-256:],y,y[:256]])          # 256 antes (se recorta) y un poco después para que el final reconstruya bien
     nb=(len(inp)+enc.N-1)//enc.N+2; nb+=(-nb)%4; N=nb//4*512
     T=N-384-L
     assert 0<=T<1024,T
-    return _enc(inp,rate,T),N
+    return _enc(inp,rate,T,coarse),N
