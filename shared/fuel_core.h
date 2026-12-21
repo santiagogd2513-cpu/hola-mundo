@@ -64,6 +64,7 @@
     X(FN_BLIP_SPRITE, 0x82d61e10, 0x6f49a8de) \
     X(FN_BLIP_SHORT, 0x82d62458, 0xb47e0708) \
     X(FN_REMOVE_BLIP, 0x82d62508, 0x67246451) \
+    X(FN_BLIP_EXISTS, 0x82d626e8, 0x3877592f) \
     X(FN_DISABLE_CONTROL, 0x82dad120, 0x9c06c745) \
     X(FN_RECT, 0x82d7bcb8, 0xba7f525c) \
     X(FN_TEXT_BEGIN, 0x82d60c00, 0xfc5336a9) \
@@ -101,7 +102,7 @@ static struct {
     uint32_t car[FUEL_SLOTS], level[FUEL_SLOTS];
     unsigned cursor;
     uint32_t last_tick, current_car, seed, now;
-    uint32_t blip[FUEL_STATIONS];
+    uint32_t blip[FUEL_STATIONS], next_blip_check;
     /* fase 2: surtidor */
     enum FuelStage stage;
     uint16_t buttons;
@@ -326,25 +327,33 @@ FUEL_FN void fuel_consume(uint32_t time, uint32_t ped)
 
 /* ---------------------------------------------------------------- fase 2: gasolineras */
 
+/* Iconos de las gasolineras. Se revisan cada 2 s y se vuelven a poner los que falten: el juego borra los iconos al
+ * cargar una partida o al morir, y si se pusieron durante la pantalla de carga no quedaban (por eso no se veían). */
 FUEL_FN void fuel_update_blips(void)
 {
     bool want = fuel.enabled && fuel.blips;
-    if (want == fuel.blips_shown) return;
-    for (unsigned i = 0; i < FUEL_STATIONS; ++i) {
-        if (want) {
-            uint32_t blip = CALL(FN_ADD_BLIP, fuel_int_f(fuel_stations[i][0]), fuel_int_f(fuel_stations[i][1]),
-                                 fuel_int_f(fuel_stations[i][2]));
-            if (blip) {
-                CALL(FN_BLIP_SPRITE, blip, 361);  // icono de gasolinera
-                CALL(FN_BLIP_SHORT, blip, 1);     // solo se ve en el radar cuando estás cerca (en el mapa, siempre)
-            }
-            fuel.blip[i] = blip;
-        } else if (fuel.blip[i]) {
-            CALL(FN_REMOVE_BLIP, FUEL_PTR(&fuel.blip[i]));
+    if (!want) {
+        if (!fuel.blips_shown) return;
+        for (unsigned i = 0; i < FUEL_STATIONS; ++i) {
+            if (fuel.blip[i] && CALL(FN_BLIP_EXISTS, fuel.blip[i])) CALL(FN_REMOVE_BLIP, FUEL_PTR(&fuel.blip[i]));
             fuel.blip[i] = 0;
         }
+        fuel.blips_shown = false;
+        return;
     }
-    fuel.blips_shown = want;
+    if (fuel.blips_shown && (int32_t)(fuel.now - fuel.next_blip_check) < 0) return;
+    fuel.next_blip_check = fuel.now + 2000;
+    fuel.blips_shown = true;
+    for (unsigned i = 0; i < FUEL_STATIONS; ++i) {
+        if (fuel.blip[i] && CALL(FN_BLIP_EXISTS, fuel.blip[i])) continue;
+        uint32_t blip = CALL(FN_ADD_BLIP, fuel_int_f(fuel_stations[i][0]), fuel_int_f(fuel_stations[i][1]),
+                             fuel_int_f(fuel_stations[i][2]));
+        if (blip) {
+            CALL(FN_BLIP_SPRITE, blip, 361);  // icono de gasolinera
+            CALL(FN_BLIP_SHORT, blip, 1);     // solo se ve en el radar cuando estás cerca (en el mapa, siempre)
+        }
+        fuel.blip[i] = blip;
+    }
 }
 
 /* Dinero del personaje: SP0 Michael, SP1 Franklin, SP2 Trevor. 0 = otro personaje (no se cobra). */

@@ -1,5 +1,5 @@
 /*
- * Camello 360 V1.6 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
+ * Camello 360 V1.7 (plugin aparte de Dash Launch, GTA V TU0, modo historia).
  *
  * Trabajos (jobs.h) + los sistemas compartidos de Los Santos Zombi y Aether:
  *   - gasolina (shared/fuel_core.h): gasto, gasolineras con cobro y la manguera;

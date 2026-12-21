@@ -18,7 +18,8 @@ enum {
     CX_DOORS = 7, CX_WINDOWS = 4,
     CX_ROW_ALL_DOORS = 0, CX_ROW_DOOR = 1, CX_ROW_WIN_DOWN = CX_ROW_DOOR + CX_DOORS, CX_ROW_WIN_UP,
     CX_ROW_WINDOW, CX_ROW_GPS = CX_ROW_WINDOW + CX_WINDOWS,  // V1.4: GPS hablado sí/no
-    CX_ROW_METRO,                                            // V1.6: el metro (prueba)
+    CX_ROW_METRO,                                            // V1.6: el metro
+    CX_ROW_FUEL,                                             // V1.7: ruta a la gasolinera más cercana
     CX_ROWS,
 };
 
@@ -287,6 +288,28 @@ static void cx_foot(uint32_t time, uint32_t ped, uint16_t buttons, uint16_t pres
 
 /* ---------------------------------------------------------------- el menú rojo */
 
+/* V1.7: punto en el mapa (ruta morada del juego, y el GPS hablado la sigue) en la gasolinera más cercana. */
+static void cx_nearest_fuel(void)
+{
+    uint32_t at[3];
+    fuel_position(CALL0(PLAYER_PED_ID), at);
+    const int32_t x = fuel_fixed(at[0]) / 16, y = fuel_fixed(at[1]) / 16;
+    unsigned best = 0;
+    uint32_t best_d = UINT32_MAX;
+    for (unsigned i = 0; i < FUEL_STATIONS; ++i) {
+        const int32_t dx = x - fuel_stations[i][0], dy = y - fuel_stations[i][1];
+        if (dx < -20000 || dx > 20000 || dy < -20000 || dy > 20000) continue;
+        const uint32_t d = (uint32_t)(dx * dx) + (uint32_t)(dy * dy);
+        if (d < best_d) { best_d = d; best = i; }
+    }
+    CALL(CN_SET_WAYPOINT, fuel_int_f(fuel_stations[best][0]), fuel_int_f(fuel_stations[best][1]));
+    static char text[64];
+    unsigned n = 0;
+    job_append(text, &n, sizeof text, "Ruta a la gasolinera más cercana: ");
+    job_append_km(text, &n, sizeof text, job_isqrt(best_d));
+    job_help(text);
+}
+
 static void cx_menu_input(uint32_t time, uint16_t buttons, uint16_t pressed, uint32_t car)
 {
     if (cx.wait_release) {
@@ -315,6 +338,9 @@ static void cx_menu_input(uint32_t time, uint16_t buttons, uint16_t pressed, uin
     } else if (r == CX_ROW_METRO) {
         cx_close_menu();
         metro_toggle(time);
+    } else if (r == CX_ROW_FUEL) {
+        cx_close_menu();
+        cx_nearest_fuel();
     } else {
         const unsigned w = r - CX_ROW_WINDOW;
         cx_window(car, w, !cx_window_is_down(car, w));
@@ -329,6 +355,7 @@ static const char *cx_row_name(unsigned r)
     if (r == CX_ROW_WIN_UP) return "Subir todas las ventanas";
     if (r == CX_ROW_GPS) return "GPS hablado";
     if (r == CX_ROW_METRO) return metro_alive() ? "Metro: borrarlo" : "Metro";
+    if (r == CX_ROW_FUEL) return "Gasolinera más cercana";
     return cx_window_names[r - CX_ROW_WINDOW];
 }
 
@@ -359,7 +386,8 @@ static void cx_draw_menu(uint32_t time, uint32_t car)
     if (r >= CX_ROW_DOOR && r < CX_ROW_WIN_DOWN) state = cx_door_open(car, r - CX_ROW_DOOR) ? "Ahora: abierta" : "Ahora: cerrada";
     else if (r == CX_ROW_GPS) state = gps.enabled ? "Ahora: prendido" : "Ahora: apagado";
     else if (r == CX_ROW_METRO) state = metro_alive() ? "A: borrar el metro" : "A: sacarlo en el andén más cercano";
-    else if (r >= CX_ROW_WINDOW) state = cx_window_is_down(car, r - CX_ROW_WINDOW) ? "Ahora: abajo" : "Ahora: arriba";
+    else if (r == CX_ROW_FUEL) state = "A: ponerle la ruta en el mapa";
+    else if (r >= CX_ROW_WINDOW && r < CX_ROW_GPS) state = cx_window_is_down(car, r - CX_ROW_WINDOW) ? "Ahora: abajo" : "Ahora: arriba";
     job_text(bits(.018f), bits(.440f), bits(.30f), state, 255, 150, 150);
     job_text(bits(.018f), bits(.600f), bits(.28f), "Arriba/abajo: elegir   A: abrir/cerrar   B: cerrar", 200, 170, 170);
 }

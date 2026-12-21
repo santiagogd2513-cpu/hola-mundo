@@ -31,6 +31,9 @@ compartidos de Los Santos Zombi y Aether.
   En camiones no cambia nada.
 - **Bidón (V1.6)**: con el bidón en la mano junto a tu carro, lo que eches entra al tanque (bidón lleno = 35 %).
   Se compra en Ammu-Nation o se rellena junto a un surtidor con **cruceta derecha** ($50 lleno). Solo en Camello.
+- **Gasolinera más cercana (V1.7)**: fila del menú rojo. Pone el punto en el mapa (ruta morada) en la gasolinera más
+  cercana; el GPS hablado la sigue. Los iconos de las gasolineras ahora se revisan cada 2 s y se vuelven a poner si el
+  juego los borró (al cargar partida o al morir), que era por lo que no se veían.
 
 Si el plugin de Los Santos Zombi está cargado, Camello apaga su gasolina, daño y mecánico (ya los trae LSZ).
 
