@@ -39,7 +39,8 @@ METRO_NATIVES(METRO_ADDRESS)
 
 enum {
     METRO_VARIATION = 24, METRO_LOAD_MS = 8000, METRO_MAX_CARS = 6, METRO_TOP = 3000,  // 108 km/h
-    MT_TYPE = 0x644, MT_ENGINE = 0xAC4, MT_NEXT = 0xACC, MT_STATE = 0xB14, MT_IS_TRAIN = 11,
+    MT_TYPE = 0x644, MT_ENGINE = 0xAC4, MT_NEXT = 0xACC, MT_SIDES = 0xADD, MT_STATE = 0xB14, MT_IS_TRAIN = 11,
+    METRO_BOARD_M = 9,  // a pie, a menos de esto de un vagón: Y te sube
 };
 
 static const char *const metro_names[] = {
@@ -69,6 +70,8 @@ static struct {
     int8_t step;                 // paso de la locomotora (-1: no se pudo leer)
     uint16_t station_m;
     const char *status;
+    char trace[24];              // los pasos que va mostrando el tren después de X ("2 3 4 5 0")
+    uint8_t trace_n;
 } metro;
 
 static void metro_reset(void)
@@ -137,7 +140,16 @@ static void metro_set_step(int step)
 {
     uint32_t cars[METRO_MAX_CARS];
     const unsigned n = metro_cars(cars);
-    for (unsigned i = 0; i < n; ++i) ((void (*)(uint32_t, int))(uintptr_t)MN_TRAIN_STATE)(cars[i], step);
+    for (unsigned i = 0; i < n; ++i) {
+        if (step == 2) {
+            // Prueba 7: no abría nada. El juego abre solo hacia los lados que dicen los bits 6-7 de CTrain+0xADD
+            // (0 ninguno, 1 y 2 según el andén, 3 los dos), y esos bits los llena él cuando su metro llega solo a una
+            // estación. El nuestro llega manejado: quedaban en 0. Se ponen en 3: abre a los dos lados.
+            volatile uint8_t *sides = (volatile uint8_t *)(uintptr_t)(cars[i] + MT_SIDES);
+            *sides = (uint8_t)((*sides & 0x3Fu) | 0xC0u);
+        }
+        ((void (*)(uint32_t, int))(uintptr_t)MN_TRAIN_STATE)(cars[i], step);
+    }
 }
 
 /* Los vagones como vehículos del juego (para las puertas de carro y contar gente). */
@@ -237,6 +249,28 @@ static void metro_spawn(uint32_t time, uint32_t ped)
     metro_say(time, metro_names[metro_stops[s].name]);
 }
 
+/* ¿Hay un vagón del metro a menos de METRO_BOARD_M? */
+static bool metro_near(uint32_t ped)
+{
+    uint32_t here[3], handles[METRO_MAX_CARS];
+    fuel_position(ped, here);
+    const unsigned n = metro_handles(handles);
+    for (unsigned i = 0; i < n; ++i) {
+        uint32_t at[3];
+        fuel_position(handles[i], at);
+        int32_t d2 = 0;
+        bool far = false;
+        for (unsigned k = 0; k < 3; ++k) {
+            const int32_t d = (fuel_fixed(here[k]) - fuel_fixed(at[k])) / 16;
+            if (d < -30 || d > 30) far = true;
+            d2 += d * d;
+        }
+        // Los vagones miden ~20 m: se mide al centro, así que se da la mitad de largo de margen.
+        if (!far && d2 <= (METRO_BOARD_M + 10) * (METRO_BOARD_M + 10)) return true;
+    }
+    return false;
+}
+
 /* ---------------------------------------------------------------- manejarlo */
 
 static void metro_drive(uint32_t time, int rt, int lt)
@@ -272,6 +306,8 @@ static void metro_doors_game(uint32_t time)
         metro_set_step(4);
         metro_say(time, "Cerrando puertas (método del juego).");
     } else {
+        metro.trace_n = 0;
+        metro.trace[0] = 0;
         metro_set_step(2);
         metro_say(time, "Abriendo puertas (método del juego).");
     }
@@ -294,10 +330,17 @@ static void metro_doors_car(uint32_t time)
 static void metro_check(uint32_t time, uint32_t ped)
 {
     if ((int32_t)(time - metro.check_at) < 0) return;
-    metro.check_at = time + 500u;
+    metro.check_at = time + 250u;
     uint32_t cars[METRO_MAX_CARS];
     metro.cars = (uint8_t)metro_cars(cars);
-    metro.step = metro.cars ? (int8_t)metro_word(cars[0] + MT_STATE) : -1;
+    const int8_t step = metro.cars ? (int8_t)metro_word(cars[0] + MT_STATE) : -1;
+    if (step >= 0 && step <= 9 && (!metro.trace_n || metro.trace[metro.trace_n - 1] != '0' + step) &&
+        metro.trace_n + 2u < sizeof metro.trace) {
+        if (metro.trace_n) metro.trace[metro.trace_n++] = ' ';
+        metro.trace[metro.trace_n++] = (char)('0' + step);
+        metro.trace[metro.trace_n] = 0;
+    }
+    metro.step = step;
     uint32_t handles[METRO_MAX_CARS];
     const unsigned n = metro_handles(handles);
     unsigned riders = 0, open = 0;
@@ -346,8 +389,12 @@ static void metro_draw(uint32_t time)
     job_append_number(b, &n, sizeof b, metro.cars);
     job_append(b, &n, sizeof b, "   Puertas ");
     job_append_number(b, &n, sizeof b, metro.door_pct);
-    job_append(b, &n, sizeof b, " %   Gente adentro ");
+    job_append(b, &n, sizeof b, " %   Gente ");
     job_append_number(b, &n, sizeof b, metro.riders);
+    if (metro.trace_n) {
+        job_append(b, &n, sizeof b, "   Pasos: ");
+        job_append(b, &n, sizeof b, metro.trace);
+    }
     job_box(bits(.50f), bits(.885f), bits(.62f), bits(.115f), 0, 0, 0, 170);
     job_text(bits(.20f), bits(.832f), bits(.36f), a, 120, 200, 255);
     job_text(bits(.20f), bits(.862f), bits(.32f), b, 240, 240, 240);
@@ -371,7 +418,19 @@ static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t press
     if (metro.train && !CALL(CN_EXISTS, metro.train)) metro.train = 0;
     const bool riding = metro.train && ped && car == metro.train;
     if (!riding) {
-        metro.y_down = false;
+        // A pie junto al metro: el juego no deja subirse a un tren, así que Y te pone en la cabina.
+        const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
+        if (metro.train && ped && !car && free_play && metro_near(ped)) {
+            CALL(CN_DISABLE_CONTROL, 0, 23, 1);
+            if (y && !metro.y_down) {
+                CALL(MN_WARP_INTO, ped, metro.train, UINT32_MAX);
+                metro_say(time, "De vuelta en la cabina.");
+            } else if ((int32_t)(time - metro.check_at) >= 0) {
+                metro.check_at = time + 1000u;
+                job_help("Y: subirte a la cabina del metro.");
+            }
+        }
+        metro.y_down = y;
         metro.last_time = time;
         return;
     }
