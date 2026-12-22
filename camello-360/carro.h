@@ -21,6 +21,7 @@ enum {
     CX_ROW_METRO,                                            // V1.6: el metro
     CX_ROW_METRO_PHYSICS,                                    // V1.9: físicas del juego para el metro
     CX_ROW_FUEL,                                             // V1.7: ruta a la gasolinera más cercana
+    CX_ROW_CARGA,                                            // V1.16: el tren de carga
     CX_ROWS,
 };
 
@@ -344,6 +345,9 @@ static void cx_menu_input(uint32_t time, uint16_t buttons, uint16_t pressed, uin
     } else if (r == CX_ROW_FUEL) {
         cx_close_menu();
         cx_nearest_fuel();
+    } else if (r == CX_ROW_CARGA) {
+        cx_close_menu();
+        cg_menu_open();
     } else {
         const unsigned w = r - CX_ROW_WINDOW;
         cx_window(car, w, !cx_window_is_down(car, w));
@@ -360,6 +364,7 @@ static const char *cx_row_name(unsigned r)
     if (r == CX_ROW_METRO) return metro_alive() ? "Metro: borrarlo" : "Metro";
     if (r == CX_ROW_METRO_PHYSICS) return "Metro: físicas del juego";
     if (r == CX_ROW_FUEL) return "Gasolinera más cercana";
+    if (r == CX_ROW_CARGA) return "Tren de carga";
     return cx_window_names[r - CX_ROW_WINDOW];
 }
 
@@ -392,6 +397,7 @@ static void cx_draw_menu(uint32_t time, uint32_t car)
     else if (r == CX_ROW_METRO) state = metro_alive() ? "A: borrar el metro" : "A: sacarlo en el andén más cercano";
     else if (r == CX_ROW_METRO_PHYSICS) state = metro_game_physics ? "Ahora: sí (acelera con tu handling)" : "Ahora: no";
     else if (r == CX_ROW_FUEL) state = "A: ponerle la ruta en el mapa";
+    else if (r == CX_ROW_CARGA) state = cg.route_on ? "Ahora: ruta en curso" : "A: elegir una ruta de carga";
     else if (r >= CX_ROW_WINDOW && r < CX_ROW_GPS) state = cx_window_is_down(car, r - CX_ROW_WINDOW) ? "Ahora: abajo" : "Ahora: arriba";
     job_text(bits(.018f), bits(.440f), bits(.30f), state, 255, 150, 150);
     job_text(bits(.018f), bits(.600f), bits(.28f), "Arriba/abajo: elegir   A: abrir/cerrar   B: cerrar", 200, 170, 170);

@@ -78,6 +78,7 @@ static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y 
 #include "clima.h"  // V1.12, desde V1.13 solo el empuje
 #include "guardia.h"  // V1.14
 #include "multas.h"  // V1.14
+#include "carga.h"  // V1.16: el tren de carga
 #include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
@@ -103,6 +104,7 @@ static bool camello_signatures(bool (*exact_code)(uint32_t, uint32_t))
     at_check_signatures(exact_code);     // V1.13: ídem con el clima que se mueve
     gua_check_signatures(exact_code);    // V1.14: ídem con el guardia
     mul_check_signatures(exact_code);    // V1.14: ídem con las multas
+    cg_check_signatures(exact_code);     // V1.16: ídem con el tren de carga (después del metro)
     return fuel_signatures(exact_code) && damage_signatures(exact_code) && mech_signatures(exact_code);
 }
 
@@ -126,6 +128,7 @@ static void camello_reset(void)
     at_reset();
     gua_reset();
     mul_reset();
+    cg_reset();
 }
 
 static void camello_pause_systems(void)
@@ -143,6 +146,7 @@ static void camello_suspend(void)
 {
     job.open = false;
     metro.menu_open = false;
+    cg.menu_open = false;
     camello.x_since = 0;
     cx_pause();
     gps_pause();
@@ -177,7 +181,7 @@ static void camello_frame(uint32_t time)
     const bool x_doors = in_metro || kind == JV_BUS;
     uint16_t system_buttons = buttons;
     // El menú rojo (B sostenida) y lo del carro; con el azul abierto no se mira.
-    const bool any_menu = job.open || metro.menu_open;
+    const bool any_menu = job.open || metro.menu_open || cg.menu_open;
     const bool red = !any_menu && cx_frame(time, ped, car, driver, buttons, pressed, connected);
     if (camello.x_since && x_doors && (buttons & INPUT_GAMEPAD_X) && !camello.x_other && !camello.x_damage &&
         time - camello.x_since >= X_DAMAGE_MS) {
@@ -189,15 +193,16 @@ static void camello_frame(uint32_t time)
     if (red) {
         system_buttons = 0;
         camello.x_since = 0;
-    } else if (job.open || metro.menu_open) {
+    } else if (job.open || metro.menu_open || cg.menu_open) {
         system_buttons = 0;
         if (!(buttons & INPUT_GAMEPAD_X)) camello.x_since = 0;
         // La X que abrió el menú no cuenta como tecla del menú.
         const uint16_t menu_pressed = camello.x_since ? (uint16_t)(pressed & ~INPUT_GAMEPAD_X) : pressed;
         CALL(CN_DISABLE_ALL, 0);
         if (job.open) job_menu_input(time, menu_pressed, car);
-        else metro_menu_input(time, menu_pressed);
-        if (job.open || metro.menu_open) CALL(CN_DISABLE_ALL, 0);
+        else if (metro.menu_open) metro_menu_input(time, menu_pressed);
+        else cg_menu_input(time, menu_pressed, ped);
+        if (job.open || metro.menu_open || cg.menu_open) CALL(CN_DISABLE_ALL, 0);
     } else if (x_doors) {
         if (buttons & INPUT_GAMEPAD_X) {
             CALL(CN_DISABLE_CONTROL, 0, 73, 1);  // en el vehículo, X es agacharse
@@ -262,7 +267,7 @@ static void camello_frame(uint32_t time)
         camello_pause_systems();
     } else {
         camello.systems_paused = false;
-        const bool free_play = connected && !job.open && !metro.menu_open && !red;
+        const bool free_play = connected && !job.open && !metro.menu_open && !cg.menu_open && !red;
         fuel_frame(time, ped, free_play ? system_buttons : 0, free_play);
         // Junto a un surtidor, X es de la gasolina.
         const uint16_t pad_buttons = free_play && !fuel.prompting ? system_buttons : 0;
@@ -276,24 +281,27 @@ static void camello_frame(uint32_t time)
     }
 
     job_tick(time, ped, car);
-    gps_tick(time, car, driver && !in_metro);
-    bidon_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !red && !camello.lsz);
-    rad_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !red && !camello.lsz);  // V1.10
-    pas_tick(time, ped, car, buttons, pressed, connected && !job.open && !metro.menu_open && !red);  // V1.8
+    gps_tick(time, car, driver && !in_metro && !cg_riding(ped, car));
+    bidon_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !cg.menu_open && !red && !camello.lsz);
+    rad_tick(time, ped, car, pressed, connected && !job.open && !metro.menu_open && !cg.menu_open && !red && !camello.lsz);  // V1.10
+    pas_tick(time, ped, car, buttons, pressed, connected && !job.open && !metro.menu_open && !cg.menu_open && !red);  // V1.8
     gas_tick(time, ped, car, connected ? buttons : 0, connected ? state.gamepad.right_trigger : 0,
-             connected && !job.open && !metro.menu_open && !red, camello.lsz);  // V1.11
-    gua_tick(time, ped, car, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !red,
+             connected && !job.open && !metro.menu_open && !cg.menu_open && !red, camello.lsz);  // V1.11
+    gua_tick(time, ped, car, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !cg.menu_open && !red,
              camello.lsz);  // V1.14
-    mul_tick(time, ped, car, driver, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !red,
+    mul_tick(time, ped, car, driver, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !cg.menu_open && !red,
              camello.lsz);  // V1.14
     const bool weather_on = at_tick(time, ped, camello.lsz);  // V1.13
     kl_tick(time, ped, weather_on, &at.here);
     metro_tick(time, ped, car, buttons, connected ? state.gamepad.right_trigger : 0,
-               connected ? state.gamepad.left_trigger : 0, connected && !job.open && !metro.menu_open && !red);
+               connected ? state.gamepad.left_trigger : 0, connected && !job.open && !metro.menu_open && !cg.menu_open && !red);
+    cg_tick(time, ped, car, buttons, connected ? state.gamepad.right_trigger : 0, connected ? state.gamepad.left_trigger : 0,
+            connected && !job.open && !metro.menu_open && !cg.menu_open && !red, camello.lsz);  // V1.16
     fp_tick(time, ped, car, buttons, connected ? state.gamepad.thumb_rx : 0, connected ? state.gamepad.thumb_ry : 0,
-            connected && !job.open && !metro.menu_open && !red);
+            connected && !job.open && !metro.menu_open && !cg.menu_open && !red);
     if (job.open) job_draw_menu(time);
     else if (metro.menu_open) metro_draw_menu(time);
+    else if (cg.menu_open) cg_draw_menu(time);
     else if (red) cx_draw_menu(time, car);
     else {
         job_draw_hud(time);

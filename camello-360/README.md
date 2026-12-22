@@ -28,6 +28,15 @@ compartidos de Los Santos Zombi y Aether.
   completa). Hay que parar en el andén de cada estación, abrir y dejar que el juego cierre. El pago depende de los km y
   del horario del juego (mañana y tarde hora pico pagan más); propina por esperar bien, descuento por pasarse una
   estación, cerrar en la cara o arrancar con las puertas abiertas.
+- **Tren de carga (V1.16, prueba)**: fila «Tren de carga» del menú rojo. 9 rutas por la vía de carga (la vuelta de
+  ~30 km por todo el mapa) con los armados de vagones del juego: troncos, piedra, contenedores, gasolina o mixto. El
+  tren sale en la estación de origen y te monta en la locomotora (RT/LT manejar, Y bajarte; a pie junto a la
+  locomotora, Y te vuelve a subir). Hay que frenar del todo en el patio de destino y esperar 10 s a que descarguen.
+  Pago por km y por carga (la gasolina paga más pero va a máximo 60 km/h); la empresa multa $50 si vas 10 km/h por
+  encima del límite. Si te alejas más de 600 m a pie, el tren se borra (`carga.h`, vía en `carga_track.h`).
+- **Tanques de gasolina que explotan (V1.16, prueba)**: cualquier vagón de gasolina cerca de ti (el tuyo o los de los
+  trenes del juego) revienta con 6 tiros, un golpe fuerte o una explosión al lado, y los tanques vecinos revientan en
+  cadena. El tren sigue andando. Apagado en misiones. Si es tu carga, la ruta se pierde.
 - **X en el SITP (V1.6)**: quieto, X tocada abre o cierra las puertas; X sostenida medio segundo abre los trabajos;
   andando, X tocada abre los trabajos como antes. En bus y metro, si sigues sosteniendo X hasta ~1,5 s sale el daño.
   En camiones no cambia nada.
