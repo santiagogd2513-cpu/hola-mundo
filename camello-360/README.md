@@ -67,6 +67,20 @@ compartidos de Los Santos Zombi y Aether.
   no estrellarse con la física tipo GTA IV); para y abre. Junto al bus, **Y sostenida medio segundo** te sube de pasajero y cobra $25 (el conductor no se
   toca: ahí el Y del juego queda apagado). Luego sigue la ruta parando en cada paradero unos segundos; te bajas con Y.
   En el paradero te espera hasta 30 s (avisa 10 s antes de irse), o 15 s si te alejas. Si te bajas, te alejas o se vara, el bus sigue solo y el juego lo borra. Aún no: modo malandro ni metro de pasajero.
+- **Multas (V1.14, prueba)**: solo por cosas que ponen en peligro: velocidad (autopista 110, ciudad 60, carretera
+  80 km/h, con 15 de margen), semáforo en rojo, andén o pasto en la ciudad, contravía en autopista, moto sin casco,
+  celular manejando, luces apagadas de noche, choque y fuga, atropello y fuga. Te multa la policía si está cerca
+  (a pie a menos de 45 m, patrulla a menos de 60 m) o una de las 12 fotomultas (en las avenidas junto a las
+  gasolineras de la ciudad: sale el flash y la multa llega de 1 a 3 minutos después). Choque y fuga: si paras 5 s
+  cerca, no hay multa; si te vas, los testigos reportan la placa. La deuda se paga a pie en la estación de Mission Row
+  (**cruceta izquierda sostenida 1 s**; sale en el mapa mientras debas). Con más de $5.000, pase suspendido: si la
+  policía te ve manejando, 1 estrella. No multa en misiones, con estrellas, en patrulla, en aviones, helicópteros,
+  lanchas, trenes ni en cicla. La deuda dura mientras juegues. Sin probar en la consola.
+- **Guardia de seguridad (V1.14, prueba)**: a pie en la entrada del Maze Bank o del Pacific Standard sale el aviso;
+  **cruceta izquierda sostenida 1 s** empieza el turno (te dan la macana). Cada 1 a 2,5 minutos: un ladrón de carros
+  en el parqueadero, alguien armado que viene a la entrada (unos se rinden, otros disparan) o un ladrón que sale
+  corriendo. $6 por minuto de turno y $150 por cada uno que atrapes ($75 si queda fuera de combate). Cruceta izquierda
+  sostenida otra vez o alejarte acaba el turno. Sin probar en la consola.
 
 Si el plugin de Los Santos Zombi está cargado, Camello apaga su gasolina, daño y mecánico (ya los trae LSZ).
 

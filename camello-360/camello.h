@@ -17,6 +17,7 @@
  * V1.6: el metro (metro.h, fila «Metro» del menú rojo) con puertas y rutas; X en SITP/metro: tocada = puertas,
  *   sostenida = menú, más sostenida = daño; el bidón de gasolina (bidon.h).
  * V1.8: el SITP de pasajero (pasajero.h): en un paradero, Y sostenida llama el bus.
+ * V1.14: multas de tránsito (multas.h) y el trabajo de guardia de seguridad (guardia.h).
  */
 #ifndef CAMELLO_H
 #define CAMELLO_H
@@ -75,6 +76,8 @@ static void gps_event(unsigned clip);  // gps.h: los trabajos avisan llegadas y 
 #include "gasolinero.h"  // V1.11
 #include "atmosfera.h"  // V1.13: el clima que se mueve
 #include "clima.h"  // V1.12, desde V1.13 solo el empuje
+#include "guardia.h"  // V1.14
+#include "multas.h"  // V1.14
 #include "carro.h"
 
 /* ---------------------------------------------------------------- el plugin */
@@ -98,6 +101,8 @@ static bool camello_signatures(bool (*exact_code)(uint32_t, uint32_t))
     gas_check_signatures(exact_code);    // V1.11: ídem con el gasolinero
     kl_check_signatures(exact_code);     // V1.12: ídem con el huracán y la arena
     at_check_signatures(exact_code);     // V1.13: ídem con el clima que se mueve
+    gua_check_signatures(exact_code);    // V1.14: ídem con el guardia
+    mul_check_signatures(exact_code);    // V1.14: ídem con las multas
     return fuel_signatures(exact_code) && damage_signatures(exact_code) && mech_signatures(exact_code);
 }
 
@@ -119,6 +124,8 @@ static void camello_reset(void)
     gas_reset();
     kl_reset();
     at_reset();
+    gua_reset();
+    mul_reset();
 }
 
 static void camello_pause_systems(void)
@@ -275,6 +282,10 @@ static void camello_frame(uint32_t time)
     pas_tick(time, ped, car, buttons, pressed, connected && !job.open && !metro.menu_open && !red);  // V1.8
     gas_tick(time, ped, car, connected ? buttons : 0, connected ? state.gamepad.right_trigger : 0,
              connected && !job.open && !metro.menu_open && !red, camello.lsz);  // V1.11
+    gua_tick(time, ped, car, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !red,
+             camello.lsz);  // V1.14
+    mul_tick(time, ped, car, driver, connected ? buttons : 0, connected && !job.open && !metro.menu_open && !red,
+             camello.lsz);  // V1.14
     const bool weather_on = at_tick(time, ped, camello.lsz);  // V1.13
     kl_tick(time, ped, weather_on, &at.here);
     metro_tick(time, ped, car, buttons, connected ? state.gamepad.right_trigger : 0,
@@ -288,8 +299,10 @@ static void camello_frame(uint32_t time)
         job_draw_hud(time);
         pas_draw_hud(time);  // V1.8
         gas_draw_hud(time);  // V1.11
+        gua_draw_hud(time);  // V1.14
         if (AT_DEBUG) at_draw_debug(time);  // V1.13, solo en la versión prueba
     }
+    mul_draw(time);  // V1.14: el flash de la fotomulta
 }
 
 #endif
