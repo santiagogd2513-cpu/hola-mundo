@@ -47,12 +47,20 @@ compartidos de Los Santos Zombi y Aether.
   surtidor, **cruceta derecha** agarra la manguera. «Póngame $X»: RT echa (a medias, más despacio), sueltas en la
   rayita y cruceta derecha cuelga; exacto = propina $10, a $1 = $5. «Lleno»: un toque de RT y para sola. Si no lo
   atiendes en 60 s se va. Alejarte más de 80 m acaba el turno. Sin probar en la consola.
-- **Desastres naturales (V1.12, prueba)**: vienen solos. **Huracán** (todo el mapa, nunca en misión): categoría 1 a 5
-  al azar (los 1 los más comunes, los 5 los más raros). Alerta de 1 min, 3 a 5 min de huracán y 1 min de calma. El
-  viento empuja a ráfagas: cat. 1 mece gente; 2 tumba gente y motos; 3 arrastra carros y levanta motos; 4 levanta
-  carros; 5 levanta buses y tractomulas. **Tormenta de arena**: solo en el desierto de Senora / Sandy, niebla y viento;
-  usa el modificador de colores «camello_arena» si existe en tu mod. Saliendo del desierto se va. La versión «prueba»
-  trae el huracán al minuto (y cada 7 min) y la arena cada minuto en el desierto. Sin probar en la consola.
+- **Clima que se mueve (V1.13, prueba)**: viene solo (es el antiguo Pacific Atmosphere Engine, ahora adentro de
+  Camello). El mapa tiene 10 regiones con su clima (Los Santos, Sandy, Grand Senora, Paleto, Chiliad, Grapeseed, Alamo
+  Sea, colinas, campo y mar). Aguaceros y tormentas eléctricas, frentes de lluvia suave, nubes que pasan, neblina de la
+  mañana y smog en Los Santos nacen solos, se mueven con el viento y se deshacen, varios a la vez. El cielo cambia
+  poco a poco según lo que tienes cerca. Rayos donde caen (destello a menos de 2,5 km). El suelo de cada pedazo de
+  250 m recuerda lo mojado y se seca según sea asfalto, arena o tierra. **Nieve** donde hace frío (arriba del Chiliad
+  en invierno con tormenta) y en **diciembre** del juego en todo el mapa. **Huracán** (1 de cada 8 chequeos de
+  10 min): nace en el mar a unos 8 km, categoría 1 a 5 al azar, camina hacia tierra a 40 km/h y avisa; gira alrededor
+  del ojo (en el ojo hay calma) y empuja como en V1.12: cat. 1 mece gente; 2 tumba gente y motos; 3 arrastra carros y
+  levanta motos; 4 levanta carros; 5 levanta buses y tractomulas. **Tormenta de arena**: nace en el desierto con viento
+  y calor y se mueve; afuera del desierto se deshace. En misiones y con Los Santos Zombi el clima se hace a un lado.
+  Usa colores y efectos de tu mod si existen (lista en `CLIMA_RPF.md`). La versión «prueba» va 3 veces más rápido,
+  con el doble de tormentas, un recuadro arriba con todos los datos y un huracán que nace al minuto y viene hacia ti.
+  Sin probar en la consola.
 - **SITP de pasajero (V1.8, prueba)**: a pie y quieto en un paradero de las rutas de bus, sin carros pegados, sale el
   aviso; **Y sostenida 1 s** llama el SITP (airbus). Sale unas cuadras atrás con un conductor del juego y viene al
   paradero (va a 36 km/h; desde 150 m antes baja a 22 km/h y en los últimos 50 m a 11 km/h, para

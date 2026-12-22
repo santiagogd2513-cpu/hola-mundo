@@ -5,10 +5,12 @@
 #include <time.h>
 #include "../atmos_model.h"
 
+static AtmStorm *atm_spawn_storm(Atmos *a, int32_t x, int32_t y, enum AtmKind kind, int peak) { return atm_spawn(a, x, y, kind, peak, 100); }
+
 static int failures;
 #define CHECK(cond, ...) do { if (!(cond)) { ++failures; printf("FALLA: "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-static const char *const weather_names[AW_COUNT] = {"EXTRASUNNY", "CLEAR", "CLOUDS", "OVERCAST", "RAIN", "THUNDER", "CLEARING", "FOGGY"};
+static const char *const weather_names[AW_COUNT] = {"EXTRASUNNY", "CLEAR", "CLOUDS", "OVERCAST", "RAIN", "THUNDER", "CLEARING", "FOGGY", "SMOG", "SNOWLIGHT", "SNOW", "BLIZZARD"};
 
 static void test_regions(void)
 {
@@ -36,7 +38,7 @@ static void test_trig(void)
 /* Sandy Shores: estacionado, una tormenta eléctrica nace sobre el Alamo Sea y viene. */
 static void test_sandy(void)
 {
-    AtmConfig cfg = {0, 100, 6, 100, 0};  // sin tormentas al azar: solo la de la prueba
+    AtmConfig cfg = {0, 100, 6, 100, 0, 0, 0};  // sin tormentas al azar: solo la de la prueba
     Atmos *a = calloc(1, sizeof *a);
     atm_init(a, 1234, &cfg);
     atm_set_clock(a, 15, 0, 7);
@@ -104,7 +106,7 @@ static void test_sandy(void)
 /* Después de la lluvia el suelo se seca: el asfalto antes que la tierra. */
 static void test_soil(void)
 {
-    AtmConfig cfg = {0, 100, 6, 0, 0};
+    AtmConfig cfg = {0, 100, 6, 0, 0, 0, 0};
     Atmos *a = calloc(1, sizeof *a);
     atm_init(a, 7, &cfg);
     atm_set_clock(a, 13, 0, 7);
@@ -124,7 +126,7 @@ static void test_soil(void)
 /* Dos días de juego con tormentas al azar: dónde nacen. */
 static void test_climate(void)
 {
-    AtmConfig cfg = {100, 100, 6, 100, 1};
+    AtmConfig cfg = {100, 100, 4, 100, 1, 1, 0};
     Atmos *a = calloc(1, sizeof *a);
     atm_init(a, 99, &cfg);
     unsigned born[AR_REGIONS] = {0}, sand = 0, total = 0;
@@ -134,7 +136,7 @@ static void test_climate(void)
     for (int t = 0; t < 2 * 24 * 3600; ++t) {
         atm_set_clock(a, (unsigned)(t / 3600 % 24), (unsigned)(t / 60 % 60), 6);
         atm_advance(a, 1000);
-        for (unsigned i = 0; i < ATM_MAX_STORMS; ++i) {
+        for (unsigned i = 0; i < ATM_MAX_SYSTEMS; ++i) {
             const AtmStorm *s = &a->storms[i];
             if (s->kind == SK_NONE) continue;
             bool known = false;
@@ -152,6 +154,112 @@ static void test_climate(void)
     for (unsigned r = 0; r < AR_REGIONS; ++r) printf(" %s %u;", atm_regions[r].name, born[r]);
     printf("\nCosto: %.3f ms de PC por cada segundo de juego simulado\n", ms / (2 * 24 * 3600));
     CHECK(total > 5, "debían nacer tormentas en dos días (%u)", total);
+    free(a);
+}
+
+
+/* Huracán categoría 4 que viene del mar hacia Los Santos: la alerta, la pared, el ojo en calma y la salida. */
+static void test_hurricane(void)
+{
+    AtmConfig cfg = {0, 100, 4, 100, 0, 0, 0};
+    Atmos *a = calloc(1, sizeof *a);
+    atm_init(a, 5, &cfg);
+    for (unsigned i = 0; i < ATM_MAX_SYSTEMS; ++i) a->storms[i].kind = SK_NONE;  // sin las nubes del arranque
+    atm_set_clock(a, 16, 0, 8);
+    const int32_t px = 0, py = -1000, pz = 30;  // Los Santos
+    AtmStorm *h = atm_spawn(a, px - 6000, py - 3000, SK_HURRICANE, 550 + 4 * 90, 100);
+    CHECK(h != 0, "no nació el huracán");
+    if (!h) { free(a); return; }
+    h->cat = 4;
+    h->heading = (uint8_t)atm_angle(6000, 3000);
+    AtmLocal l;
+    int first = -1, eye_calm = 0, max_force = 0, last_force = 0, max_wind = 0;
+    bool rotated = false;
+    uint16_t first_dir = 0;
+    for (int t = 0; t < 2400; ++t) {
+        atm_advance(a, 1000);
+        atm_sample(a, px, py, pz, &l);
+        if (l.hurricane_force > 0 && first < 0) { first = t; first_dir = l.hurricane_dir; }
+        if (first >= 0 && ((l.hurricane_dir - first_dir + 256) & 255) > 60 && ((l.hurricane_dir - first_dir + 256) & 255) < 196 && l.hurricane_force > 0) rotated = true;
+        if (first >= 0 && h->kind == SK_HURRICANE && atm_dist(h->x / 10 - px, h->y / 10 - py) < (uint32_t)h->radius / 10u) eye_calm += l.hurricane_force == 0;
+        if (l.hurricane_force > max_force) max_force = l.hurricane_force;
+        if (l.wind > max_wind) max_wind = l.wind;
+        last_force = l.hurricane_force;
+        if (t % 120 == 0 && h->kind == SK_HURRICANE)
+            printf("  t=%2d min huracán cat %u a %5u m, radio %d m: aquí fuerza %3u%% viento %2d m/s lluvia %d %s\n", t / 60, h->cat,
+                   atm_dist(h->x / 10 - px, h->y / 10 - py), h->radius, l.hurricane_force, l.wind / 10, l.rain,
+                   weather_names[atm_blend(atm_sky_target(&l), &l).b]);
+    }
+    printf("Huracán: llega a los %d s, fuerza máx %d%%, viento máx %d m/s, segundos de calma en el ojo %d, gira %s\n", first,
+           max_force, max_wind / 10, eye_calm, rotated ? "sí" : "no");
+    CHECK(first > 60 && first < 900, "el huracán debía tardar en llegar (t=%d)", first);
+    CHECK(max_force == 100, "fuerza completa en la pared (%d)", max_force);
+    CHECK(max_wind / 10 >= 40, "viento de categoría 4 (%d m/s)", max_wind / 10);
+    CHECK(eye_calm > 0, "calma en el ojo");
+    CHECK(rotated, "el viento debía cambiar de dirección al pasar el ojo");
+    CHECK(last_force == 0, "al final se fue");
+    free(a);
+}
+
+/* Nieve: arriba del Chiliad en enero de noche con tormenta sí; en Los Santos en julio no; con Navidad, en diciembre en todo el mapa. */
+static void test_snow(void)
+{
+    AtmConfig cfg = {0, 100, 4, 100, 0, 0, 0};
+    Atmos *a = calloc(1, sizeof *a);
+    atm_init(a, 11, &cfg);
+    for (unsigned i = 0; i < ATM_MAX_SYSTEMS; ++i) a->storms[i].kind = SK_NONE;
+    AtmStorm *s = atm_spawn(a, 450, 5550, SK_RAIN, 800, 100);
+    s->intensity = 800; s->phase = SP_MATURE; s->phase_len = 99999; s->radius = atm_storm_radius(s);
+    AtmLocal l;
+    atm_set_clock(a, 3, 0, 0);
+    atm_sample(a, 450, 5550, 800, &l);
+    printf("Chiliad en enero, 3 a. m., 800 m, lloviendo: %d,%d °C -> %s\n", l.temp / 10, abs(l.temp % 10), l.snow ? "nieve" : "lluvia");
+    CHECK(l.snow, "nieve en el Chiliad");
+    CHECK(atm_blend(atm_sky_target(&l), &l).b == AW_SNOW || atm_blend(atm_sky_target(&l), &l).b == AW_SNOWLIGHT || atm_blend(atm_sky_target(&l), &l).a == AW_SNOW, "clima de nieve");
+    atm_set_clock(a, 15, 0, 6);
+    atm_sample(a, 450, 5550, 800, &l);
+    printf("Chiliad en julio, 15 h: %d °C -> %s\n", l.temp / 10, l.snow ? "nieve" : "lluvia");
+    CHECK(!l.snow, "en julio llueve");
+    s->x = 0; s->y = -10000;
+    atm_set_clock(a, 15, 0, 11);
+    atm_sample(a, 0, -1000, 30, &l);
+    CHECK(!l.snow, "Los Santos en diciembre sin Navidad: lluvia");
+    a->cfg.christmas = 1;
+    atm_sample(a, 0, -1000, 30, &l);
+    printf("Los Santos en diciembre con Navidad: %s\n", l.snow ? "nieve" : "lluvia");
+    CHECK(l.snow, "Navidad: nieve en Los Santos");
+    l.wind = 200;
+    CHECK(atm_blend(500, &l).b == AW_BLIZZARD, "nieve con viento -> ventisca");
+    free(a);
+}
+
+/* Un día: nubes que pasan, neblina en la mañana en Paleto y smog en Los Santos en la tarde. */
+static void test_day(void)
+{
+    AtmConfig cfg = {100, 100, 4, 100, 1, 0, 0};
+    Atmos *a = calloc(1, sizeof *a);
+    atm_init(a, 77, &cfg);
+    int changes = 0, fog_morning = 0, fog_noon = 0, smog = 0, last_cloudy = -1;
+    AtmLocal l;
+    for (int day = 0; day < 4; ++day)
+        for (int t = 0; t < 24 * 3600; ++t) {
+            atm_set_clock(a, (unsigned)(t / 3600), (unsigned)(t / 60 % 60), 7);
+            atm_advance(a, 1000);
+            if (t % 60) continue;
+            atm_sample(a, -150, 6350, 20, &l);  // Paleto
+            if (t / 3600 >= 5 && t / 3600 <= 8 && l.fog > 300) ++fog_morning;
+            if (t / 3600 >= 12 && t / 3600 <= 16 && l.fog > 300) ++fog_noon;
+            atm_sample(a, 200, -900, 40, &l);    // Los Santos
+            const int cloudy = l.cloud > 400;
+            if (last_cloudy >= 0 && cloudy != last_cloudy) ++changes;
+            last_cloudy = cloudy;
+            if (l.smog > 100) ++smog;
+        }
+    printf("Cuatro días: Los Santos cambió de despejado a nublado %d veces; minutos con neblina en Paleto en la mañana %d (al mediodía %d); minutos de smog en Los Santos %d\n",
+           changes, fog_morning, fog_noon, smog);
+    CHECK(changes >= 4, "las nubes debían pasar (%d)", changes);
+    CHECK(fog_morning > fog_noon, "más neblina en la mañana");
+    CHECK(smog > 0, "algo de smog en Los Santos");
     free(a);
 }
 
@@ -177,7 +285,7 @@ static void test_blend(void)
 
 static void test_determinism(void)
 {
-    AtmConfig cfg = {150, 100, 6, 100, 1};
+    AtmConfig cfg = {150, 100, 6, 100, 1, 1, 1};
     Atmos *a = calloc(1, sizeof *a), *b = calloc(1, sizeof *b);
     atm_init(a, 42, &cfg);
     atm_init(b, 42, &cfg);
@@ -194,6 +302,9 @@ int main(void)
     test_blend();
     test_sandy();
     test_soil();
+    test_hurricane();
+    test_snow();
+    test_day();
     test_climate();
     test_determinism();
     printf(failures ? "\n%d pruebas fallaron\n" : "\nTodas las pruebas pasaron\n", failures);
