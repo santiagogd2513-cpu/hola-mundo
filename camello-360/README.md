@@ -18,6 +18,8 @@ compartidos de Los Santos Zombi y Aether.
   (mira para donde va el capó, sin retraso); el stick derecho voltea la cabeza y R3 mira atrás. Campo de visión y
   altura según el tipo: superdeportivo, moto, furgón/camión o normal.
 - La ruta del GPS de los trabajos sale **azul** (color de trabajo/misión secundaria).
+- **GPS hablado (V1.15)**: viene prendido desde el principio; se apaga o se prende en el menú rojo (B sostenida).
+  Las voces van en la carpeta «Camello 360\GPS».
 - **Metro (V1.6)**: última fila del menú rojo. Saca el metro en el andén más cercano de las 10 estaciones
   y te monta en la cabina (RT/LT manejar, Y bajarte; a pie junto al metro, Y te vuelve a subir). Quieto, **X tocada**
   abre o cierra las puertas con la propia lógica del juego (`metro.h`): la gente sube y baja sola y el juego anuncia

@@ -273,7 +273,7 @@ static struct {
     int32_t man_dist;
     uint32_t bad_since;
     bool recalc_said, turn_said;
-} gps;
+} gps = {.enabled = true};  // V1.15: prendido desde el principio (se apaga en el menú rojo)
 
 static int32_t gps_meters(uint32_t raw) { return fuel_fixed(raw) / 16; }
 
