@@ -136,6 +136,10 @@ fun AppRoot(vm: AppViewModel) {
     }
     val pickAudioConvert = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.audioPickedForConvert(uri) }
     val pickAwcFile = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri) }
+    val pickAwcEdit = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.openAwcFile(uri, editing = true) }
+    val pickNewSong = rememberLauncherForActivityResult(PickDocument()) { uri -> vm.songPickedForNew(uri) }
+    val pickNewTracks = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.tracksPickedForNew(uris) }
+    val createAwc = rememberLauncherForActivityResult(SaveDocument("application/octet-stream")) { uri -> vm.saveAwc(uri) }
     val pickAwcParts = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.startAwcCreate(uris) }
     val pickGroup = rememberLauncherForActivityResult(PickDocuments()) { uris -> vm.openGroup(uris) }
     val createXma = rememberLauncherForActivityResult(SaveDocument("application/octet-stream")) { uri -> vm.convertAudioToXma(uri) }
@@ -191,6 +195,7 @@ fun AppRoot(vm: AppViewModel) {
             onOpenForza = { vm.awcPendingTrack = null; pickFsb.safe(arrayOf("*/*")) },
             onConvertAudio = { pickAudioConvert.safe(arrayOf("audio/*", "application/ogg")) },
             onOpenAwcFile = { pickAwcFile.safe(arrayOf("*/*")) },
+            onEditAwc = { pickAwcEdit.safe(arrayOf("*/*")) },
             onOpenGroup = { pickGroup.safe(arrayOf("*/*")) },
         )
     } else {
@@ -203,8 +208,19 @@ fun AppRoot(vm: AppViewModel) {
         AwcDialog(vm, st, onExportAll = {
             folderPick = FolderPick.AWC
             pickFolder.safe(null)
-        }, onReplace = { t -> vm.askReplaceSource(t) }, onCreate = { pickAwcParts.safe(arrayOf("*/*")) })
+        }, onReplace = { t ->
+            if (st.awc.isMultiChannel) { if (vm.prepareSong(t)) pickAudio.safe(arrayOf("audio/*", "application/ogg")) } else vm.askReplaceSource(t)
+        }, onCreate = { pickAwcParts.safe(arrayOf("*/*")) },
+            onReplaceSong = { if (vm.prepareSong(null)) pickAudio.safe(arrayOf("audio/*", "application/ogg")) },
+            onSave = { createAwc.safe(st.name) })
     }
+    if (vm.awcNewAsk) AwcNewDialog(
+        onSong = { vm.awcNewAsk = false; pickNewSong.safe(arrayOf("audio/*", "application/ogg")) },
+        onLoose = { vm.awcNewAsk = false; pickNewTracks.safe(arrayOf("*/*")) },
+        onCancel = { vm.awcNewAsk = false },
+    )
+    vm.newSong?.let { NewSongDialog(vm, it) }
+    vm.newTracks?.let { NewTracksDialog(vm, it, onAdd = { pickNewTracks.safe(arrayOf("*/*")) }) }
     vm.awcCreate?.let { plan -> AwcCreateDialog(vm, plan) }
 
     vm.awcSourceAsk?.let { t ->
@@ -323,6 +339,7 @@ private fun HomeScreen(
     onOpenForza: () -> Unit,
     onConvertAudio: () -> Unit,
     onOpenAwcFile: () -> Unit,
+    onEditAwc: () -> Unit,
     onOpenGroup: () -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("LibertyV") }) }) { pad ->
@@ -474,7 +491,7 @@ private fun HomeScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Convertir", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Para convertir audio sin abrir ningún RPF.",
+                        "Para convertir, editar o crear audio sin abrir ningún RPF.",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     FilledTonalButton(onClick = onConvertAudio, modifier = Modifier.fillMaxWidth()) {
@@ -485,6 +502,12 @@ private fun HomeScreen(
                     }
                     FilledTonalButton(onClick = onOpenForza, modifier = Modifier.fillMaxWidth()) {
                         Text("FSB de Forza → WAV")
+                    }
+                    FilledTonalButton(onClick = onEditAwc, modifier = Modifier.fillMaxWidth()) {
+                        Text("Editar AWC ya existente")
+                    }
+                    FilledTonalButton(onClick = { vm.awcNewAsk = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Crear AWC desde cero")
                     }
                 }
             }
@@ -860,40 +883,144 @@ private fun InfoLine(label: String, value: String) {
 // ---------------------------------------------------------------- audio
 
 @Composable
-private fun AwcDialog(vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit, onCreate: () -> Unit) {
+private fun AwcDialog(
+    vm: AppViewModel, st: com.libertyv.app.AwcState, onExportAll: () -> Unit, onReplace: (com.libertyv.core.audio.AwcTrack) -> Unit,
+    onCreate: () -> Unit, onReplaceSong: () -> Unit, onSave: () -> Unit,
+) {
+    val song = st.awc.isMultiChannel
     AlertDialog(
-        onDismissRequest = { vm.closeAwc() },
+        onDismissRequest = { vm.requestCloseAwc() },
         title = { Text(st.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             LazyColumn {
                 item {
                     Text(
-                        "${st.awc.tracks.size} pista(s)" + if (st.awc.isMultiChannel) " · multicanal" else "",
+                        (if (song) "Canción de ${st.awc.tracks.size} canal(es)" else "${st.awc.tracks.size} pista(s)") +
+                            if (st.dirty) " · sin guardar" else "",
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                if (st.entry != null && !st.awc.isMultiChannel) item {
-                    TextButton(onClick = onCreate) { Text("Crear AWC con mis audios (mismas pistas)…") }
+                if (st.canReplace) item {
+                    if (song) TextButton(onClick = onReplaceSong) { Text("Cambiar la canción entera…") }
+                    else TextButton(onClick = onCreate) { Text(if (st.editing) "Cambiar varias pistas de una vez…" else "Crear AWC con mis audios (mismas pistas)…") }
                 }
                 items(st.awc.tracks, key = { it.id }) { t ->
-                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Pista ${t.id}", fontWeight = FontWeight.Medium)
-                            val secs = t.durationSeconds.toInt()
-                            Text("%d:%02d · %d Hz".format(secs / 60, secs % 60, t.sampleRate), style = MaterialTheme.typography.bodySmall)
+                    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        val i = st.awc.tracks.indexOf(t)
+                        val label = if (song && st.awc.tracks.size == 2) (if (i == 0) "Canal izquierdo" else "Canal derecho")
+                        else st.names[t.id] ?: "Pista ${t.id}"
+                        val secs = t.durationSeconds.toInt()
+                        Text(label, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("%d:%02d · %d Hz".format(secs / 60, secs % 60, t.sampleRate), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (vm.playingTrack == t.id) {
+                                TextButton(onClick = { vm.stopAudio() }) { Text("⏹ Parar") }
+                            } else {
+                                TextButton(onClick = { vm.playTrack(t) }) { Text("▶ Escuchar") }
+                            }
+                            if (st.canReplace) TextButton(onClick = { onReplace(t) }) { Text("Reemplazar") }
                         }
-                        if (vm.playingTrack == t.id) {
-                            TextButton(onClick = { vm.stopAudio() }) { Text("⏹ Parar") }
-                        } else {
-                            TextButton(onClick = { vm.playTrack(t) }) { Text("▶ Escuchar") }
-                        }
-                        if (st.entry != null) TextButton(onClick = { onReplace(t) }) { Text("Reemplazar") }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onExportAll) { Text("Exportar WAV") } },
-        dismissButton = { TextButton(onClick = { vm.closeAwc() }) { Text("Cerrar") } },
+        confirmButton = {
+            if (st.editing) TextButton(onClick = onSave) { Text("Guardar AWC…") }
+            else TextButton(onClick = onExportAll) { Text("Exportar WAV") }
+        },
+        dismissButton = { TextButton(onClick = { vm.requestCloseAwc() }) { Text("Cerrar") } },
+    )
+}
+
+/** «Crear AWC desde cero»: qué se va a crear. */
+@Composable
+private fun AwcNewDialog(onSong: () -> Unit, onLoose: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("¿Qué vas a crear?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(onClick = onSong, modifier = Modifier.fillMaxWidth()) { Text("Canción de radio") }
+                Text("Un audio, en estéreo y del largo que sea.", style = MaterialTheme.typography.bodySmall)
+                FilledTonalButton(onClick = onLoose, modifier = Modifier.fillMaxWidth()) { Text("Efectos o voces") }
+                Text("Uno o varios audios cortos, cada uno en su pista.", style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun NewSongDialog(vm: AppViewModel, req: AppViewModel.NewSong) {
+    var name by remember(req) { mutableStateOf(vm.gameName(req.fileName)) }
+    AlertDialog(
+        onDismissRequest = { vm.newSong = null },
+        title = { Text("Canción nueva") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(req.fileName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text("Nombre en el juego") }, modifier = Modifier.fillMaxWidth())
+                Text(
+                    "El juego encuentra la canción por este nombre. Si va a ocupar el puesto de una que ya existe, " +
+                        "escribe el nombre exacto de su AWC (sin .awc).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.createSong(name) }, enabled = name.isNotBlank()) { Text("Crear") } },
+        dismissButton = { TextButton(onClick = { vm.newSong = null }) { Text("Cancelar") } },
+    )
+}
+
+/** Pistas del AWC de efectos: nombre de cada una, si se repite, y la calidad de todas. */
+@Composable
+private fun NewTracksDialog(vm: AppViewModel, list: List<AppViewModel.NewTrack>, onAdd: () -> Unit) {
+    var file by remember { mutableStateOf(list.firstOrNull()?.name ?: "nuevo") }
+    var rate by remember { mutableStateOf(32000) }
+    var kbps by remember { mutableStateOf(80) }
+    AlertDialog(
+        // Un toque fuera sin querer borraría los nombres ya escritos.
+        onDismissRequest = {},
+        title = { Text("AWC nuevo") },
+        text = {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    OutlinedTextField(value = file, onValueChange = { file = it }, singleLine = true, label = { Text("Nombre del AWC") }, modifier = Modifier.fillMaxWidth())
+                    Text(
+                        "Cada pista necesita el nombre (o el número de id) con el que el juego la busca. " +
+                            "Si vas a imitar un AWC del juego, copia los números que salen al abrirlo.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                items(list.size) { i ->
+                    val t = list[i]
+                    Column {
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Text(t.fileName, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedTextField(value = t.name, onValueChange = { t.name = it }, singleLine = true, label = { Text("Pista ${i + 1}") }, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.material3.Checkbox(checked = t.loop, onCheckedChange = { t.loop = it })
+                            Text("Se repite sin parar", modifier = Modifier.weight(1f))
+                            IconButton(onClick = { vm.newTracks = list - t }) { Icon(Icons.Filled.Delete, "Quitar") }
+                        }
+                    }
+                }
+                item {
+                    TextButton(onClick = onAdd) { Text("Añadir más audios…") }
+                    Text("Calidad", fontWeight = FontWeight.Medium)
+                    for ((k, r, label) in listOf(Triple(56, 24000, "Como el juego"), Triple(80, 32000, "Buena"), Triple(128, 44100, "Alta (pesa más)"))) {
+                        val on = kbps == k
+                        Row(Modifier.fillMaxWidth().selectable(selected = on, onClick = { kbps = k; rate = r }), verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = on, onClick = { kbps = k; rate = r })
+                            Text("$label · $r Hz")
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { vm.createLoose(file, rate, kbps) }, enabled = list.isNotEmpty() && file.isNotBlank()) { Text("Crear") } },
+        dismissButton = { TextButton(onClick = { vm.newTracks = null }) { Text("Cancelar") } },
     )
 }
 
@@ -926,7 +1053,7 @@ private fun AwcReplaceDialog(vm: AppViewModel, req: com.libertyv.app.AwcReplaceR
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Row(
+                if (vm.awcState?.editing != true) Row(
                     Modifier.fillMaxWidth().selectable(selected = vm.fitInSlot, onClick = { vm.fitInSlot = !vm.fitInSlot }),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

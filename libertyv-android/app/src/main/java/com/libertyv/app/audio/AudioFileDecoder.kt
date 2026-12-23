@@ -7,12 +7,13 @@ import android.media.MediaFormat
 import android.net.Uri
 import com.libertyv.app.UserMessage
 import com.libertyv.core.audio.PcmAudio
+import com.libertyv.core.audio.PcmShorts
 import com.libertyv.core.audio.PcmTools
 import com.libertyv.core.audio.WavReader
 import java.io.IOException
 import java.nio.ByteOrder
 
-/** Lee un archivo de audio cualquiera (WAV, MP3, M4A, OGG, FLAC…) y lo devuelve en mono. */
+/** Lee un archivo de audio cualquiera (WAV, MP3, M4A, OGG, FLAC…): en mono o con sus canales. */
 object AudioFileDecoder {
     fun decode(context: Context, uri: Uri, check: () -> Unit): PcmAudio {
         val head = ByteArray(12)
@@ -25,10 +26,25 @@ object AudioFileDecoder {
                 // WAV con un formato raro: se prueba con el decodificador de Android
             }
         }
+        val s = decodeWithAndroid(context, uri, check)
+        return PcmAudio(s.sampleRate, PcmTools.toMono(DoubleArray(s.frames * s.channels) { s.data[it] / 32768.0 }, s.channels))
+    }
+
+    /** Con los canales por separado (canciones en estéreo) y sin pasar a coma flotante, que ocuparía cuatro veces más. */
+    fun decodeChannels(context: Context, uri: Uri, check: () -> Unit): PcmShorts {
+        val head = ByteArray(12)
+        val read = context.contentResolver.openInputStream(uri)?.use { it.read(head) } ?: throw IOException("No se pudo leer el archivo")
+        if (read == 12 && WavReader.isWav(head)) {
+            try {
+                return WavReader.readShorts(context.contentResolver.openInputStream(uri)!!.use { it.readBytes() })
+            } catch (_: WavReader.NotWav) {
+                // WAV con un formato raro: se prueba con el decodificador de Android
+            }
+        }
         return decodeWithAndroid(context, uri, check)
     }
 
-    private fun decodeWithAndroid(context: Context, uri: Uri, check: () -> Unit): PcmAudio {
+    private fun decodeWithAndroid(context: Context, uri: Uri, check: () -> Unit): PcmShorts {
         val ex = MediaExtractor()
         try {
             ex.setDataSource(context, uri, null)
@@ -85,8 +101,7 @@ object AudioFileDecoder {
                         channels = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     }
                 }
-                val interleaved = DoubleArray(n) { pcm[it] / 32768.0 }
-                return PcmAudio(rate, PcmTools.toMono(interleaved, channels))
+                return PcmShorts(rate, channels, pcm, n)
             } finally {
                 runCatching { codec.stop() }
                 codec.release()

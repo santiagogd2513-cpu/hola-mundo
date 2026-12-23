@@ -26,7 +26,7 @@ class AwcStreamWriterTest {
         assertEquals(2, awc.tracks.size)
         val byId = awc.tracks.associateBy { it.id }
         for (ch in listOf(left, right)) {
-            val t = byId[ch.id] ?: error("falta ${ch.name}")
+            val t = byId[ch.id] ?: error("falta ${ch.id}")
             assertEquals(rate, t.sampleRate)
             assertEquals(n.toLong(), t.sampleCount)
             val blocks = t.blocks!!

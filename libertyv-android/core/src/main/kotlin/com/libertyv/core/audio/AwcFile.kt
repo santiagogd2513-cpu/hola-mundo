@@ -154,10 +154,11 @@ class AwcFile(private val source: DataSource, val platform: ConsolePlatform) {
         if (channels != streamCount - 1) throw AwcException("Número de canales inesperado")
         if (bigChunkSize <= 0) throw AwcException("Tamaño de bloque inválido")
 
-        class ChannelInfo(val samples: Long, val rate: Int, val roundSize: Int)
+        class ChannelInfo(val id: Int, val samples: Long, val rate: Int, val roundSize: Int)
         val chInfo = (0 until channels).map { k ->
             val p = info.offset + 12 + 16L * k
             ChannelInfo(
+                id = u32(p) and 0x1FFFFFFF,
                 samples = u32(p + 4).toLong() and 0xFFFFFFFFL,
                 rate = u16(p + 10),
                 roundSize = source.readFully(p + 13, 1)[0].toInt() and 0xFF,
@@ -208,7 +209,9 @@ class AwcFile(private val source: DataSource, val platform: ConsolePlatform) {
             position += bigChunkSize
         }
         return (0 until channels).map { k ->
-            AwcTrack(ids[k + 1], chInfo[k].rate, chInfo[k].samples, blocks[k], null)
+            // Los canales no van en el mismo orden que la tabla de pistas (que va ordenada por id).
+            val id = if (chInfo[k].id in ids) chInfo[k].id else ids[k + 1]
+            AwcTrack(id, chInfo[k].rate, chInfo[k].samples, blocks[k], null)
         }
     }
 }

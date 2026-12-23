@@ -11,7 +11,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Resultado de codificar un audio: paquetes XMA2 de 2048 bytes y cuántos frames tienen. */
-class XmaStream(val data: ByteArray, val frames: Int, val sampleRate: Int, val kbps: Double)
+class XmaStream(
+    val data: ByteArray,
+    val frames: Int,
+    val sampleRate: Int,
+    val kbps: Double,
+    /** Muestras que suenan de verdad (sin el arranque ni el relleno del final). */
+    val playSamples: Int = maxOf(0, frames * 512 - 512),
+    /** Pico de cada 4096 muestras (0..65535), como los guarda el AWC; null si no se conoce el audio sin comprimir. */
+    val peaks: IntArray? = null,
+)
 
 /** Escribe bits (el más significativo primero). */
 internal class BitSink {
@@ -46,7 +55,7 @@ object XmaEncoder {
     private const val SF_STEP = 2
     private const val QMAX = 60
     private const val ALPHA = 0.5
-    private const val PEAK = 0.95
+    internal const val PEAK = 0.95
 
     /** Frecuencias que usa el hardware para repartir las bandas (como get_rate de FFmpeg). */
     fun bandRate(rate: Int) = when {
@@ -300,17 +309,25 @@ object XmaEncoder {
     // ------------------------------------------------------------------ audio completo
 
     /** [coarse]: decibelios extra de paso (más = archivo más pequeño y más ruido). */
-    internal fun encodeFrames(samples: DoubleArray, rate: Int, coarse: Int): List<BitSink> {
+    internal fun encodeFrames(samples: DoubleArray, rate: Int, coarse: Int, loop: Boolean = false): List<BitSink> {
         val off = sfbOffsets(N, rate)
         val nb = off.size - 1
         var x = samples
         val m = x.maxOfOrNull { abs(it) } ?: 0.0
         if (m > PEAK) { val g = PEAK / m; x = DoubleArray(x.size) { samples[it] * g } }
+        val length = x.size
+        if (loop) {
+            // Bucle exacto, como los motores del juego: delante va el final del bucle (se recorta) y detrás el principio,
+            // así lo que suena es justo el audio y el final empalma con el comienzo.
+            require(length >= 512 && length % N == 0) { "Un bucle necesita al menos 512 muestras, en múltiplos de 128" }
+            val y = x
+            x = DoubleArray(length + 512) { y[(it - 256 + length) % length] }
+        }
         val neg = DoubleArray(x.size) { -x[it] } // el signo va invertido (comprobado con el decodificador)
         val blocks = ArrayList(analyze(neg))
         while (blocks.size % 4 != 0) blocks.add(DoubleArray(N))
         val frames = ArrayList<BitSink>()
-        frames.add(frameBits(List(4) { Pair(null, 90) }, IntArray(nb), trimStart = 512))
+        if (!loop) frames.add(frameBits(List(4) { Pair(null, 90) }, IntArray(nb), trimStart = 512))
         val top = 45 / SF_STEP
         var lastSubs: List<Pair<IntArray?, Int>> = emptyList()
         var lastSf = IntArray(nb)
@@ -344,29 +361,48 @@ object XmaEncoder {
                 }
                 subs.add(Pair(q, qs))
             }
-            frames.add(frameBits(subs, sf))
+            frames.add(frameBits(subs, sf, trimStart = if (frames.isEmpty()) 512 else null))
             lastSubs = subs; lastSf = sf
+        }
+        if (loop) {
+            val cut = frames.size * 512 - 384 - length
+            check(cut in 0 until 1024) { "Recorte del bucle fuera de rango" }
+            frames[frames.size - 1] = frameBits(lastSubs, lastSf, trimStart = if (frames.size == 1) 512 else null, trimEnd = cut)
+            return frames
         }
         val tail = (frames.size - 1) * 512 - 256 - x.size
         if (tail in 0 until 1024) frames[frames.size - 1] = frameBits(lastSubs, lastSf, trimEnd = tail)
         return frames
     }
 
-    fun encode(samples: DoubleArray, rate: Int, coarse: Int): XmaStream {
-        val fr = encodeFrames(samples, rate, coarse)
+    /**
+     * [loop]: el audio se va a repetir sin parar (motores, sirenas…); se recorta a un múltiplo de 128 muestras.
+     */
+    fun encode(input: DoubleArray, rate: Int, coarse: Int, loop: Boolean = false): XmaStream {
+        val samples = if (loop) input.copyOf(input.size / N * N) else input
+        val fr = encodeFrames(samples, rate, coarse, loop)
         val data = pack(fr)
         val secs = samples.size.toDouble() / rate
-        return XmaStream(data, fr.size, rate, data.size * 8 / max(secs, 1e-9) / 1000)
+        return XmaStream(data, fr.size, rate, data.size * 8 / max(secs, 1e-9) / 1000, samples.size, peaksOf(samples))
+    }
+
+    private fun peaksOf(x: DoubleArray): IntArray {
+        val g = (x.maxOfOrNull { abs(it) } ?: 0.0).let { if (it > PEAK) PEAK / it else 1.0 }
+        return IntArray(max(1, x.size / 4096)) { k ->
+            var m = 0.0
+            for (i in k * 4096 until min(x.size, (k + 1) * 4096)) m = max(m, abs(x[i]))
+            min(65535, (m * g * 65536).toInt())
+        }
     }
 
     /** Busca el menor "coarse" cuyo resultado no pase de [kbps] (el del juego ronda 56 kbps a 24 kHz). */
-    fun encodeForBitrate(samples: DoubleArray, rate: Int, kbps: Int, onStep: (Int) -> Unit = {}): XmaStream {
+    fun encodeForBitrate(samples: DoubleArray, rate: Int, kbps: Int, loop: Boolean = false, onStep: (Int) -> Unit = {}): XmaStream {
         var best: XmaStream? = null
         val secs = samples.size.toDouble() / rate
         var c = 0
         while (c <= 48) {
             onStep(c)
-            val s = encode(samples, rate, c)
+            val s = encode(samples, rate, c, loop)
             best = s
             if (s.data.size * 8 / max(secs, 1e-9) / 1000 <= kbps) break
             c += 3
@@ -378,14 +414,14 @@ object XmaEncoder {
      * Codifica para que los datos no pasen de [maxBytes]: primero subiendo el ruido permitido y, si ni así cabe,
      * recortando el final del audio (con un fundido corto). Sirve para que el AWC quepa en el hueco del original.
      */
-    fun encodeToFit(samples: DoubleArray, rate: Int, maxBytes: Int, onStep: (Int) -> Unit = {}): XmaStream {
+    fun encodeToFit(samples: DoubleArray, rate: Int, maxBytes: Int, loop: Boolean = false, onStep: (Int) -> Unit = {}): XmaStream {
         var x = samples
         while (true) {
             var last: XmaStream? = null
             var c = 0
             while (c <= 48) {
                 onStep(c)
-                val s = encode(x, rate, c)
+                val s = encode(x, rate, c, loop)
                 last = s
                 if (s.data.size <= maxBytes) return s
                 c += 3

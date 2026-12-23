@@ -26,9 +26,18 @@ object AwcStreamWriter {
     private const val TAG_DATA = 0x55
     private const val TAG_BLOCK_STARTS = 0xA3
 
-    class Channel(val name: String, val samples: DoubleArray) {
-        val id: Int get() = AwcFile.jenkinsHash(name.lowercase()) and 0x1FFFFFFF
+    /**
+     * Un canal: [size] muestras que se piden por tramos con [segment], para no tener la canción entera en coma flotante.
+     * [headroom] null = el general de la canción.
+     */
+    class Channel(val id: Int, val size: Int, val headroom: Int? = null, val segment: (from: Int, to: Int) -> DoubleArray) {
+        constructor(name: String, samples: DoubleArray) : this(idOf(name), samples.size, null, { a, b -> samples.copyOfRange(a, b) })
     }
+
+    /** Un trozo más que se guarda tal cual (los marcadores del locutor, por ejemplo), en el flujo de id [id]. */
+    class Extra(val id: Int, val tag: Int, val data: ByteArray)
+
+    fun idOf(name: String): Int = AwcFile.jenkinsHash(name.lowercase()) and 0x1FFFFFFF
 
     class Result(val bytes: ByteArray, val blocks: Int, val samples: Int, val kbpsPerChannel: Double)
 
@@ -50,6 +59,7 @@ object AwcStreamWriter {
         val secs = seg.size.toDouble() / rate
         var last: XmaStream? = null
         while (c <= 60) {
+            if (Thread.interrupted()) throw InterruptedException()
             val s = XmaEncoder.encode(seg, rate, c)
             last = s
             val rateOk = s.data.size * 8 / maxOf(secs, 1e-9) / 1000 <= kbps
@@ -69,22 +79,55 @@ object AwcStreamWriter {
         blockSamples: Int = DEFAULT_BLOCK_SAMPLES,
         bigChunkSize: Int = DEFAULT_BIG_CHUNK,
         headroom: Int = -45,
+        extras: List<Extra> = emptyList(),
+        threads: Int = 1,
         onBlock: (Int, Int) -> Unit = { _, _ -> },
     ): Result {
         require(channels.isNotEmpty()) { "Sin canales" }
-        val n = channels[0].samples.size
-        require(channels.all { it.samples.size == n }) { "Los canales deben tener las mismas muestras" }
+        val n = channels[0].size
+        require(channels.all { it.size == n }) { "Los canales deben tener las mismas muestras" }
         require(n > 0) { "Audio vacío" }
         require(rate in 8000..48000)
         require(bigChunkSize % PACKET == 0)
         val ids = channels.map { it.id }
         require(ids.toSet().size == ids.size && 0 !in ids) { "Nombres de canal repetidos" }
 
+        require(extras.all { it.id in ids && it.tag != TAG_INFO && it.tag != TAG_DATA && it.tag != TAG_BLOCK_STARTS }) { "Trozo extra sin canal" }
+
         val blockCount = (n + blockSamples - 1) / blockSamples
         // La cabecera de un bloque ocupa 2048 mientras haya menos de ~500 paquetes: se reserva eso.
         val perChannel = ((bigChunkSize - PACKET) / channels.size) / PACKET * PACKET
 
-        val data = ByteArrayOutputStream()
+        // Un solo ajuste de volumen para toda la canción: si lo hiciera cada bloque, el volumen saltaría entre bloques.
+        var peak = 0.0
+        for (ch in channels) for (b in 0 until blockCount) {
+            for (v in ch.segment(b * blockSamples, minOf(n, (b + 1) * blockSamples))) peak = maxOf(peak, kotlin.math.abs(v))
+        }
+        val gain = if (peak > XmaEncoder.PEAK) XmaEncoder.PEAK / peak * 0.999999 else 1.0
+
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(threads.coerceIn(1, 8))
+        try {
+            return assemble(channels, ids, n, rate, blockCount, blockSamples, bigChunkSize, headroom, extras, onBlock) { ch, from, to ->
+                pool.submit(java.util.concurrent.Callable {
+                    val seg = ch.segment(from, to)
+                    if (gain != 1.0) for (i in seg.indices) seg[i] *= gain
+                    encodeBlock(seg, rate, kbps, perChannel)
+                })
+            }
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    private fun assemble(
+        channels: List<Channel>, ids: List<Int>, n: Int, rate: Int, blockCount: Int, blockSamples: Int, bigChunkSize: Int,
+        headroom: Int, extras: List<Extra>, onBlock: (Int, Int) -> Unit,
+        start: (Channel, Int, Int) -> java.util.concurrent.Future<Encoded>,
+    ): Result {
+        val jobs = List(blockCount) { b -> channels.map { start(it, b * blockSamples, minOf(n, (b + 1) * blockSamples)) } }
+        val data = ByteArrayOutputStream(blockCount * bigChunkSize)
         val starts = IntArray(blockCount)
         var totalBytes = 0L
         for (b in 0 until blockCount) {
@@ -92,7 +135,7 @@ object AwcStreamWriter {
             val from = b * blockSamples
             val to = minOf(n, from + blockSamples)
             starts[b] = from
-            val enc = channels.map { ch -> encodeBlock(ch.samples.copyOfRange(from, to), rate, kbps, perChannel) }
+            val enc = jobs[b].map { waitFor(it) { onBlock(b, blockCount) } }
             val counts = enc.map { it.data.size / PACKET }
             val total = counts.sum()
             var headerLen = channels.size * 16 + total * 4
@@ -126,9 +169,10 @@ object AwcStreamWriter {
         putU32(info, 8, channels.size)
         for ((k, ch) in channels.withIndex()) {
             val o = 12 + 16 * k
+            val hr = ch.headroom ?: headroom
             putU32(info, o, ch.id)
             putU32(info, o + 4, n)
-            info[o + 8] = (headroom shr 8).toByte(); info[o + 9] = headroom.toByte()
+            info[o + 8] = (hr shr 8).toByte(); info[o + 9] = hr.toByte()
             info[o + 10] = (rate shr 8).toByte(); info[o + 11] = rate.toByte()
             info[o + 12] = 5 // XMA2
             info[o + 13] = 0
@@ -139,10 +183,12 @@ object AwcStreamWriter {
 
         // Índice: flujos ordenados por id (el juego los busca por búsqueda binaria), el 0 primero.
         val streamIds = (listOf(0) + ids.sortedBy { it.toLong() and 0xFFFFFFFFL })
-        val tocEnd = 16 + 4 * streamIds.size + 8 * 3
+        val extraOf = streamIds.map { id -> extras.filter { it.id == id } }
+        val tocEnd = 16 + 4 * streamIds.size + 8 * (3 + extras.size)
         val infoOff = tocEnd
         val startsOff = infoOff + info.size
         var dataOff = startsOff + startsChunk.size
+        val extraOffs = extraOf.map { l -> l.map { e -> dataOff.also { dataOff += e.data.size } } }
         dataOff += (PACKET - dataOff % PACKET) % PACKET
 
         val out = ByteArray(dataOff + dataBytes.size)
@@ -151,15 +197,30 @@ object AwcStreamWriter {
         putU32(out, 8, streamIds.size)
         putU32(out, 12, tocEnd)
         var p = 16
-        for (id in streamIds) { putU32(out, p, if (id == 0) (3 shl 29) else id); p += 4 }
+        for ((i, id) in streamIds.withIndex()) { putU32(out, p, ((if (i == 0) 3 else extraOf[i].size) shl 29) or id); p += 4 }
         putU64(out, p, chunkDesc(TAG_INFO, info.size, infoOff)); p += 8
         putU64(out, p, chunkDesc(TAG_DATA, dataBytes.size, dataOff)); p += 8
         putU64(out, p, chunkDesc(TAG_BLOCK_STARTS, startsChunk.size, startsOff)); p += 8
+        for ((l, offs) in extraOf.zip(extraOffs)) for ((e, o) in l.zip(offs)) {
+            putU64(out, p, chunkDesc(e.tag, e.data.size, o)); p += 8
+            System.arraycopy(e.data, 0, out, o, e.data.size)
+        }
         System.arraycopy(info, 0, out, infoOff, info.size)
         System.arraycopy(startsChunk, 0, out, startsOff, startsChunk.size)
         System.arraycopy(dataBytes, 0, out, dataOff, dataBytes.size)
         val secs = n.toDouble() / rate
         return Result(out, blockCount, n, totalBytes * 8 / channels.size / secs / 1000)
+    }
+
+    /** Espera un bloque avisando cada poco, para que se pueda cancelar a mitad. */
+    private fun <T> waitFor(f: java.util.concurrent.Future<T>, tick: () -> Unit): T {
+        while (true) {
+            try {
+                return f.get(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                tick()
+            }
+        }
     }
 
     private fun chunkDesc(tag: Int, size: Int, offset: Int): Long {

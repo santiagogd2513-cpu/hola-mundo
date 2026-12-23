@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.libertyv.app.audio.AudioFileDecoder
 import com.libertyv.app.audio.NativeAudio
 import com.libertyv.core.ConsolePlatform
+import com.libertyv.core.audio.AwcBuilder
 import com.libertyv.core.audio.AwcDecoding
 import com.libertyv.core.audio.AwcFile
 import com.libertyv.core.audio.FsbFile
@@ -21,6 +22,8 @@ import com.libertyv.core.audio.FsbSample
 import com.libertyv.core.audio.XmaStream
 import com.libertyv.core.audio.XmaTools
 import com.libertyv.core.audio.AwcRewriter
+import com.libertyv.core.audio.AwcSong
+import com.libertyv.core.audio.PcmShorts
 import com.libertyv.core.audio.AwcTrack
 import com.libertyv.core.audio.PcmTools
 import com.libertyv.core.audio.XmaEncoder
@@ -86,7 +89,17 @@ class ForzaState(val name: String, val fsb: FsbFile, val source: DataSource, val
 /** Sonidos de un FSB entre los que elegir para reemplazar una pista. */
 class FsbChoice(val track: AwcTrack, val name: String, val fsb: FsbFile, val source: DataSource, val tempFile: File)
 
-class AwcState(val entry: RpfFileEntry?, val name: String, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File)
+class AwcState(
+    val entry: RpfFileEntry?, val name: String, val awc: AwcFile, val platform: ConsolePlatform, val source: DataSource, val tempFile: File,
+    /** AWC suelto abierto para cambiarlo o recién creado: se guarda con «Guardar AWC…», sin RPF. */
+    val editing: Boolean = false,
+    /** Tiene cambios que todavía no se han guardado en un archivo. */
+    val dirty: Boolean = false,
+    /** Nombres de las pistas, si se saben (dentro del AWC solo está su hash). */
+    val names: Map<Int, String> = emptyMap(),
+) {
+    val canReplace: Boolean get() = entry != null || editing
+}
 
 /** Un archivo elegido para importar. */
 class ImportItem(
@@ -1379,10 +1392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Comprueba que se puede reemplazar y pregunta de dónde sale el audio. */
     fun askReplaceSource(track: AwcTrack) {
         val st = awcState ?: return
-        if (st.awc.isMultiChannel) {
-            message = "Este AWC es multicanal (música o ambiente largo). Por ahora solo se puede reemplazar el audio de AWC con pistas sueltas."
-            return
-        }
+        if (st.awc.isMultiChannel) { message = "Las canciones se cambian con los botones de la canción."; return }
         if (st.platform != ConsolePlatform.XBOX360) {
             message = "El reemplazo de audio solo está hecho para Xbox 360 (XMA)."
             return
@@ -1391,6 +1401,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun audioPickedForTrack(uri: Uri?) {
+        val song = awcPendingSong
+        awcPendingSong = null
+        if (song != null) { if (uri != null) replaceSong(song, uri); return }
         val t = awcPendingTrack
         awcPendingTrack = null
         if (uri == null || t == null) return
@@ -1435,7 +1448,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             progress("Leyendo audio", req.name, null)
             val pcm = AudioFileDecoder.decode(ctx, req.uri) { scope.ensureActive() }
             if (pcm.samples.isEmpty()) throw UserMessage("El archivo no tiene audio.")
-            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope, slotBudget(req.track))
+            val xma = encodeWithProgress(pcm.samples, pcm.sampleRate, rate, kbps, scope, slotBudget(req.track), loops(req.track))
             finishReplace(req.track, xma, "$rate Hz · %.0f kbps".format(xma.kbps))
         }
     }
@@ -1460,7 +1473,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val pcm = DoubleArray(total)
                 var k = 0
                 for (a in shorts) for (v in a) pcm[k++] = v / 32768.0
-                encodeWithProgress(pcm, sample.sampleRate, rate, kbps, scope, slotBudget(choice.track))
+                encodeWithProgress(pcm, sample.sampleRate, rate, kbps, scope, slotBudget(choice.track), loops(choice.track))
             }
             try {
                 finishReplace(choice.track, xma, if (direct) "sin recodificar" else "$rate Hz · %.0f kbps".format(xma.kbps))
@@ -1478,19 +1491,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun slotBudget(track: AwcTrack): Int? {
         if (!fitInSlot) return null
         val st = awcState ?: return null
+        if (st.editing) return null // fuera de un RPF no hay hueco que respetar
         return runCatching { AwcRewriter(st.tempFile.readBytes()).trackDataSize(track.id) }.getOrNull()
     }
 
-    private suspend fun encodeWithProgress(samplesIn: DoubleArray, from: Int, rate: Int, kbps: Int, scope: kotlin.coroutines.CoroutineContext, maxBytes: Int? = null): XmaStream {
+    /** true si el juego repite esa pista sin parar: su audio se codifica como bucle, para que empalme bien. */
+    private fun loops(track: AwcTrack): Boolean = awcState?.let { st -> runCatching { AwcRewriter(st.tempFile.readBytes()).isLoop(track.id) }.getOrNull() } ?: false
+
+    private suspend fun encodeWithProgress(samplesIn: DoubleArray, from: Int, rate: Int, kbps: Int, scope: kotlin.coroutines.CoroutineContext, maxBytes: Int? = null, loop: Boolean = false): XmaStream {
         progress("Ajustando la frecuencia", "$from Hz → $rate Hz", null)
         val samples = PcmTools.resample(samplesIn, from, rate)
         if (maxBytes != null) {
-            return XmaEncoder.encodeToFit(samples, rate, maxBytes) { c ->
+            return XmaEncoder.encodeToFit(samples, rate, maxBytes, loop) { c ->
                 scope.ensureActive()
                 progress("Codificando a XMA", "Ajustando para que quepa en el hueco original (paso ${c / 3 + 1})", null)
             }
         }
-        return XmaEncoder.encodeForBitrate(samples, rate, kbps) { c ->
+        return XmaEncoder.encodeForBitrate(samples, rate, kbps, loop) { c ->
             scope.ensureActive()
             progress("Codificando a XMA", "Ajustando el peso a $kbps kbps (paso ${c / 3 + 1})", null)
         }
@@ -1511,7 +1528,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun startAwcCreate(uris: List<Uri>) {
         val st = awcState ?: return
         if (uris.isEmpty()) return
-        if (st.awc.isMultiChannel) { message = "Este AWC es multicanal: por ahora el creador solo funciona con AWC de pistas sueltas."; return }
+        if (st.awc.isMultiChannel) { message = "Este AWC es una canción: usa «Cambiar la canción entera»."; return }
         val parts = uris.map { AwcCreatePart(it, ctx.contentResolver.displayName(it)) }.sortedBy { naturalKey(it.name) }
         val tracks = st.awc.tracks
         awcCreate = AwcCreatePlan(tracks, List(tracks.size) { parts.getOrNull(it) }, parts.drop(tracks.size))
@@ -1541,7 +1558,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (pcm.samples.isEmpty()) throw UserMessage("${part.name} no tiene audio")
                     // Misma frecuencia exacta que la pista original (el juego usa valores raros como 24015 Hz).
                     val rate = t.sampleRate.coerceIn(8000, 48000)
-                    XmaEncoder.encodeForBitrate(PcmTools.resample(pcm.samples, pcm.sampleRate, rate), rate, 64) { scope.ensureActive() }
+                    XmaEncoder.encodeForBitrate(PcmTools.resample(pcm.samples, pcm.sampleRate, rate), rate, 64, rw.isLoop(t.id)) { scope.ensureActive() }
                 }
                 rw.replaceTrack(t.id, xma)
                 changed++
@@ -1551,7 +1568,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             // Comprobación: el AWC nuevo se vuelve a leer y debe tener las mismas pistas.
             val check = AwcFile(com.libertyv.core.io.ByteArraySource(bytes), st.platform)
             if (check.tracks.size != plan.tracks.size) throw UserMessage("El AWC creado no se pudo comprobar (salen ${check.tracks.size} pistas en vez de ${plan.tracks.size}).")
-            val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: ábrelo desde el RPF para crear el nuevo.")
+            if (st.editing) {
+                showEdited(bytes, st)
+                withContext(Dispatchers.Main) { message = "$changed de ${plan.tracks.size} pistas con tu audio. Falta «Guardar AWC…»." }
+                return@runTask
+            }
+            val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: ábrelo con «Editar AWC ya existente».")
             val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
             val dir = entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
             val out = File.createTempFile("awc_new", ".awc", importDir)
@@ -1571,16 +1593,30 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Mete el audio ya en XMA dentro de la pista y del RPF. */
+    /** Mete el audio ya en XMA dentro de la pista. */
     private suspend fun finishReplace(track: AwcTrack, xma: XmaStream, detail: String) {
         val st = awcState ?: throw UserMessage("El AWC se cerró antes de terminar")
-        val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
-        val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: solo se puede escuchar y exportar.")
-        val dir = entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
         val rw = AwcRewriter(st.tempFile.readBytes())
         rw.replaceTrack(track.id, xma)
+        commitAwc(st, rw.build(), "Pista ${st.names[track.id] ?: track.id} reemplazada: %.1f s, %s.".format(xma.playSamples.toDouble() / xma.sampleRate, detail))
+    }
+
+    /** Pone el AWC cambiado en su sitio: dentro del RPF, o en la edición abierta si es un AWC suelto. */
+    private suspend fun commitAwc(st: AwcState, bytes: ByteArray, done: String) {
+        val check = try { AwcFile(com.libertyv.core.io.ByteArraySource(bytes), st.platform) } catch (e: Exception) {
+            throw UserMessage("El AWC nuevo no se pudo comprobar: ${e.message}. No se cambió nada.")
+        }
+        if (check.tracks.map { it.id }.toSet() != st.awc.tracks.map { it.id }.toSet()) throw UserMessage("El AWC nuevo no tiene las mismas pistas. No se cambió nada.")
+        if (st.editing) {
+            showEdited(bytes, st)
+            withContext(Dispatchers.Main) { message = "$done\n\nPuedes escucharla y seguir cambiando. Cuando acabes, toca «Guardar AWC…»." }
+            return
+        }
+        val a = current?.archive ?: throw UserMessage("El RPF se cerró antes de terminar")
+        val entry = st.entry ?: throw UserMessage("Este AWC está fuera de un RPF: ábrelo con «Editar AWC ya existente».")
+        val dir = entry.parent ?: throw UserMessage("No se encuentra la carpeta del AWC")
         val out = File.createTempFile("awc_new", ".awc", importDir)
-        out.writeBytes(rw.build())
+        out.writeBytes(bytes)
         withContext(Dispatchers.Main) {
             try {
                 val compress = (entry as? RpfRegularFile)?.isCompressed
@@ -1590,13 +1626,212 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val plan = a.inPlacePlan()
                 val fast = if (plan.changes != null) "Cabe en el hueco original: al guardar solo se escribirá ese AWC (rápido, el resto del RPF no se toca).\n\n"
                 else "No se podrá guardar en el sitio (${plan.reason}); al guardar se reescribirá el RPF entero.\n\n"
-                message = "Pista ${track.id} reemplazada: %.1f s, %s. Recuerda guardar el RPF.\n\n".format(
-                    xma.frames * 512.0 / xma.sampleRate, detail,
-                ) + fast + "Aviso: el audio se comprobó con el decodificador de FFmpeg, pero no con una consola real. " +
-                    "Guarda siempre una copia antes de probarlo."
+                message = "$done Recuerda guardar el RPF.\n\n" + fast + "Aviso: el audio se comprobó con el decodificador de FFmpeg, " +
+                    "pero no con una consola real. Guarda siempre una copia antes de probarlo."
             } catch (e: Exception) {
                 out.delete()
                 message = e.message
+            }
+        }
+    }
+
+    // ---------- editar un AWC suelto o crearlo desde cero (sin RPF) ----------
+
+    /** Deja [bytes] abierto en la ventana de edición, en lugar de [from] (o como AWC nuevo con [name]). */
+    private suspend fun showEdited(bytes: ByteArray, from: AwcState?, name: String = from!!.name, names: Map<Int, String> = from?.names ?: emptyMap()) {
+        val tmp = File.createTempFile("awc_edit", ".awc", ctx.cacheDir)
+        val src = try {
+            tmp.writeBytes(bytes)
+            fileDataSource(tmp)
+        } catch (e: Exception) { tmp.delete(); throw e }
+        val awc = try { AwcFile(src, ConsolePlatform.XBOX360) } catch (e: Exception) {
+            src.close(); tmp.delete()
+            throw UserMessage("El AWC nuevo no se pudo comprobar: ${e.message}")
+        }
+        withContext(Dispatchers.Main) {
+            closeAwc()
+            awcState = AwcState(null, name, awc, ConsolePlatform.XBOX360, src, tmp, editing = true, dirty = true, names = names)
+        }
+    }
+
+    /** Guarda el AWC que se está editando en el archivo elegido. */
+    fun saveAwc(uri: Uri?) {
+        val st = awcState ?: return
+        if (uri == null) return
+        runTask("Guardando el AWC") {
+            val size = st.tempFile.length()
+            val out = runCatching { ctx.contentResolver.openOutputStream(uri, "wt") }.getOrNull() ?: ctx.contentResolver.openOutputStream(uri)
+            out?.use { o -> st.tempFile.inputStream().use { it.copyTo(o) } } ?: throw UserMessage("No se pudo escribir el archivo")
+            // Se lee de vuelta: si no quedó igual, mejor saberlo ahora que en la consola.
+            val same = ctx.contentResolver.openInputStream(uri)?.use { i -> sameContent(i.buffered(), st.tempFile.inputStream().buffered()) } ?: false
+            if (!same) throw UserMessage("El archivo guardado no quedó igual (¿falta espacio?). Vuelve a guardarlo en otro sitio.")
+            withContext(Dispatchers.Main) {
+                if (awcState === st) {
+                    awcState = AwcState(st.entry, st.name, st.awc, st.platform, st.source, st.tempFile, st.editing, dirty = false, names = st.names)
+                }
+                message = "AWC guardado (${formatSize(size)}) y comprobado.\n\nPara usarlo en el juego, reemplaza con él el AWC original dentro de su RPF."
+            }
+        }
+    }
+
+    private fun sameContent(a: java.io.InputStream, b: java.io.InputStream): Boolean = a.use { b.use {
+        while (true) { val x = a.read(); if (x != b.read()) return false; if (x < 0) return true }
+        @Suppress("UNREACHABLE_CODE") false
+    } }
+
+    /** Cierra la ventana del AWC; si hay cambios sin guardar, pregunta antes. */
+    fun requestCloseAwc() {
+        val st = awcState ?: return
+        if (!st.dirty) { closeAwc(); return }
+        confirm = ConfirmRequest("Cerrar sin guardar", "«${st.name}» tiene cambios sin guardar. Si lo cierras se pierden.", "Cerrar sin guardar") { closeAwc() }
+    }
+
+    /** Canción para la que se está eligiendo el audio: el canal, o -1 si es la canción entera. */
+    var awcPendingSong: Int? = null
+
+    /** Comprueba que la canción se puede cambiar y deja apuntado qué canal ([track] null = entera). */
+    fun prepareSong(track: AwcTrack?): Boolean {
+        val st = awcState ?: return false
+        if (st.platform != ConsolePlatform.XBOX360) {
+            message = "El reemplazo de audio solo está hecho para Xbox 360 (XMA)."
+            return false
+        }
+        awcPendingSong = if (track == null) -1 else st.awc.tracks.indexOf(track)
+        return true
+    }
+
+    private val codecThreads get() = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+
+    /** Los canales de [pcm] para la canción: el suyo si lo hay; si el archivo es mono, el mismo para todos. */
+    private fun songChannel(pcm: PcmShorts, k: Int, channels: Int, rate: Int, check: () -> Unit): AwcSong.Audio {
+        val which = when {
+            pcm.channels == 1 -> 0
+            channels == 1 -> null                     // canción mono: la mezcla
+            pcm.channels == 2 -> k % 2
+            else -> k.takeIf { pcm.channels == channels } // 5.1 y similares: la mezcla en todos
+        }
+        return AwcSong.Audio(PcmTools.channel(pcm, which, rate, check))
+    }
+
+    private fun replaceSong(channel: Int, uri: Uri) {
+        val st = awcState ?: return
+        runTask("Cambiando la canción") {
+            val scope = coroutineContext
+            val check = { scope.ensureActive() }
+            val t = try { AwcSong.Template(st.tempFile.readBytes()) } catch (e: IllegalArgumentException) { throw UserMessage(e.message ?: "No se pudo leer la canción") }
+            val n = t.channelIds.size
+            progress("Leyendo audio", ctx.contentResolver.displayName(uri), null)
+            val pcm = AudioFileDecoder.decodeChannels(ctx, uri, check)
+            if (pcm.frames == 0) throw UserMessage("El archivo no tiene audio.")
+            progress("Ajustando la frecuencia", "${pcm.sampleRate} Hz → ${t.rate} Hz", null)
+            val audio = List(n) { k ->
+                if (channel < 0 || channel == k) songChannel(pcm, k, n, t.rate, check)
+                else {
+                    val track = st.awc.tracks.first { it.id == t.channelIds[k] }
+                    val old = ShortArray(track.sampleCount.toInt())
+                    var p = 0
+                    AwcDecoding.decodeTrack(track, st.platform, NativeAudio.factory, { s, o, l -> s.copyInto(old, p, o, o + l); p += l }, check)
+                    AwcSong.Audio(old)
+                }
+            }
+            // Si solo cambia un canal, la canción dura lo mismo que antes.
+            val length = if (channel < 0) audio.maxOf { it.size } else t.samples
+            val res = AwcSong.rebuild(t, audio, length, threads = codecThreads) { b, all ->
+                scope.ensureActive()
+                progress("Armando la canción", "Bloque ${b + 1} de $all", b.toFloat() / all)
+            }
+            val what = if (channel < 0) "Canción cambiada" else "Canal ${channel + 1} cambiado"
+            commitAwc(st, res.bytes, "$what: ${minutes(length.toDouble() / t.rate)}, ${formatSize(res.bytes.size.toLong())}.")
+        }
+    }
+
+    private fun minutes(seconds: Double): String = "%d:%02d".format(seconds.toInt() / 60, seconds.toInt() % 60)
+
+    /** Pregunta «¿canción o efectos?» abierta. */
+    var awcNewAsk by mutableStateOf(false)
+
+    class NewSong(val uri: Uri, val fileName: String)
+    var newSong by mutableStateOf<NewSong?>(null)
+
+    fun songPickedForNew(uri: Uri?) {
+        if (uri != null) newSong = NewSong(uri, ctx.contentResolver.displayName(uri))
+    }
+
+    /** Nombre como los del juego: minúsculas, sin tildes y con guiones bajos. */
+    fun gameName(file: String): String = java.text.Normalizer.normalize(file.substringBeforeLast('.').lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), "_").trim('_').ifEmpty { "audio" }
+
+    fun createSong(nameIn: String) {
+        val req = newSong ?: return
+        newSong = null
+        val name = nameIn.trim().lowercase().removeSuffix(".awc")
+        runTask("Creando la canción") {
+            val scope = coroutineContext
+            val check = { scope.ensureActive() }
+            progress("Leyendo audio", req.fileName, null)
+            val pcm = AudioFileDecoder.decodeChannels(ctx, req.uri, check)
+            if (pcm.frames == 0) throw UserMessage("El archivo no tiene audio.")
+            progress("Ajustando la frecuencia", "${pcm.sampleRate} Hz → ${AwcSong.DEFAULT_RATE} Hz", null)
+            val left = songChannel(pcm, 0, 2, AwcSong.DEFAULT_RATE, check)
+            val right = songChannel(pcm, 1, 2, AwcSong.DEFAULT_RATE, check)
+            val res = AwcSong.create(name, left, right, threads = codecThreads) { b, all ->
+                scope.ensureActive()
+                progress("Armando la canción", "Bloque ${b + 1} de $all", b.toFloat() / all)
+            }
+            val names = listOf("_left", "_right").associate { com.libertyv.core.audio.AwcStreamWriter.idOf(name + it) to name + it }
+            showEdited(res.bytes, null, "$name.awc", names)
+            withContext(Dispatchers.Main) {
+                message = "Canción creada: ${minutes(res.samples.toDouble() / AwcSong.DEFAULT_RATE)}, ${formatSize(res.bytes.size.toLong())}.\n\n" +
+                    "Escúchala si quieres y toca «Guardar AWC…»."
+            }
+        }
+    }
+
+    /** Una pista del AWC nuevo: el audio, su nombre en el juego y si se repite sin parar. */
+    class NewTrack(val uri: Uri, val fileName: String, name: String) {
+        var name by mutableStateOf(name)
+        var loop by mutableStateOf(false)
+    }
+
+    /** Pistas del AWC de efectos que se está preparando; null = no se está creando ninguno. */
+    var newTracks by mutableStateOf<List<NewTrack>?>(null)
+
+    fun tracksPickedForNew(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val add = uris.map { u -> ctx.contentResolver.displayName(u).let { NewTrack(u, it, gameName(it)) } }.sortedBy { naturalKey(it.fileName) }
+        newTracks = (newTracks ?: emptyList()) + add
+    }
+
+    fun createLoose(fileIn: String, rate: Int, kbps: Int) {
+        val list = newTracks ?: return
+        val ids = list.map { AwcBuilder.parseId(it.name) }
+        val bad = ids.indexOf(null)
+        if (bad >= 0) { message = "La pista ${bad + 1} (${list[bad].fileName}) no tiene un nombre válido."; return }
+        val twin = ids.indices.firstOrNull { ids.indexOf(ids[it]) != it }
+        if (twin != null) { message = "Hay dos pistas llamadas «${list[twin].name}». Cada una necesita un nombre distinto."; return }
+        val file = fileIn.trim().lowercase().removeSuffix(".awc") + ".awc"
+        runTask("Creando el AWC") {
+            val scope = coroutineContext
+            val tracks = list.mapIndexed { i, t ->
+                progress("Pista ${i + 1} de ${list.size}", t.fileName, i.toFloat() / list.size)
+                val xma = if (t.fileName.endsWith(".xma", true)) {
+                    val bytes = ctx.contentResolver.openInputStream(t.uri)?.use { it.readBytes() } ?: throw UserMessage("No se pudo leer ${t.fileName}")
+                    try { com.libertyv.core.audio.XmaRiff.read(bytes) } catch (e: IllegalArgumentException) { throw UserMessage("${t.fileName}: ${e.message}") }
+                } else {
+                    val pcm = AudioFileDecoder.decodeChannels(ctx, t.uri) { scope.ensureActive() }
+                    if (pcm.frames == 0) throw UserMessage("${t.fileName} no tiene audio.")
+                    val x = PcmTools.channel(pcm, null, rate) { scope.ensureActive() }
+                    try {
+                        XmaEncoder.encodeForBitrate(DoubleArray(x.size) { x[it].toDouble() }, rate, kbps, t.loop) { scope.ensureActive() }
+                    } catch (e: IllegalArgumentException) { throw UserMessage("${t.fileName}: ${e.message}") }
+                }
+                AwcBuilder.Track(ids[i]!!, xma, t.loop)
+            }
+            val bytes = try { AwcBuilder.build(tracks) } catch (e: IllegalArgumentException) { throw UserMessage(e.message ?: "No se pudo crear el AWC") }
+            showEdited(bytes, null, file, list.indices.associate { ids[it]!! to list[it].name.trim() })
+            withContext(Dispatchers.Main) {
+                newTracks = null
+                message = "AWC creado con ${tracks.size} pista(s), ${formatSize(bytes.size.toLong())}.\n\nEscúchalas si quieres y toca «Guardar AWC…»."
             }
         }
     }
@@ -1674,7 +1909,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Abre un .awc suelto (fuera de un RPF) para escucharlo y exportarlo a WAV. */
-    fun openAwcFile(uri: Uri?) {
+    fun openAwcFile(uri: Uri?, editing: Boolean = false) {
         if (uri == null) return
         runTask("Abriendo audio") {
             val name = ctx.contentResolver.displayName(uri)
@@ -1685,10 +1920,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val head = ByteArray(4)
             tmp.inputStream().use { it.read(head) }
             val platform = if (String(head, Charsets.ISO_8859_1) == "TADA") ConsolePlatform.XBOX360 else ConsolePlatform.PS3
+            if (editing && platform != ConsolePlatform.XBOX360) throw UserMessage("Ese AWC no es de Xbox 360: solo se puede escuchar, con «AWC suelto → WAV».")
             val src = fileDataSource(tmp)
             try {
                 val awc = AwcFile(src, platform)
-                withContext(Dispatchers.Main) { awcState = AwcState(null, name, awc, platform, src, tmp) }
+                withContext(Dispatchers.Main) { awcState = AwcState(null, name, awc, platform, src, tmp, editing = editing) }
             } catch (e: Throwable) {
                 src.close()
                 throw UserMessage("No se pudo leer el AWC: ${e.message}")

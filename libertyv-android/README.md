@@ -13,6 +13,8 @@ programa de Windows (.NET con ventanas WinForms y DLL nativas) que no puede func
 - Exportar un archivo o una carpeta entera (descifrado y descomprimido).
 - Recursos (`.xft`, `.xtd`, `.xsc`, `.cft`…) en tres modos, como el original: RSC7, SYS + GFX o tal cual.
 - Audio `.awc`: escuchar las pistas y exportarlas a `.wav`.
+- «Editar AWC ya existente»: cambiar las pistas (o la canción) de un `.awc` suelto de Xbox 360 y guardarlo, sin abrir un RPF.
+- «Crear AWC desde cero»: una canción de radio en estéreo (`AwcSong`) o un AWC de efectos con varias pistas (`AwcBuilder`).
 - Ver el contenido de un archivo (texto o hexadecimal).
 
 ## Fase 2: editar y guardar
