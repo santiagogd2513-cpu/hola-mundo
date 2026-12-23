@@ -60,7 +60,7 @@ def encode(sizes, keep_hi=0):
     return None
 
 
-def pack(blobs, page_list=None):
+def pack(blobs, page_list=None, max_pages=None):
     """Empaca bloques (bytes) en páginas. Devuelve (offsets, page_list).
 
     Con page_list fija se usa esa (para reproducir un archivo original).
@@ -106,7 +106,7 @@ def pack(blobs, page_list=None):
         # páginas de mayor a menor (orden estable)
         idx = sorted(range(len(sizes)), key=lambda p: -sizes[p])
         pl = [sizes[p] for p in idx]
-        if encode(pl) is None:
+        if encode(pl) is None or (max_pages is not None and len(pl) > max_pages):
             continue
         starts = {}
         acc = 0

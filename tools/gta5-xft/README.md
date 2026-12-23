@@ -8,6 +8,7 @@ No trae archivos de Rockstar ni modelos: tú pones el `.xft` donante y tu `.glb`
 | `xftw.py` | Lee y reescribe un `.xft`/`.xdr` (RSC7 v160). La parte de estructuras no se mueve; la parte gráfica (vértices e índices) se rearma completa, empacada como RAGE (de mayor a menor, primera página donde quepa). |
 | `glb2xft.py` | `.glb` → `.xft` usando un donante: piezas a huesos por nombre, materiales a shaders, huesos movidos a los pivotes del `.glb`, cajas recalculadas. |
 | `xft_lector.py` | Lector viejo e independiente (sirve para comprobar lo que escribe `xftw.py`). |
+| `xtd2.py`, `xtd.py` | Lee y reescribe texturas `.xtd`: cambia una textura por una imagen propia, con sus niveles (mips). |
 | `render.py` | Dibuja un `.xft` de lado, arriba y frente, leído con el lector viejo. |
 
 ```
@@ -29,5 +30,8 @@ python3 -I render.py salida.xft vistas.png
   `+0x18` matrices inversas (posición total negativa), `+0x1C` matrices locales.
 
 ## Estado
-- Comprobado: rearmar `adder.xft` y `adder_hi.xft` sale idéntico byte a byte; el Siesta convertido se lee bien con el lector viejo.
-- **Sin probar en consola.** Falta: colisión (física) con la forma nueva, ruedas propias, texturas (`.xtd`), meterlo en `vehicles.rpf`.
+- Comprobado: rearmar `adder`, `adder_hi`, `titan` e `infernus` dejando cada bloque en su sitio sale idéntico byte a byte; con el empacado propio, las mallas se releen iguales.
+- El conversor ya hace colisión a la medida (`collision_fit`, `targets`), rueda propia (`own_wheel`),
+  textura propia por atlas (`atlas`) y LOD de lejos (`lod_cell`).
+- Tras perder la copia de trabajo se reescribieron `xtd.py`, `find_composites` y parte de `put_own_wheel`;
+  un avión de prueba sale con los mismos tamaños y medidas que con la versión anterior.
