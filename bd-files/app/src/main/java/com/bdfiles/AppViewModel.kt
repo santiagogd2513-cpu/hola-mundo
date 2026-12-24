@@ -576,11 +576,43 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 tab.items.clear()
                 tab.items.addAll(visible(items))
                 tab.title = if (tab.path == "/") source(tab.sourceId).title else nameOf(tab.path)
+                askStrayBackups(items)
             }.onFailure { e ->
                 tab.items.clear()
                 tab.error = e.message ?: e.javaClass.simpleName
             }
             saveTabs()
+        }
+    }
+
+    /** Copias viejas por las que ya se preguntó (una vez cada vez que se abre la app). */
+    private val straysAsked = HashSet<String>()
+
+    /** Si al lado de un paquete de Xbox 360 hay una copia «.copia», la consola puede cargar esa: ofrece llevársela. */
+    private fun askStrayBackups(items: List<FileItem>) {
+        val candidates = items.filter { isLocalFile(it) && ".copia" in it.name && it.path !in straysAsked }
+        if (candidates.isEmpty()) return
+        viewModelScope.launch {
+            val strays = withContext(Dispatchers.IO) {
+                com.bdfiles.core.Backups.strays(items.filter { isLocalFile(it) }.map { File(it.path) }).filter { it.path !in straysAsked }
+            }
+            if (strays.isEmpty() || confirm != null) return@launch
+            straysAsked.addAll(strays.map { it.path })
+            confirm = ConfirmRequest(
+                title = "Hay una copia al lado del paquete",
+                text = strays.joinToString("\n") { "• ${it.name}" } + "\n\nLa consola no mira cómo termina el nombre y puede " +
+                    "cargar esta copia en vez del paquete bueno. ¿La llevo a “${com.bdfiles.core.Backups.FOLDER}”? No se borra nada.",
+                confirmLabel = "Mover",
+                onConfirm = {
+                    runTask("Mover copias de paquetes") {
+                        val failed = strays.filter { com.bdfiles.core.Backups.moveStray(it) == null }
+                        withContext(Dispatchers.Main + NonCancellable) {
+                            message = if (failed.isEmpty()) "Listo: la copia quedó en “${com.bdfiles.core.Backups.FOLDER}”."
+                            else "No se pudo mover ${failed.joinToString { it.name }}. Muévela a mano a otra carpeta."
+                        }
+                    }
+                },
+            )
         }
     }
 
@@ -1392,7 +1424,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val title = "${if (clip.isMove) "Mover" else "Copiar"} $what a «${nameOf(dest)}»"
         clip.running = true
         runTask(title, lockOn = listOf(clip.sourceId, tab.sourceId), onFinish = { clip.running = false }) {
-            val r = operations().copy(
+            com.bdfiles.core.Backups.last = null
+            val copied = operations().copy(
                 from = source(clip.sourceId),
                 items = clip.items,
                 to = source(tab.sourceId),
@@ -1400,6 +1433,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 move = clip.isMove,
                 // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
                 conflict = conflict,
+            )
+            // Si se cambió un paquete de Xbox 360, se dice dónde quedó el de antes.
+            val backup = com.bdfiles.core.Backups.last?.takeIf { (source(tab.sourceId) as? ArchiveSource)?.isXboxPackage == true }
+            val r = if (backup == null) copied else OpResult(
+                copied.title,
+                copied.detail + "\nEl paquete anterior quedó guardado en “${com.bdfiles.core.Backups.shortPath(backup)}”.",
+                copied.errors,
             )
             withContext(Dispatchers.Main + NonCancellable) {
                 if (clip.isMove) {
@@ -1421,7 +1461,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 title = "¿Borrar del paquete?",
                 text = "Vas a quitar ${if (items.size == 1) "“${items[0].name}”" else "${items.size} elementos"} " +
                     "de un paquete de Xbox 360. Un paquete no deja volver a meter lo que se quita, y la consola puede " +
-                    "no arrancarlo si le falta algo. Se guarda una copia del original con la terminación .copia.",
+                    "no arrancarlo si le falta algo. El original se guarda en “${com.bdfiles.core.Backups.FOLDER}”.",
                 confirmLabel = "Borrar",
                 danger = true,
                 onConfirm = { deleteRequest = DeleteRequest(items, canUseTrash = false) },

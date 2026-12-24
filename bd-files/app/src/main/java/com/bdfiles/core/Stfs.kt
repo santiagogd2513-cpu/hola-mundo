@@ -760,8 +760,8 @@ object StfsOps {
 
     /**
      * Monta un paquete nuevo a partir de [file] (con [change]), lo comprueba y solo entonces
-     * lo pone en lugar del original. El original se guarda como «.copia»; con [backupOnce]
-     * solo la primera vez (así no se acumulan copias si se hacen varios cambios seguidos).
+     * lo pone en lugar del original. El original se guarda en la carpeta de copias (ver [Backups]).
+     * Fuera de las memorias del celular se queda al lado como «.copia»; con [backupOnce], solo la primera vez.
      */
     private fun swapIn(
         file: File,
@@ -777,6 +777,15 @@ object StfsOps {
         if (problems.isNotEmpty()) {
             newFile.delete()
             throw UserError("El paquete nuevo salió mal y se descartó: ${problems.first()}")
+        }
+        Backups.last = null
+        val stored = Backups.store(file)
+        if (stored != null) {
+            if (!newFile.renameTo(file)) {
+                stored.renameTo(file)
+                throw UserError("No se pudo poner el paquete nuevo en su sitio. El original sigue como estaba.")
+            }
+            return result to stored
         }
         val existingBackup = File(file.parentFile, file.name + ".copia")
         if (backupOnce && existingBackup.exists()) {
@@ -800,7 +809,7 @@ object StfsOps {
 
     /**
      * Cambia el archivo [entryPath] del paquete por [replacement].
-     * El paquete original se queda con el nombre «.copia» por si algo sale mal.
+     * El paquete original se queda guardado como copia por si algo sale mal.
      */
     fun replace(
         file: File,
@@ -819,7 +828,7 @@ object StfsOps {
         return OpResult(
             "Archivo reemplazado",
             "“${clean.substringAfterLast('/')}” se cambió dentro de “${file.name}”.\n" +
-                "El paquete anterior quedó guardado como “${backup?.name}”.",
+                "El paquete anterior quedó guardado en “${backup?.let { Backups.shortPath(it) }}”.",
             result.errors,
         )
     }
