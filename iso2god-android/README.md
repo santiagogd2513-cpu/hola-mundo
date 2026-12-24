@@ -1,0 +1,29 @@
+# ISO 2 GOD (Android)
+
+App para el celular que trabaja con ISOs de juegos de Xbox 360.
+
+**Paso 1 (v0.1):** abrir una ISO (disco completo XGD2/XGD3 o ISO reconstruida), mostrar el Title ID, Media ID,
+versión y número de disco que trae el `default.xex`, listar todos los archivos y extraerlos a una carpeta (cada
+archivo se comprueba: tiene que quedar con su tamaño exacto).
+
+**Paso 2 (pendiente):** convertir a Games on Demand (GOD) para instalar en la consola con Aurora.
+
+El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado y comprimido.
+
+## Novedades de la 0.2
+
+- **ISO → GOD**: después de abrir la ISO, «Convertir a GOD…» crea `<TitleID>/00007000/<MediaID>` y
+  `<MediaID>.data/Data0000…` en la carpeta que elijas (como Iso2God de PC). Se copia la carpeta del Title ID a
+  `Content/0000000000000000/` del disco de la consola.
+- **Carpeta → ISO**: eliges la carpeta del juego (la del default.xex) y arma una ISO reconstruida (XISO), la que
+  aceptan los emuladores, FSD y Aurora. Al final la vuelve a abrir para comprobarla.
+- **GOD → ISO**: eliges la carpeta del juego GOD, junta los trozos Data, comprueba el SHA-1 de cada bloque y saca
+  una ISO reconstruida.
+- La ISO que sale no es copia exacta del disco: no lleva la parte de video ni la protección del disco.
+
+## Novedades de la 0.3
+
+- **Carpeta → GOD**: en «Carpeta → ISO», si la carpeta tiene default.xex, sale «Convertir a GOD…». Va directo de
+  los archivos al GOD, sin armar la ISO en el celular (no hace falta espacio para la ISO).
+- Icono de información (la «i», arriba a la derecha): versión, número de compilación, autor original de Iso2God
+  (KrK e InsaneNutter, Iso2God para PC) y la adaptación hecha por Santiago.

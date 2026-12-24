@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SSetupData>
+  <device>dlc_lszombi</device>
+  <content>
+    <name>lszombi</name>
+    <datfile>content.xml</datfile>
+    <contentchangesets>
+      <Item>LSZOMBI_AUTOGEN</Item>
+    </contentchangesets>
+  </content>
+</SSetupData>
