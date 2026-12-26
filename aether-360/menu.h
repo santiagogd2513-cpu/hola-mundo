@@ -803,6 +803,13 @@ static void box(float x, float y, float w, float h, unsigned r, unsigned g, unsi
     CALL(RECT, bits(x), bits(y), bits(w), bits(h), r, g, b, a, 0);
 }
 
+// Un cuadrito de ese color, con borde para que los oscuros no se pierdan en el fondo.
+static void swatch(float x, float y, uint32_t rgb)
+{
+    box(x, y, .0135f, .024f, 210, 214, 224, 255);
+    box(x, y, .0113f, .020f, rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255, 255);
+}
+
 static void caption_color(float x, float y, float size, const char *text,
                           unsigned r, unsigned g, unsigned b)
 {
@@ -906,6 +913,7 @@ static void draw_menu(uint32_t elapsed)
     static const float row_y[] = {.262f,.311f,.360f,.409f,.458f,.507f};
     static const float center[] = {.12f,.18f,.215f,.23f};
     static const float left[] = {-.043f,.017f,.052f,.067f};
+    static const float swatch_x[] = {-.036f,.024f,.059f,.074f}, paint_x[] = {-.024f,.036f,.071f,.086f};  // left + .007 y + .019
     static const float right[] = {.196f,.256f,.291f,.306f};
     static const float rail[] = {-.055f,.005f,.040f,.055f};
     unsigned slide = elapsed < 160 ? elapsed / 40 : 3;
@@ -927,6 +935,7 @@ static void draw_menu(uint32_t elapsed)
         }
         const char *label = NULL, *value = NULL;
         char digits[14];
+        float label_x = left[slide];
         switch (menu.page) {
         case HOME: label = home[i]; break;
         case PLAYER:
@@ -1037,6 +1046,8 @@ static void draw_menu(uint32_t elapsed)
         case PAINTS:
             label = paint_row_label(i);
             value = paint_groups[paints[i].group];
+            swatch(swatch_x[slide], row_y[slot], paint_rgb[paints[i].color]);  // V2.20
+            label_x = paint_x[slide];
             break;
         case LOCURAS:  // V2.16
             label = locuras_rows[i];
@@ -1091,10 +1102,10 @@ static void draw_menu(uint32_t elapsed)
             break;
         }
         if (i == menu.row) {
-            selected_caption(left[slide], y[slot], .37f, label, elapsed);
+            selected_caption(label_x, y[slot], .37f, label, elapsed);
             if (value) selected_caption(right[slide], y[slot], .34f, value, elapsed);
         } else {
-            caption(left[slide], y[slot], .37f, label, false);
+            caption(label_x, y[slot], .37f, label, false);
             if (value) caption(right[slide], y[slot], .34f, value, true);
         }
     }

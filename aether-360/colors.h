@@ -4,7 +4,7 @@
  * el perlado que el taller le pone a esa pintura, que es lo que distingue una metalizada de una clásica del mismo color.
  */
 
-enum { PAINT_COLORS = 157 };  // del 0 al 156
+enum { PAINT_COLORS = 158 };  // del 0 al 157
 static const char *const paint_names[PAINT_COLORS] = {
     "Negro", "Grafito", "Acero negro", "Plata oscuro", "Plata", "Plata azulado",
     "Acero laminado", "Plata sombra", "Plata piedra", "Plata medianoche", "Hierro fundido", "Antracita",
@@ -32,7 +32,26 @@ static const char *const paint_names[PAINT_COLORS] = {
     "Naranja vivo", "Verde puro", "Azul puro", "Azul medianoche", "Morado noche", "Rojo vino",
     "Verde cazador", "Morado vivo", "Morado noche", "Negro grafito", "Morado", "Morado noche",
     "Rojo lava", "Verde bosque", "Verde oliva", "Café tierra", "Arena del desierto", "Verde follaje",
-    "Aleación (rines)",
+    "Aleación (rines)", "Azul Epsilon",
+};
+// Para el cuadrito de cada fila.
+static const uint32_t paint_rgb[PAINT_COLORS] = {
+    0x080808, 0x0f0f0f, 0x1c1e21, 0x292c2e, 0x5a5e66, 0x777c87, 0x515459, 0x323b47, 0x333333, 0x1f2226,
+    0x23292e, 0x121110, 0x050505, 0x121212, 0x2f3233, 0x080808, 0x121212, 0x202224, 0x575961, 0x23292e,
+    0x323b47, 0x0f1012, 0x212121, 0x5b5d5e, 0x888a99, 0x697187, 0x3b4654, 0x690000, 0x8a0b00, 0x6b0000,
+    0x611009, 0x4a0a0a, 0x470e0e, 0x380c00, 0x26030b, 0x630012, 0x802800, 0x6e4f2d, 0xbd4800, 0x780000,
+    0x360000, 0xab3f00, 0xde7e00, 0x520000, 0x8c0404, 0x4a1000, 0x592525, 0x754231, 0x210804, 0x001207,
+    0x001a0b, 0x00211e, 0x1f261e, 0x003805, 0x0b4145, 0x418503, 0x0f1f15, 0x023613, 0x162419, 0x2a3625,
+    0x455c56, 0x000d14, 0x001029, 0x1c2f4f, 0x001b57, 0x3b4e78, 0x272d3b, 0x95b2db, 0x3e627a, 0x1c3140,
+    0x0055c4, 0x1a182e, 0x161629, 0x0e316d, 0x395a83, 0x09142e, 0x0f1021, 0x152a52, 0x324654, 0x152563,
+    0x223ba1, 0x1f1fa1, 0x030e2e, 0x0f1e73, 0x001c32, 0x2a3754, 0x303c5e, 0x3b6796, 0xf5890f, 0xd9a600,
+    0x4a341b, 0xa2a827, 0x568f00, 0x57514b, 0x291b06, 0x262117, 0x120d07, 0x332111, 0x3d3023, 0x5e5343,
+    0x37382b, 0x221918, 0x575036, 0x241309, 0x3b1700, 0x6e6246, 0x998d73, 0xcfc0a5, 0x1f1709, 0x3d311d,
+    0x665847, 0xf0f0f0, 0xb3b9c9, 0x615f55, 0x241e1a, 0x171413, 0x3b372f, 0x3b4045, 0x1a1e21, 0x5e646b,
+    0xc8ccd0, 0xb0b0b0, 0x999999, 0xb56519, 0xc45c33, 0x47783c, 0xba8425, 0x2a77a1, 0x243022, 0x6b5f54,
+    0xc96e34, 0xd9d9d9, 0xf0f0f0, 0x3f4228, 0xffffff, 0xb01259, 0xf69799, 0x8f2f55, 0xc26610, 0x69bd45,
+    0x00aeef, 0x000108, 0x050008, 0x080000, 0x565751, 0x320642, 0x00080f, 0x080808, 0x320642, 0x050008,
+    0x6b0b00, 0x121710, 0x323325, 0x3b352d, 0x706656, 0x2b302b, 0x414347, 0x6690b5,
 };
 static const char *const paint_groups[] = {
     "Metalizado", "Clásico", "Mate", "Metal", "Cromado", "Gastado", "Utilitario", "Otros"
@@ -61,7 +80,7 @@ static const struct { uint8_t color, shine, group; } paints[] = {
     {130,0,5}, {132,0,5}, {133,0,5}, {15,0,6}, {16,0,6}, {17,0,6}, {18,0,6}, {19,0,6}, {20,0,6}, {43,0,6},
     {44,0,6}, {45,0,6}, {56,0,6}, {57,0,6}, {75,0,6}, {76,0,6}, {77,0,6}, {78,0,6}, {79,0,6}, {80,0,6},
     {81,0,6}, {108,0,6}, {109,0,6}, {110,0,6}, {122,0,6}, {127,0,7}, {134,0,7}, {139,0,7}, {140,0,7}, {144,0,7},
-    {156,0,7},
+    {156,0,7}, {157,0,7},
 };
 enum { PAINT_ROWS = sizeof paints / sizeof *paints };
 
