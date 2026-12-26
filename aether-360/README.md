@@ -1,5 +1,12 @@
 # Aether 360
 
+**Novedades de la V2.19: todos los colores del juego.** En «Aparecer vehículo», **Y** sobre un vehículo abre la lista de
+todas las pinturas (metalizadas, clásicas, mates, metales, cromo, gastadas, utilitarias y sueltas: 231 filas, los 157
+colores del juego). El de la vista previa se va pintando al recorrerla. **Izq/der** salta de grupo, **LB/RB** elige qué se
+pinta (todo, principal, secundario, perlado o rines), **A** lo genera así y **B** vuelve al catálogo sin perder el color.
+En el catálogo, LB/RB ya no se queda en los colores de fábrica: después sigue con todos los demás. La misma lista sale en
+Los Santos Customs con **Y** sobre cualquiera de las cuatro filas de pintura. Sin probar en la consola.
+
 **Novedades de la V2.18:** en Vehículos → Trenes hay una opción nueva, **Físicas del juego** (No de fábrica). Con
 **Sí**, RT sube la meta de velocidad y LT la baja (por debajo de 0, reversa); el plugin solo le da al juego esa meta
 (velocidad de crucero) y el tren acelera y frena solo hacia ella, con el handling del juego (el de tu mod de físicas).

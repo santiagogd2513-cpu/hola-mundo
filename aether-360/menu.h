@@ -77,7 +77,7 @@ static bool menu_signatures(bool (*exact_code)(uint32_t, uint32_t))
     return fuel_signatures(exact_code) && v214_signatures(exact_code) && locuras_signatures(exact_code);
 }
 
-enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, GARAGE, TRAINS, LOCURAS };
+enum Page { HOME, PLAYER, WORLD, WEATHER, CLOCK, VEHICLES, CATALOG, SHOP, TRAFFIC, CATEGORIES, MECHANICS, WEAPONS, ARM_LIST, AMMO, TELEPORT, FUEL, DRIVING, PAINTS, GARAGE, TRAINS, LOCURAS };
 enum ClockMode { NORMAL, DAY, NIGHT };
 static const struct { const char *label, *code; } climates[] = {
     {"Clima automático", NULL}, {"Muy soleado", "EXTRASUNNY"}, {"Despejado", "CLEAR"},
@@ -122,8 +122,10 @@ static uint32_t bits(float f)
    interactivo, el motor prendido al bajarse y el limitador rápido (RB + arriba/abajo, que en Camello son las ventanas). */
 static bool camello_on;
 
+#include "colors.h"  // V2.19
 #include "vehicle.h"
 #include "preview.h"
+#include "paint.h"  // V2.19
 #include "gameplay.h"
 #include "travel.h"
 #include "fuel.h"
@@ -155,6 +157,7 @@ static void menu_reset(void)
     // The previous title's entity handles are invalid after a title change.
     for (unsigned i = 0; i < sizeof menu; ++i) ((unsigned char *)&menu)[i] = 0;  // byte a byte: no hay memset
     vehicle_reset();
+    paint_reset();
     __builtin_memset(&preview, 0, sizeof preview);
     for (unsigned i = 0; i < sizeof gameplay; ++i) ((unsigned char *)&gameplay)[i] = 0;
     // V2.0: byte a byte; con el struct más grande, __builtin_memset llamaba a memset (que el plugin no tiene).
@@ -216,7 +219,7 @@ static void player_update(uint32_t time)
 
 static unsigned page_size(void)
 {
-    static const unsigned sizes[] = {6, 15, 4, WEATHER_COUNT, 4, 24, 1, PART_LAST + 1, 7, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3,
+    static const unsigned sizes[] = {6, 15, 4, WEATHER_COUNT, 4, 24, 1, PART_LAST + 1, 7, CATEGORY_COUNT, 6, GROUP_COUNT + 2, 1, 4, PLACE_COUNT, FUEL_ROWS, 3, PAINT_ROWS,
                                      GARAGE_SLOTS + 1, TRAIN_ROWS, LOC_ROWS};
     if (menu.page == CATALOG && vehicles.visible_count) return vehicles.visible_count + 1;  // + «Aparecer montado»
     if (menu.page == ARM_LIST && gameplay.count) return gameplay.count;
@@ -236,6 +239,55 @@ static void help_box(const char *text)
     CALL(HELP_BEGIN, (uintptr_t)"STRING");
     CALL(TEXT_ADD, (uintptr_t)text);
     CALL(HELP_END, 0, 0, 1, UINT32_MAX);
+}
+
+/* V2.19: la lista de colores, desde el catálogo (la vista previa) o desde Los Santos Customs (el que manejas). */
+static void paint_open(bool shop, unsigned part)
+{
+    if (shop) {
+        paint.shop = true;
+        paint.on = false;  // se usa la misma pintura: la del catálogo se olvida
+        if (!paint_read()) return;
+    } else {
+        if (!paint_begin()) return;
+        paint.back = menu.row;
+    }
+    paint.part = (uint8_t)part;
+    paint.repeat_at = 0;
+    page_open(PAINTS);
+    menu.row = paint.row[part];
+}
+
+static void paint_close(void)
+{
+    const bool shop = paint.shop;
+    paint.shop = false;
+    page_open(shop ? SHOP : CATALOG);
+    menu.row = shop ? (paint.part ? paint.part - 1u : 0) : paint.back;
+}
+
+/* Mantener la cruceta sigue bajando, que son muchos. */
+static void paint_input(uint32_t time, uint16_t buttons, uint16_t pressed)
+{
+    enum { CROSS = INPUT_GAMEPAD_DPAD_UP | INPUT_GAMEPAD_DPAD_DOWN | INPUT_GAMEPAD_DPAD_LEFT | INPUT_GAMEPAD_DPAD_RIGHT };
+    int step = pressed & INPUT_GAMEPAD_LEFT_SHOULDER ? -1 : pressed & INPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0;
+    if (step) {
+        paint.part = (uint8_t)wrapped(paint.part, step, PAINT_PARTS);
+        menu.row = paint.row[paint.part];
+        return;
+    }
+    uint16_t cross = pressed & CROSS;
+    if (cross) paint.repeat_at = time + 450;
+    else if ((buttons & CROSS) && paint.repeat_at && (int32_t)(time - paint.repeat_at) >= 0) {
+        cross = buttons & CROSS;
+        paint.repeat_at = time + (cross & (INPUT_GAMEPAD_DPAD_UP | INPUT_GAMEPAD_DPAD_DOWN) ? 90 : 350);
+    }
+    if (!(buttons & CROSS)) paint.repeat_at = 0;
+    if (!cross) return;
+    if (cross & INPUT_GAMEPAD_DPAD_UP) menu.row = wrapped(menu.row, -1, PAINT_ROWS);
+    else if (cross & INPUT_GAMEPAD_DPAD_DOWN) menu.row = wrapped(menu.row, 1, PAINT_ROWS);
+    else menu.row = paint_jump(menu.row, cross & INPUT_GAMEPAD_DPAD_LEFT ? -1 : 1);
+    paint_choose(menu.row);
 }
 
 static void repair_vehicle(void)
@@ -436,6 +488,7 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case TELEPORT: page_open(HOME); menu.row = 3; break;
         case FUEL: page_open(HOME); menu.row = 4; break;
         case DRIVING: page_open(VEHICLES); menu.row = 12; break;
+        case PAINTS: paint_close(); break;
         case GARAGE: page_open(VEHICLES); menu.row = 17; break;
         case TRAINS: page_open(VEHICLES); menu.row = 23; break;
         case LOCURAS: page_open(PLAYER); menu.row = 14; break;
@@ -453,12 +506,13 @@ static void menu_input(uint32_t time, uint16_t buttons)
             menu.x_armed = false;
             if (menu.row < vehicles.visible_count && placement_start()) return;
         }
-        // LB/RB: las combinaciones de color de fábrica de ese modelo, en la vista previa.
-        int step = pressed & INPUT_GAMEPAD_LEFT_SHOULDER ? -1 : pressed & INPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0;
-        if (step && preview.car && preview.colors > 1) {
-            preview.combo = (uint8_t)wrapped(preview.combo, step, preview.colors);
-            CALL(COLOR_COMBO, preview.car, preview.combo);
+        if ((pressed & INPUT_GAMEPAD_Y) && menu.row < vehicles.visible_count) {  // V2.19
+            paint_open(false, PAINT_ALL);
+            return;
         }
+        // LB/RB: los colores de fábrica de ese modelo y después todos los del juego, en la vista previa.
+        int step = pressed & INPUT_GAMEPAD_LEFT_SHOULDER ? -1 : pressed & INPUT_GAMEPAD_RIGHT_SHOULDER ? 1 : 0;
+        if (step && menu.row < vehicles.visible_count) paint_cycle(step);
     }
     if (menu.page == VEHICLES && (menu.row == 3 || menu.row == 4)) {
         // V2.11: X sola, al soltarla (con la cruceta derecha es el atajo de cerrar el menú): teclado numérico.
@@ -478,6 +532,14 @@ static void menu_input(uint32_t time, uint16_t buttons)
             pad_open(PAD_FALL);
             return;
         }
+    }
+    if (menu.page == PAINTS && !(pressed & INPUT_GAMEPAD_A)) {
+        paint_input(time, buttons, pressed);
+        return;
+    }
+    if (menu.page == SHOP && menu.row <= WHEEL_PAINT && (pressed & INPUT_GAMEPAD_Y)) {
+        paint_open(true, PAINT_PRIMARY + menu.row);
+        return;
     }
     unsigned count = page_size();
     if (pressed & INPUT_GAMEPAD_DPAD_UP) menu.row = (menu.row + count - 1) % count;
@@ -632,6 +694,12 @@ static void menu_input(uint32_t time, uint16_t buttons)
         case 23: trains.status = NULL; page_open(TRAINS); break;
         }
         break;
+    case PAINTS: {
+        const bool shop = paint.shop;
+        paint_close();
+        if (shop) break;  // ya quedó pintado
+    }   // sigue: sale con ese color
+    __attribute__((fallthrough));
     case CATALOG:
         if (menu.row >= vehicles.visible_count) {  // última fila
             if (vehicles.visible_count) vehicles.mount = !vehicles.mount;
@@ -818,7 +886,15 @@ static void draw_pad(unsigned slide, uint32_t elapsed)
 
 static void draw_menu(uint32_t elapsed)
 {
-    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Garaje","Trenes","Locuras"};
+    static const char *const paint_hints[2][PAINT_PARTS] = {
+        {"LB/RB: todo el carro   Izq/der: grupo   A: generar", "LB/RB: color principal   Izq/der: grupo   A: generar",
+         "LB/RB: color secundario   Izq/der: grupo   A: generar", "LB/RB: perlado   Izq/der: grupo   A: generar",
+         "LB/RB: rines   Izq/der: grupo   A: generar"},
+        {"LB/RB: todo el carro   Izq/der: grupo   A: listo", "LB/RB: color principal   Izq/der: grupo   A: listo",
+         "LB/RB: color secundario   Izq/der: grupo   A: listo", "LB/RB: perlado   Izq/der: grupo   A: listo",
+         "LB/RB: rines   Izq/der: grupo   A: listo"},
+    };
+    static const char *const titles[] = {"Menú principal","Jugador","Mundo","Climas","Tiempo","Vehículos","Aparecer vehículo","Los Santos Customs","Tráfico","Categorías","Mecánicas","Armas","Elegir arma","Balas","Teletransporte","Gasolina","Conducción","Colores","Garaje","Trenes","Locuras"};
     static const char *const home[] = {"Jugador", "Mundo", "Vehículos", "Teletransporte", "Gasolina", "Mapa satelital"};
     static const char *const player[] = {"Sin caídas físicas", "Invulnerabilidad", "Habilidad especial infinita","Sin policía","Armas",
                                          "Súper puño", "Puño de fuego", "Súper salto", "Altura del salto",
@@ -940,6 +1016,10 @@ static void draw_menu(uint32_t elapsed)
                 break;
             }
             label = catalog_label(i);
+            if (i == menu.row && preview.car && paint_chosen(preview.model)) {
+                value = paint_row_label(paint.row[PAINT_ALL]);
+                break;
+            }
             if (i == menu.row && preview.car && preview.colors > 1) {
                 number(digits, preview.combo + 1u, 1, "");
                 unsigned n = 0;
@@ -954,6 +1034,10 @@ static void draw_menu(uint32_t elapsed)
             }
             break;
         case CATEGORIES: label = categories[i]; break;
+        case PAINTS:
+            label = paint_row_label(i);
+            value = paint_groups[paints[i].group];
+            break;
         case LOCURAS:  // V2.16
             label = locuras_rows[i];
             if (i == LOC_ROW_VOLARE) value = volare_names[loc.volare];
@@ -1022,8 +1106,9 @@ static void draw_menu(uint32_t elapsed)
                        vehicles.car ? "A: abrir las puertas (aviones: abrir o cerrar todas)" : "Ponte al volante para abrir las puertas") :
                        menu.page == CATALOG ? (vehicles.status ? vehicles.status :
                                               menu.row >= vehicles.visible_count ? "A: Sí / No (al generar, quedas al volante)" :
-                                              "Izq/der: página  LB/RB: color  X: colocar  A: generar") :
-                       menu.page == SHOP ? (vehicles.car ? "Izq/der: ajustar   B: volver" : "Ponte al volante para personalizar") :
+                                              "Y: colores  LB/RB: otro color  X: colocar  A: generar") :
+                       menu.page == PAINTS ? paint_hints[paint.shop][paint.part] :
+                       menu.page == SHOP ? (vehicles.car ? (menu.row <= WHEEL_PAINT ? "Y: lista de colores   Izq/der: ajustar" : "Izq/der: ajustar   B: volver") : "Ponte al volante para personalizar") :
                        menu.page == VEHICLES && menu.row == 5 ? "Va al destino del GPS. Freno o volante: tomar control" :
                        menu.page == VEHICLES && menu.row == 7 ? "A: reparar el vehículo" :
                        menu.page == VEHICLES && menu.row == 8 ? "Lo que tengas delante sale disparado" :
@@ -1128,12 +1213,13 @@ static void menu_frame(uint32_t time)
         placement_tick(time, connected ? &state.gamepad : NULL);
         return;
     }
-    if (!menu.open || menu.page != CATALOG) preview_clear();
+    const bool painting = menu.page == PAINTS && !paint.shop;  // la lista de colores sigue con la vista previa
+    if (!menu.open || (menu.page != CATALOG && !painting)) preview_clear();
     if (!menu.open) return;
     CALL(DISABLE_ALL, 0);  // V2.9: con el menú abierto, el juego no recibe nada del mando
     if (menu.page == CATEGORIES || menu.page == CATALOG) catalog_scan();
-    if (menu.page == CATALOG) {
-        uint32_t model = menu.row < vehicles.visible_count ? model_hash(catalog_label(menu.row)) : 0;
+    if (menu.page == CATALOG || painting) {
+        uint32_t model = painting ? paint.model : menu.row < vehicles.visible_count ? model_hash(catalog_label(menu.row)) : 0;
         preview_tick(time, model);
         if (preview.camera) {
             static const uint8_t driving[] = {24, 25, 30, 31, 59, 60, 71, 72};

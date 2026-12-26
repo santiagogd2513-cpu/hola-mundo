@@ -111,6 +111,7 @@ static void stop_autodrive(void)
 }
 
 static void fuel_new_vehicle(uint32_t car);
+static void paint_spawned(uint32_t car, uint32_t model);  // paint.h
 
 /* V2.13: inmortal de verdad. Además de invencible: a prueba de balas, fuego, explosiones, choques y golpes; sin
  * abolladuras, sin piezas que se caigan, sin ruedas que se partan o se doblen, sin explotar ni prenderse el tanque. */
@@ -207,6 +208,7 @@ static void vehicle_tick(uint32_t time)
         vehicles.status = spawned ? "Vehículo generado" : "Busca un sitio con espacio";
         if (spawned) {
             if (vehicles.spawn_combo) CALL(COLOR_COMBO, spawned, vehicles.spawn_combo - 1u);
+            if (!vehicles.garage_slot) paint_spawned(spawned, vehicles.pending_model);  // V2.19
             if (vehicles.garage_slot) garage_apply(spawned, vehicles.garage_slot - 1u);
             if (vehicles.mount || vehicles.garage_slot) CALL(WARP_INTO, ped, spawned, UINT32_MAX);  // -1: el asiento del conductor
             fuel_new_vehicle(spawned);
@@ -269,29 +271,6 @@ static unsigned wrapped(int value, int step, unsigned count)
     return (unsigned)(index < 0 ? index + (int)count : index);
 }
 
-static const char *paint_label(int index)
-{
-    switch (index) {
-    case 0: return "Negro";
-    case 4: return "Plata";
-    case 11: return "Antracita";
-    case 27: return "Rojo";
-    case 28: return "Rojo Torino";
-    case 29: return "Rojo Fórmula";
-    case 38: return "Naranja";
-    case 49: return "Verde oscuro";
-    case 53: return "Verde carreras";
-    case 62: return "Azul oscuro";
-    case 64: return "Azul";
-    case 88: return "Amarillo";
-    case 107: return "Crema";
-    case 111: return "Blanco";
-    case 112: return "Blanco hielo";
-    case 120: return "Cromo";
-    default: return NULL;
-    }
-}
-
 static const char *part_label(unsigned row)
 {
     if (row < EXTRA_FIRST) return shop_names[row];
@@ -306,7 +285,7 @@ static int shop_value(uint32_t car, unsigned row, int *count)
     if (!car) return 0;
     if (row <= WHEEL_PAINT) {
         CALL(row <= SECONDARY ? GET_COLORS : GET_EXTRA_COLORS, car, (uintptr_t)&first, (uintptr_t)&second);
-        *count = 160;
+        *count = PAINT_COLORS;
         return (row & 1u) ? (int)second : (int)first;
     }
     if (row == WHEEL_CLASS) { *count = 8; return CALL(GET_WHEEL_TYPE, car); }

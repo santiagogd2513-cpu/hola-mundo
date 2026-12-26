@@ -48,6 +48,7 @@ static void preview_draw_vehicle(uint32_t model)
     preview.colors = (uint8_t)(colors > 255 ? 255 : colors);
     preview.combo = 0;
     if (preview.colors) CALL(COLOR_COMBO, preview.car, 0);
+    paint_spawned(preview.car, model);  // V2.19: el color que ya se le había elegido
     static const float shots[3][5] = {
         {6, 8, 3, 2, -2}, {11, 15, 6, 4, -4}, {23, 32, 12, 8, -7},
     };
