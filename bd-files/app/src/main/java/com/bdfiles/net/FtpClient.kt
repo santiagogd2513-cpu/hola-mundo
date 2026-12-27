@@ -294,8 +294,21 @@ class FtpClient(
 
     @Synchronized
     private fun command(cmd: String): Reply {
-        sendLine(cmd)
-        return readReply()
+        try {
+            sendLine(cmd)
+            return readReply()
+        } catch (e: java.io.IOException) {
+            dropControl()
+            throw e
+        }
+    }
+
+    /** La conexión se rompió: se suelta para que lo siguiente abra una nueva en vez de seguir con una muerta. */
+    private fun dropControl() {
+        runCatching { control?.close() }
+        control = null
+        reader = null
+        writer = null
     }
 
     private fun requireOk(cmd: String, vararg okCodes: IntRange): Reply {
@@ -310,14 +323,14 @@ class FtpClient(
      * Abre la conexión de datos. Prueba, por orden: pasivo (PASV), pasivo moderno
      * (EPSV) y, si nada funciona, modo activo.
      */
-    private fun openData(transferCommand: String): Pair<Socket, ServerSocket?> {
+    private fun openData(transferCommand: String, offset: Long = 0): Pair<Socket, ServerSocket?> {
         val problems = ArrayList<String>()
 
         if (passive) {
-            passiveSocket("PASV", problems)?.let { return startTransfer(it, null, transferCommand) }
-            passiveSocket("EPSV", problems)?.let { return startTransfer(it, null, transferCommand) }
+            passiveSocket("PASV", problems)?.let { return startTransfer(it, null, transferCommand, offset) }
+            passiveSocket("EPSV", problems)?.let { return startTransfer(it, null, transferCommand, offset) }
         }
-        activeSocket(problems)?.let { (sock, server) -> return startTransfer(sock, server, transferCommand) }
+        activeSocket(problems)?.let { (sock, server) -> return startTransfer(sock, server, transferCommand, offset) }
 
         throw UserError(
             "No se pudo abrir la conexión de datos con el servidor.\n\n" +
@@ -396,7 +409,17 @@ class FtpClient(
         socket: Socket,
         server: ServerSocket?,
         transferCommand: String,
+        offset: Long = 0,
     ): Pair<Socket, ServerSocket?> {
+        // REST va pegado a la orden: algunos servidores lo olvidan si en medio llega otra cosa.
+        if (offset > 0) {
+            val rest = runCatching { command("REST $offset") }.getOrNull()
+            if (rest == null || rest.code !in 300..399) {
+                runCatching { socket.close() }
+                runCatching { server?.close() }
+                throw com.bdfiles.core.CannotContinue("El servidor no sabe seguir desde la mitad")
+            }
+        }
         val reply = runCatching { command(transferCommand) }.getOrElse {
             runCatching { socket.close() }
             runCatching { server?.close() }
@@ -420,7 +443,12 @@ class FtpClient(
     }
 
     private fun finishTransfer() {
-        val r = readReply()
+        val r = try {
+            readReply()
+        } catch (e: java.io.IOException) {
+            dropControl()
+            throw e
+        }
         if (r.code !in 200..299) throw UserError("La transferencia no terminó bien:\n${r.text}")
     }
 
@@ -509,10 +537,13 @@ class FtpClient(
     }
 
     /** Sube un archivo. */
-    fun upload(path: String, input: InputStream, onProgress: (Long) -> Unit = {}) {
+    fun upload(path: String, input: InputStream, onProgress: (Long) -> Unit = {}) = uploadAt(path, input, 0, onProgress)
+
+    /** Sube desde [offset] en adelante (0 = el archivo entero). [onProgress] cuenta desde el principio del archivo. */
+    fun uploadAt(path: String, input: InputStream, offset: Long, onProgress: (Long) -> Unit = {}) {
         connect()
-        val (socket, server) = openData("STOR ${normalize(path)}")
-        var total = 0L
+        val (socket, server) = openData("STOR ${normalize(path)}", offset)
+        var total = offset
         try {
             // Búfer de envío pequeño: así el avance que se ve es lo que de verdad va saliendo hacia el aparato,
             // y no varios MB guardados en el móvil (que hacían que la barra se quedara en el 99 %).
@@ -642,20 +673,39 @@ class FtpClient(
     }.getOrNull()
 
     /** Flujo de lectura que mantiene abierta la conexión de datos mientras se lee. */
-    fun openReadStream(path: String): InputStream {
+    fun openReadStream(path: String, offset: Long = 0): InputStream {
         connect()
-        val (socket, server) = openData("RETR ${normalize(path)}")
+        val (socket, server) = openData("RETR ${normalize(path)}", offset)
         val raw = socket.getInputStream()
         return object : InputStream() {
             private var closed = false
-            override fun read(): Int = raw.read()
-            override fun read(b: ByteArray, off: Int, len: Int): Int = raw.read(b, off, len)
+            private var answered = false
+            override fun read(): Int = raw.read().also { if (it < 0) confirmEnd() }
+            override fun read(b: ByteArray, off: Int, len: Int): Int =
+                raw.read(b, off, len).also { if (it < 0) confirmEnd() }
+
+            /**
+             * Se acabaron los datos: ¿porque ya está todo, o porque se cortó? Lo dice el servidor (226 o 426). Sin
+             * preguntarlo, un archivo cortado pasaba por completo.
+             */
+            private fun confirmEnd() {
+                if (answered) return
+                answered = true
+                val r = try {
+                    readReply()
+                } catch (e: java.io.IOException) {
+                    dropControl()
+                    throw UserError("Se cortó la conexión con el servidor antes de terminar el archivo")
+                }
+                if (r.code !in 200..299) throw UserError("El servidor cortó el archivo a la mitad:\n${r.text}")
+            }
+
             override fun close() {
                 if (closed) return
                 closed = true
                 runCatching { socket.close() }
                 runCatching { server?.close() }
-                runCatching { finishTransfer() }
+                if (!answered) { answered = true; runCatching { finishTransfer() } }
             }
         }
     }

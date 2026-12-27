@@ -83,12 +83,16 @@ class BackgroundService : Service() {
     }
 
     override fun onDestroy() {
+        // Si lo paró Android y no nosotros, que la próxima vez se vuelva a arrancar.
+        running = false
         releaseLocks()
         super.onDestroy()
     }
 
     companion object {
         const val ID = 4711
+        private const val ID_DONE = 4712
+        private const val CHANNEL_DONE = "terminadas"
         private const val CHANNEL = "segundo_plano"
         const val ACTION_CANCEL = "com.bdfiles.CANCELAR"
         const val ACTION_DISCONNECT = "com.bdfiles.DESCONECTAR"
@@ -142,7 +146,7 @@ class BackgroundService : Service() {
             return b.build()
         }
 
-        private var running = false
+        @Volatile private var running = false
 
         /** Arranca el servicio (si hace falta) y pone el texto. Se llama con la app a la vista. */
         fun show(ctx: Context, title: String, text: String, fraction: Float?, cancellable: Boolean, disconnect: Boolean) {
@@ -162,6 +166,31 @@ class BackgroundService : Service() {
                 // El servicio ya está en primer plano: basta con cambiar su notificación.
                 runCatching { NotificationManagerCompat.from(app).notify(ID, buildNotification(app, title, text, fraction, cancellable, disconnect)) }
             }
+        }
+
+        /** Aviso de que una tarea acabó mientras no estabas mirando la app. */
+        fun announce(ctx: Context, title: String, text: String) {
+            val app = ctx.applicationContext
+            if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+            if (Build.VERSION.SDK_INT >= 26) {
+                app.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                    NotificationChannel(CHANNEL_DONE, "Tareas terminadas", NotificationManager.IMPORTANCE_DEFAULT),
+                )
+            }
+            val open = PendingIntent.getActivity(
+                app, 3, Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val n = NotificationCompat.Builder(app, CHANNEL_DONE)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true)
+                .setColor(0xFF00EAFF.toInt())
+                .build()
+            runCatching { NotificationManagerCompat.from(app).notify(ID_DONE, n) }
         }
 
         fun stop(ctx: Context) {

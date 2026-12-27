@@ -53,6 +53,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -102,6 +106,11 @@ dependencies {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // Abrir y cerrar la pantalla de verdad en las pruebas (que la copia siga)
+    testImplementation("org.robolectric:robolectric:4.14.1") {
+        // Solo sirve para dibujar de verdad en las pruebas, y pesa mucho.
+        exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
+    }
 }
 
 tasks.withType<Test>().configureEach {

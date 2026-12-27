@@ -254,6 +254,18 @@ class ProgressTest {
             return super.openWrite(path, size)
         }
 
+        override fun canContinue(path: String) = false
+
+        override fun writePart(
+            path: String,
+            input: java.io.InputStream,
+            size: Long,
+            offset: Long,
+            onProgress: (Long) -> Unit,
+            checkCancelled: () -> Unit,
+            onSafe: (Long) -> Unit,
+        ) = writeFrom(path, input, size, onProgress, checkCancelled)
+
         override fun writeFrom(
             path: String,
             input: java.io.InputStream,

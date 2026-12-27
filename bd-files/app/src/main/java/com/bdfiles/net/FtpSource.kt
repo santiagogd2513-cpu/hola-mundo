@@ -3,6 +3,7 @@ package com.bdfiles.net
 import com.bdfiles.core.ChangeStats
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileSource
+import com.bdfiles.core.PARTIAL_SUFFIX
 import com.bdfiles.core.UserError
 import com.bdfiles.core.joinPath
 import com.bdfiles.core.parentOf
@@ -137,6 +138,73 @@ class FtpSource(
         oneAtATime { client.openReadStream(path) }
     } catch (e: Exception) {
         throw ftpError(e)
+    }
+
+    override fun openReadAt(path: String, offset: Long): InputStream {
+        if (offset > 0) {
+            try {
+                return oneAtATime { client.openReadStream(path, offset) }
+            } catch (_: Exception) {
+                // Sin REST: se baja desde el principio y se tira lo que ya se tenía.
+            }
+        }
+        return super.openReadAt(path, offset)
+    }
+
+    /** Si este servidor sabe cambiar nombres (null = todavía no se ha probado). */
+    private var renames: Boolean? = null
+
+    /**
+     * No todos los servidores saben cambiar un nombre, y descubrirlo después de subir 5 GB sería tarde: se prueba una
+     * vez con un archivo vacío.
+     */
+    override fun allowsPartial(dir: String): Boolean {
+        renames?.let { return it }
+        val a = joinPath(dir, "bdfiles-prueba1$PARTIAL_SUFFIX")
+        val b = joinPath(dir, "bdfiles-prueba2$PARTIAL_SUFFIX")
+        val ok = runCatching {
+            oneAtATime {
+                client.upload(a, ByteArrayInputStream(ByteArray(0)))
+                try {
+                    client.rename(a, b)
+                } catch (e: Exception) {
+                    runCatching { client.deleteFile(a) }
+                    throw e
+                }
+                client.deleteFile(b)
+            }
+        }.isSuccess
+        // Si lo que pasó fue que se cayó la conexión, eso no dice nada del servidor: se probará otra vez.
+        if (ok || client.isConnected) renames = ok
+        return ok
+    }
+
+    override fun canContinue(path: String): Boolean = true
+
+    override fun writePart(
+        path: String,
+        input: InputStream,
+        size: Long,
+        offset: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+        onSafe: (Long) -> Unit,
+    ) {
+        var safe = offset
+        try {
+            oneAtATime {
+                client.uploadAt(path, CancellableStream(input, checkCancelled), offset) { total ->
+                    onProgress(total)
+                    if (total - safe >= SAFE_STEP) { safe = total; onSafe(total) }
+                }
+            }
+        } catch (e: com.bdfiles.core.CancelledException) {
+            throw e
+        } catch (e: com.bdfiles.core.CannotContinue) {
+            throw e
+        } catch (e: Exception) {
+            throw ftpError(e)
+        }
     }
 
     /**
@@ -282,4 +350,9 @@ class FtpSource(
     }
 
     override fun close() = client.disconnect()
+
+    private companion object {
+        /** Cada cuánto se anota por dónde va una subida. */
+        const val SAFE_STEP = 16L shl 20
+    }
 }

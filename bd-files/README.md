@@ -36,6 +36,10 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - **Verificación**: al copiar o mover se calcula la huella (CRC32) de lo leído y se
   vuelve a leer el destino para comprobar que coincide. Al mover, el original solo
   se borra si la comprobación sale bien.
+- **Copias que aguantan**: siguen aunque cierres la app deslizándola en «recientes». Mientras se copia, el archivo se
+  llama `nombre.bdparte` y solo recibe su nombre al estar completo. Si se corta (se apaga el celular, se suelta la
+  memoria, se cae la consola), en la lista de tareas queda «A medias» y se sigue solo con lo que falta. «Mover» nunca
+  borra un original sin comprobar que llegó completo, ni con la verificación apagada.
 - Barra de progreso en el centro de la pantalla, con el fondo oscurecido: qué se está
   haciendo, velocidad, tiempo transcurrido y tiempo que falta.
 - Al borrar: cancelar / papelera / borrar definitivamente.

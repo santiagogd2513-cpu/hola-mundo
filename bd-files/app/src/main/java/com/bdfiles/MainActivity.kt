@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         runCatching { Shizuku.addRequestPermissionResultListener(shizukuListener) }
         if (savedInstanceState == null) handleIntent(intent)
+        if (intent?.action == null || intent.action == Intent.ACTION_MAIN) vm.greet()
         askNotificationPermission()
 
         setContent {
@@ -208,6 +209,16 @@ class MainActivity : ComponentActivity() {
             }
             else -> vm.handleIncoming(intent)
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        TaskHub.onVisible()
+    }
+
+    override fun onStop() {
+        TaskHub.onHidden()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -465,6 +476,7 @@ private fun AppRoot(vm: AppViewModel) {
             text = c.text,
             confirmLabel = c.confirmLabel,
             danger = c.danger,
+            cancelLabel = c.cancelLabel,
             onCancel = { vm.confirm = null },
             onConfirm = {
                 vm.confirm = null

@@ -18,6 +18,7 @@ import com.bdfiles.core.AndroidDataSafSource
 import com.bdfiles.core.Archives
 import com.bdfiles.core.CancelledException
 import com.bdfiles.core.Conflict
+import com.bdfiles.core.CopyJournal
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileOperations
 import com.bdfiles.core.AppInfos
@@ -83,6 +84,8 @@ class BgTask(val id: Int, val title: String) {
     var state by mutableStateOf(TaskState.QUEUED)
     /** Cómo terminó: «Terminada», «Cancelada» o el error. */
     var outcome by mutableStateOf("")
+    /** true si terminó, pero algún archivo no pasó. */
+    var failedParts by mutableStateOf(false)
     /** true desde que se mandó a segundo plano. */
     var background by mutableStateOf(false)
     @Volatile var cancelled = false
@@ -98,6 +101,7 @@ class ConfirmRequest(
     val text: String,
     val confirmLabel: String,
     val danger: Boolean = false,
+    val cancelLabel: String = "Cancelar",
     val onConfirm: () -> Unit,
 )
 
@@ -118,7 +122,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------- orígenes
 
-    private val sources = java.util.concurrent.ConcurrentHashMap<String, FileSource>()
+    // Los orígenes, las tareas y sus turnos son de la app entera, no de esta pantalla: así una copia sigue aunque la
+    // cierres, y al volver a abrirla la encuentras en marcha. Ver TaskHub.
+    private val sources get() = TaskHub.sources
 
     val internalRoot: String = Environment.getExternalStorageDirectory().absolutePath
 
@@ -336,7 +342,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         volumes = runCatching { StorageVolumes.list(ctx) }.getOrDefault(emptyList())
         restoreTabs()
         refreshShizuku()
-        startBackgroundWatch()
+        joinHub()
     }
 
     /** Lo que hay que hacer para abrir un almacenamiento. */
@@ -1123,64 +1129,124 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------- segundo plano
 
-    private var bgSeenSince = 0L
+    /** Vuelve a comprobar si hace falta el segundo plano (al cambiar el ajuste o cerrar una conexión). */
+    fun refreshBackground() = TaskHub.updateBackground()
 
-    /** Pone la notificación de segundo plano según lo que haya en marcha: tareas, o conexiones FTP abiertas. */
-    private fun updateBackground() {
-        if (!prefs.backgroundMode) { BackgroundService.stop(ctx); return }
-        val running = tasks.filter { it.active }
-        if (running.isNotEmpty()) {
-            val now = System.currentTimeMillis()
-            if (bgSeenSince == 0L) bgSeenSince = now
-            if (now - bgSeenSince < 1500) return // las tareas cortas no merecen notificación
-            val p = running.firstNotNullOfOrNull { it.progress.value }
-                ?: OpProgress(running[0].title, indeterminate = true)
-            val t = com.bdfiles.core.BackgroundText.describe(p)
-            val title = if (running.size == 1) t.title else "${running.size} tareas en marcha · ${t.title}"
-            BackgroundService.show(ctx, title, t.text, t.fraction, cancellable = true, disconnect = false)
-            return
+    /** true desde que se cerró esta pantalla. Sus tareas siguen, pero ya no hay dónde enseñar el resultado. */
+    private var closed = false
+
+    private fun joinHub() {
+        TaskHub.join(ctx)
+        // Lo que terminó mientras no había ninguna pantalla abierta.
+        viewModelScope.launch(Dispatchers.Main) {
+            TaskHub.unseen.collect { u ->
+                if (u == null) return@collect
+                TaskHub.unseen.value = null
+                u.result?.let { result = it }
+                u.message?.let { message = it }
+                reload()
+            }
         }
-        bgSeenSince = 0L
-        val ftp = sources.values.filterIsInstance<com.bdfiles.net.FtpSource>()
-        if (ftp.isEmpty()) BackgroundService.stop(ctx)
-        else BackgroundService.show(
-            ctx,
-            if (ftp.size == 1) "Conectado a ${ftp[0].config.name}" else "${ftp.size} conexiones FTP activas",
-            "BD Files mantiene la conexión viva mientras haces otras cosas.",
-            null, cancellable = false, disconnect = true,
+        viewModelScope.launch(Dispatchers.Main) { TaskHub.disconnected.collect { reload() } }
+    }
+
+    private var greetedHere = false
+
+    /** Al abrir la app: si hay algo en marcha se enseña, y si quedó una copia a medias se pregunta. */
+    fun greet() {
+        if (greetedHere) return
+        greetedHere = true
+        tasks.firstOrNull { it.active }?.let { showTask(it); return }
+        val half = interrupted.firstOrNull() ?: return
+        if (TaskHub.greeted) return
+        TaskHub.greeted = true
+        askContinue(half)
+    }
+
+    // ---------------------------------------------------------- copias a medias
+
+    /** Copias que se cortaron (se cerró la app a la fuerza, se apagó el celular, se soltó la memoria…). */
+    val interrupted get() = TaskHub.interrupted
+
+    fun askContinue(j: CopyJournal) {
+        tasksOpen = false
+        confirm = ConfirmRequest(
+            title = "Quedó a medias",
+            text = "${j.job.title}\n\n${halfText(j)}\n\n«Seguir» pasa solo lo que falta. Si había una memoria o una consola, " +
+                "conéctala antes. Si prefieres dejarlo para luego, está en la lista de tareas.",
+            confirmLabel = "Seguir",
+            cancelLabel = "Luego",
+            onConfirm = { continueCopy(j) },
         )
     }
 
-    /** Vuelve a comprobar si hace falta el segundo plano (al cambiar el ajuste o cerrar una conexión). */
-    fun refreshBackground() = updateBackground()
-
-    private fun disconnectAllFtp() {
-        viewModelScope.launch(Dispatchers.Main) {
-            val ids = sources.keys.filter { it.startsWith("ftp:") }
-            for (id in ids) sources.remove(id)?.let { runCatching { it.close() } }
-            refreshBackground()
-            reload()
-        }
+    fun halfText(j: CopyJournal): String {
+        val done = com.bdfiles.core.formatSize(j.doneBytes)
+        return if (j.totalBytes > j.doneBytes) "Iba en $done de ${com.bdfiles.core.formatSize(j.totalBytes)}." else "Ya habían pasado $done."
     }
 
-    private fun startBackgroundWatch() {
-        // El «Cancelar» de la notificación cancela todo lo que esté en marcha.
-        BackgroundBridge.onCancel = { viewModelScope.launch(Dispatchers.Main) { cancelAllTasks() } }
-        BackgroundBridge.onDisconnect = { disconnectAllFtp() }
-        viewModelScope.launch(Dispatchers.Main) { taskTick.collect { updateBackground() } }
-        // Cada 25 s se manda un NOOP a los servidores FTP libres para que no cierren la conexión por inactividad.
-        // Solo a los que no está usando ninguna tarea (se aparta el servidor mientras tanto, para no cruzarse).
-        viewModelScope.launch(Dispatchers.IO) {
-            while (true) {
-                kotlinx.coroutines.delay(25_000)
-                for ((id, s) in sources.entries.toList()) {
-                    if (s !is com.bdfiles.net.FtpSource) continue
-                    val m = taskLocks.getOrPut(id) { Mutex() }
-                    if (!m.tryLock()) continue
-                    try { runCatching { s.keepAlive() } } finally { m.unlock() }
+    fun askForget(j: CopyJournal) {
+        tasksOpen = false
+        confirm = ConfirmRequest(
+            title = "¿Olvidar esta copia?",
+            text = "${j.job.title}\n\nLo que ya pasó completo se queda donde está. Solo se borra el pedazo del archivo que " +
+                "iba a medias" + (if (j.job.move) "; su original no se toca" else "") + ".",
+            confirmLabel = "Olvidar",
+            danger = true,
+            onConfirm = {
+                interrupted.remove(j)
+                TaskHub.scope.launch(Dispatchers.IO) {
+                    for (h in j.halves.values) {
+                        if (h.written.endsWith(com.bdfiles.core.PARTIAL_SUFFIX)) {
+                            runCatching { source(j.job.toId).delete(h.written) }
+                        }
+                    }
+                    j.delete()
                 }
-                withContext(Dispatchers.Main) { refreshBackground() }
+            },
+        )
+    }
+
+    private fun continueCopy(j: CopyJournal) {
+        if (!interrupted.remove(j)) return
+        // Se vuelve a leer de lo guardado: así también sirve si se cortó en esta misma sesión.
+        val again = CopyJournal.open(j.file)
+        if (again == null) { message = "No se pudo leer lo que estaba anotado de esa copia."; return }
+        runCopy(again, onFinish = null) { r -> result = r }
+    }
+
+    /** Copia o mueve lo que diga la libreta [j]. Si no termina, queda en [interrupted] para seguir después. */
+    private fun runCopy(j: CopyJournal, onFinish: (() -> Unit)?, onDone: (OpResult) -> Unit) {
+        val job = j.job
+        var finished = false
+        runTask(job.title, lockOn = listOf(job.fromId, job.toId), onFinish = {
+            // Terminado o cancelado por ti, la libreta sobra. Si falló algo, se guarda para seguir.
+            if (finished || it == TaskState.CANCELLED) j.delete() else { j.close(); interrupted.add(0, CopyJournal.open(j.file) ?: j) }
+            onFinish?.invoke()
+        }) {
+            com.bdfiles.core.Backups.last = null
+            val to = source(job.toId)
+            val copied = operations().copy(
+                from = source(job.fromId),
+                items = job.items,
+                to = to,
+                destDir = job.destDir,
+                move = job.move,
+                // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
+                conflict = if (job.overwrite) Conflict.OVERWRITE else Conflict.KEEP_BOTH,
+                journal = j,
+            )
+            finished = !copied.unfinished
+            var detail = copied.detail
+            // Si se cambió un paquete de Xbox 360, se dice dónde quedó el de antes.
+            val backup = com.bdfiles.core.Backups.last?.takeIf { (to as? ArchiveSource)?.isXboxPackage == true }
+            if (backup != null) detail += "\nEl paquete anterior quedó guardado en “${com.bdfiles.core.Backups.shortPath(backup)}”."
+            if (copied.unfinished) {
+                detail += "\n\nFaltó algo por pasar. En la lista de tareas, en «A medias», puedes seguir solo con lo que falta."
+                task.failedParts = true
             }
+            val r = OpResult(copied.title, detail, copied.errors, copied.unfinished)
+            withContext(Dispatchers.Main + NonCancellable) { onDone(r) }
         }
     }
 
@@ -1193,7 +1259,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     inner class TaskScope(val task: BgTask, scope: CoroutineScope) : CoroutineScope by scope {
         fun setProgress(p: OpProgress?) {
             task.progress.value = p
-            taskTick.value = taskTick.value + 1
+            TaskHub.tick()
         }
         val cancelRequested: Boolean get() = task.cancelled
         /** Al terminar, quita la selección solo si la tarea no se mandó a segundo plano (no se borra lo que estés marcando). */
@@ -1201,21 +1267,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Todas las tareas: las que están en marcha y las últimas que terminaron (las más nuevas primero). */
-    val tasks = mutableStateListOf<BgTask>()
+    val tasks get() = TaskHub.tasks
     /** La tarea cuya ventana de progreso se está enseñando (null = ninguna, se puede usar la app). */
     var foregroundTask by mutableStateOf<BgTask?>(null)
         private set
     /** Lista de tareas abierta. */
     var tasksOpen by mutableStateOf(false)
-    private var nextTaskId = 1
-    private val taskTick = MutableStateFlow(0L)
 
     /**
      * La consola por FTP, el disco de la Xbox por USB y los comprimidos solo aguantan una cosa a la vez:
      * dos tareas sobre el mismo van en fila. Lo del celular puede ir a la vez.
      */
-    private val taskLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
-    private val lockOwners = java.util.concurrent.ConcurrentHashMap<String, BgTask>()
+    private val taskLocks get() = TaskHub.locks
+    private val lockOwners get() = TaskHub.lockOwners
 
     private fun lockKeyOf(sourceId: String?): String? = when {
         sourceId == null -> null
@@ -1237,17 +1301,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun runTask(
         title: String = "Tarea",
         lockOn: List<String?> = listOf(activeTab?.sourceId),
-        onFinish: (() -> Unit)? = null,
+        onFinish: ((TaskState) -> Unit)? = null,
         block: suspend TaskScope.() -> Unit,
     ) {
         val keys = lockOn.mapNotNull(::lockKeyOf).distinct().sorted()
-        val t = BgTask(nextTaskId++, title)
+        val t = BgTask(TaskHub.nextTaskId++, title)
         // Si había otra ventana de progreso abierta, esa tarea sigue sola en segundo plano.
         foregroundTask?.let { if (it.active) it.background = true }
         tasks.add(0, t)
         trimTasks()
         foregroundTask = t
-        t.job = viewModelScope.launch(Dispatchers.IO) {
+        t.job = TaskHub.scope.launch(Dispatchers.IO) {
             val scope = TaskScope(t, this)
             val held = ArrayList<String>()
             var state = TaskState.DONE
@@ -1263,7 +1327,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     held.add(k)
                     lockOwners[k] = t
                 }
-                withContext(Dispatchers.Main) { t.state = TaskState.RUNNING; taskTick.value = taskTick.value + 1 }
+                withContext(Dispatchers.Main) { t.state = TaskState.RUNNING; TaskHub.tick() }
                 scope.block()
             } catch (e: CancelledException) {
                 state = TaskState.CANCELLED; outcome = "Cancelada"
@@ -1286,11 +1350,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 t.progress.value = null
                 withContext(Dispatchers.Main + NonCancellable) {
                     t.state = state
-                    t.outcome = outcome
+                    t.outcome = if (state == TaskState.DONE && t.failedParts) "Faltó algo por pasar" else outcome
                     if (foregroundTask === t) foregroundTask = null
-                    runCatching { onFinish?.invoke() }
-                    taskTick.value = taskTick.value + 1
-                    reload()
+                    runCatching { onFinish?.invoke(state) }
+                    if (closed) {
+                        // Esta pantalla ya no existe: se le deja a la próxima que se abra.
+                        val before = TaskHub.unseen.value
+                        TaskHub.unseen.value = TaskHub.Unseen(result ?: before?.result, message ?: before?.message)
+                        result = null; message = null
+                    } else {
+                        reload()
+                    }
+                    TaskHub.taskEnded(t)
                 }
             }
         }
@@ -1319,9 +1390,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun cancelTask(t: BgTask) {
-        t.cancelled = true
-        // Si todavía está en la fila, se quita de una vez.
-        if (t.state == TaskState.QUEUED) t.job?.cancel()
+        TaskHub.cancel(t)
     }
 
     fun cancelAllTasks() = tasks.filter { it.active }.forEach { cancelTask(it) }
@@ -1423,31 +1492,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val what = if (clip.items.size == 1) "“${clip.items[0].name}”" else "${clip.items.size} elementos"
         val title = "${if (clip.isMove) "Mover" else "Copiar"} $what a «${nameOf(dest)}»"
         clip.running = true
-        runTask(title, lockOn = listOf(clip.sourceId, tab.sourceId), onFinish = { clip.running = false }) {
-            com.bdfiles.core.Backups.last = null
-            val copied = operations().copy(
-                from = source(clip.sourceId),
-                items = clip.items,
-                to = source(tab.sourceId),
-                destDir = dest,
-                move = clip.isMove,
-                // Dentro de un comprimido, pegar un archivo con el mismo nombre lo reemplaza.
-                conflict = conflict,
-            )
-            // Si se cambió un paquete de Xbox 360, se dice dónde quedó el de antes.
-            val backup = com.bdfiles.core.Backups.last?.takeIf { (source(tab.sourceId) as? ArchiveSource)?.isXboxPackage == true }
-            val r = if (backup == null) copied else OpResult(
-                copied.title,
-                copied.detail + "\nEl paquete anterior quedó guardado en “${com.bdfiles.core.Backups.shortPath(backup)}”.",
-                copied.errors,
-            )
-            withContext(Dispatchers.Main + NonCancellable) {
-                if (clip.isMove) {
-                    if (clipboard === clip) clipboard = null
-                    pendingClips.remove(clip)
-                }
-                result = r
+        val job = CopyJournal.Job(title, clip.sourceId, tab.sourceId, dest, clip.isMove, conflict == Conflict.OVERWRITE, clip.items)
+        val journal = try {
+            CopyJournal.create(TaskHub.newJournalFile(ctx), job)
+        } catch (e: Exception) {
+            clip.running = false
+            message = "No se pudo empezar: el celular no tiene espacio ni para anotar la copia (${e.message})."
+            return
+        }
+        runCopy(journal, onFinish = { clip.running = false }) { r ->
+            if (clip.isMove) {
+                if (clipboard === clip) clipboard = null
+                pendingClips.remove(clip)
             }
+            result = r
         }
     }
 
@@ -2200,10 +2258,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        BackgroundBridge.onCancel = null
-        BackgroundBridge.onDisconnect = null
-        BackgroundService.stop(ctx)
-        sources.values.forEach { runCatching { it.close() } }
+        closed = true
+        // Lo que se estaba enseñando sigue solo, y su resultado saldrá al volver a abrir.
+        tasks.forEach { if (it.active) it.background = true }
+        TaskHub.leave()
         super.onCleared()
     }
 

@@ -5,6 +5,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
 
 /** Almacenamiento normal del móvil (y tarjetas montadas a las que se pueda llegar por ruta). */
 open class LocalSource(
@@ -46,6 +47,62 @@ open class LocalSource(
         val file = f(path)
         file.parentFile?.mkdirs()
         return FileOutputStream(file)
+    }
+
+    override fun openReadAt(path: String, offset: Long): InputStream {
+        val input = FileInputStream(f(path))
+        try {
+            if (offset > input.channel.size()) throw UserError("El archivo original es más corto que antes")
+            input.channel.position(offset)
+            return input
+        } catch (e: Exception) {
+            input.close()
+            throw e
+        }
+    }
+
+    override fun allowsPartial(dir: String): Boolean = true
+
+    override fun canContinue(path: String): Boolean = true
+
+    override fun writePart(
+        path: String,
+        input: InputStream,
+        size: Long,
+        offset: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+        onSafe: (Long) -> Unit,
+    ) {
+        val file = f(path)
+        file.parentFile?.mkdirs()
+        RandomAccessFile(file, "rw").use { out ->
+            if (offset > out.length()) throw UserError("Lo que había a medias es más corto que antes")
+            out.setLength(offset)
+            out.seek(offset)
+            val buf = ByteArray(256 * 1024)
+            var total = offset
+            var safe = offset
+            while (true) {
+                checkCancelled()
+                val n = input.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+                total += n
+                onProgress(total)
+                if (total - safe >= SAFE_STEP) {
+                    out.fd.sync()
+                    onSafe(total)
+                    safe = total
+                }
+            }
+            // En los pequeños no vale la pena esperar al disco uno por uno.
+            if (total >= SETTLE_FROM) out.fd.sync()
+        }
+    }
+
+    override fun settle(path: String) {
+        RandomAccessFile(f(path), "rw").use { it.fd.sync() }
     }
 
     override fun mkdirs(path: String) {
@@ -90,4 +147,10 @@ open class LocalSource(
     override fun freeSpace(): Long = runCatching { File(rootPath).usableSpace }.getOrDefault(-1)
 
     override fun totalSpace(): Long = runCatching { File(rootPath).totalSpace }.getOrDefault(-1)
+
+    private companion object {
+        /** Cada cuánto se guarda de verdad en el disco y se anota por dónde va. */
+        const val SAFE_STEP = 64L shl 20
+        const val SETTLE_FROM = 8L shl 20
+    }
 }

@@ -117,7 +117,53 @@ class FallbackSource(
         size: Long,
         onProgress: (Long) -> Unit,
         checkCancelled: () -> Unit,
-    ) = withFallback(path) { it.writeFrom(path, input, size, onProgress, checkCancelled) }
+    ) = writeOnce(path, input) { s, counted -> s.writeFrom(path, counted, size, onProgress, checkCancelled) }
+
+    /**
+     * Escribir no se puede repetir: si falla cuando ya se leyó algo de [input], intentarlo con Shizuku dejaría un
+     * archivo al que le falta el principio. Solo se cambia de camino si no se llegó a leer nada.
+     */
+    private fun writeOnce(path: String, input: InputStream, block: (FileSource, InputStream) -> Unit) {
+        var touched = false
+        val watched = object : java.io.FilterInputStream(input) {
+            override fun read(): Int { touched = true; return super.read() }
+            override fun read(b: ByteArray, off: Int, len: Int): Int { touched = true; return super.read(b, off, len) }
+        }
+        var broken: Exception? = null
+        withFallback(path) { s ->
+            if (broken == null) {
+                try {
+                    block(s, watched)
+                } catch (e: Exception) {
+                    if (!touched && e !is CancelledException) throw e
+                    broken = e
+                }
+            }
+        }
+        broken?.let { throw it }
+    }
+
+    private fun usesShizuku(path: String) = (isBlockedByAndroid(path) || path in needsShizuku) && helper() != null
+
+    override fun openReadAt(path: String, offset: Long): InputStream = withFallback(path) { it.openReadAt(path, offset) }
+
+    override fun allowsPartial(dir: String): Boolean = true
+
+    override fun canContinue(path: String): Boolean = !usesShizuku(path) && primary.canContinue(path)
+
+    override fun writePart(
+        path: String,
+        input: InputStream,
+        size: Long,
+        offset: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+        onSafe: (Long) -> Unit,
+    ) = writeOnce(path, input) { s, counted ->
+        s.writePart(path, counted, size, offset, onProgress, checkCancelled, onSafe)
+    }
+
+    override fun settle(path: String) { if (!usesShizuku(path)) primary.settle(path) }
 
     override fun mkdirs(path: String) = withFallback(path) { it.mkdirs(path) }
 

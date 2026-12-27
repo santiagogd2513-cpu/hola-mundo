@@ -271,6 +271,8 @@ class ShizukuSource(
     override fun openWrite(path: String, size: Long): OutputStream =
         ShizukuBridge.openWrite("cat > ${q(resolve(path))}")
 
+    override fun allowsPartial(dir: String): Boolean = true
+
     override fun mkdirs(path: String) {
         val r = ShizukuBridge.run("mkdir -p ${q(resolve(path))} 2>&1")
         if (!r.ok) throw UserError("No se pudo crear la carpeta:\n${r.text}")

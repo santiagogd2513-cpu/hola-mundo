@@ -645,7 +645,7 @@ private fun CreateFab(
 @Composable
 fun TasksIcon(vm: AppViewModel) {
     val running = vm.activeTaskCount
-    if (running == 0 && vm.tasks.isEmpty() && vm.pendingClips.isEmpty()) return
+    if (running == 0 && vm.tasks.isEmpty() && vm.pendingClips.isEmpty() && vm.interrupted.isEmpty()) return
     IconButton(onClick = { vm.tasksOpen = true }) {
         Box {
             Icon(Icons.Filled.EditNote, "Lista de tareas", tint = if (running > 0) BD.Cyan else BD.LightPurple)

@@ -455,6 +455,7 @@ fun ConfirmDialog(
     text: String,
     confirmLabel: String,
     danger: Boolean,
+    cancelLabel: String = "Cancelar",
     onCancel: () -> Unit,
     onConfirm: () -> Unit,
 ) {
@@ -474,7 +475,7 @@ fun ConfirmDialog(
                 },
             ) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text("Cancelar") } },
+        dismissButton = { TextButton(onClick = onCancel) { Text(cancelLabel) } },
     )
 }
 

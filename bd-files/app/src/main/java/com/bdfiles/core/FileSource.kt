@@ -8,6 +8,9 @@ import java.io.OutputStream
 /** Error pensado para enseñárselo al usuario tal cual. */
 class UserError(message: String) : IOException(message)
 
+/** Este destino no sabe seguir un archivo desde la mitad: hay que mandarlo desde el principio. */
+class CannotContinue(message: String) : IOException(message)
+
 /**
  * Un sitio del que leer y en el que escribir archivos: el almacenamiento del móvil,
  * una tarjeta por SAF, rutas del sistema por Shizuku o un servidor FTP.
@@ -65,6 +68,51 @@ interface FileSource : Closeable {
             out.flush()
         }
     }
+
+    /** Como [openRead], pero empezando en [offset]. Quien pueda saltar de una vez lo sustituye. */
+    fun openReadAt(path: String, offset: Long): InputStream {
+        val input = openRead(path)
+        try {
+            var left = offset
+            val buf = ByteArray(256 * 1024)
+            while (left > 0) {
+                val n = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
+                if (n < 0) throw IOException("El archivo original es más corto que antes")
+                left -= n
+            }
+            return input
+        } catch (e: Exception) {
+            runCatching { input.close() }
+            throw e
+        }
+    }
+
+    /** true si en [dir] se puede copiar con un nombre provisional y ponerle el suyo al terminar. */
+    fun allowsPartial(dir: String): Boolean = false
+
+    /** true si [writePart] sabe seguir un archivo a medias en [path]. */
+    fun canContinue(path: String): Boolean = false
+
+    /**
+     * Escribe [input] en [path] a partir de [offset] (0 = desde el principio; lo que hubiera después se tira).
+     * [onSafe] avisa cada tanto de que lo escrito hasta ahí ya quedó guardado. [onProgress] cuenta desde el principio
+     * del archivo, no desde [offset].
+     */
+    fun writePart(
+        path: String,
+        input: InputStream,
+        size: Long,
+        offset: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+        onSafe: (Long) -> Unit,
+    ) {
+        if (offset != 0L) throw CannotContinue("Aquí no se puede seguir un archivo a medias")
+        writeFrom(path, input, size, onProgress, checkCancelled)
+    }
+
+    /** Se asegura de que [path] quedó guardado de verdad, y no en la memoria del celular esperando turno. */
+    fun settle(path: String) {}
 
     /**
      * Reemplaza [path], que ya existe, mandando solo los trozos que cambiaron. [open] abre el archivo nuevo (se lee

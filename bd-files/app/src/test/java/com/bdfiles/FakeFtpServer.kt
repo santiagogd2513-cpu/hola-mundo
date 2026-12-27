@@ -28,7 +28,18 @@ class FakeFtpServer(
     private val refuseCwd: Boolean = false,
     /** Simula un servidor que solo admite EPSV, no PASV. */
     private val onlyEpsv: Boolean = false,
+    /** Simula un servidor sin REST (no sabe seguir desde la mitad). */
+    private val noRest: Boolean = false,
+    /** Simula un servidor que no sabe cambiar nombres. */
+    private val noRename: Boolean = false,
 ) {
+    /** Tras mandar o recibir estos bytes de datos se corta todo, como si apagaran la consola (-1 = nunca). */
+    @Volatile var dieAfter = -1L
+    /** Igual, pero el servidor alcanza a avisar con un 426. */
+    @Volatile var politeCut = false
+    /** Tamaños de mentira en los listados (las capturas de FTP 360 no se conocen hasta tomarlas). */
+    val announced = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
     private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
     val port: Int get() = server.localPort
     @Volatile private var running = true
@@ -52,6 +63,32 @@ class FakeFtpServer(
         private val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.ISO_8859_1))
         private val out = socket.getOutputStream()
         private var cwd = "/"
+        private var rest = 0L
+
+        /** Pasa los datos; false si tocó cortar. */
+        private fun pump(from: java.io.InputStream, to: java.io.OutputStream): Boolean {
+            val buf = ByteArray(16 * 1024)
+            while (true) {
+                val n = from.read(buf)
+                if (n < 0) return true
+                val left = dieAfter
+                if (left in 0..n.toLong()) {
+                    to.write(buf, 0, left.toInt()); to.flush()
+                    dieAfter = -1
+                    return false
+                }
+                if (left > 0) dieAfter = left - n
+                to.write(buf, 0, n)
+            }
+        }
+
+        private fun finish(ok: Boolean, text: String) {
+            when {
+                ok -> reply(text)
+                politeCut -> reply("426 Se cortó la transferencia")
+                else -> socket.close()
+            }
+        }
         private var lastUser = ""
         private var authed = !requirePassword
         private var dataServer: ServerSocket? = null
@@ -128,16 +165,33 @@ class FakeFtpServer(
                     "RETR" -> {
                         val f = resolve(arg)
                         if (!f.isFile) { reply("550 No existe"); continue }
+                        val at = rest
+                        rest = 0
                         reply("150 Enviando archivo")
-                        withData { s -> f.inputStream().use { it.copyTo(s.getOutputStream()) } }
-                        reply("226 Archivo enviado")
+                        var ok = true
+                        withData { s -> f.inputStream().use { it.channel.position(at); ok = pump(it, s.getOutputStream()) } }
+                        announced.remove(f.name)
+                        finish(ok, "226 Archivo enviado")
                     }
                     "STOR" -> {
                         val f = resolve(arg)
                         f.parentFile?.mkdirs()
                         reply("150 Recibiendo archivo")
-                        withData { s -> f.outputStream().use { o -> s.getInputStream().copyTo(o) } }
-                        reply("226 Archivo recibido")
+                        val at = rest
+                        rest = 0
+                        var ok = true
+                        withData { s ->
+                            java.io.RandomAccessFile(f, "rw").use { o ->
+                                if (at == 0L) o.setLength(0)
+                                o.seek(at)
+                                ok = pump(s.getInputStream(), java.io.FileOutputStream(o.fd))
+                            }
+                        }
+                        finish(ok, "226 Archivo recibido")
+                    }
+                    "REST" -> if (noRest) reply("502 Orden no reconocida") else {
+                        rest = arg.toLong()
+                        reply("350 Sigue desde $rest")
                     }
                     "SIZE" -> {
                         val f = resolve(arg)
@@ -157,7 +211,8 @@ class FakeFtpServer(
                     }
                     "RNFR" -> {
                         val f = resolve(arg)
-                        if (f.exists()) { renameFrom = arg; reply("350 Listo para renombrar") }
+                        if (noRename) reply("502 Orden no reconocida")
+                        else if (f.exists()) { renameFrom = arg; reply("350 Listo para renombrar") }
                         else reply("550 No existe")
                     }
                     "RNTO" -> {
@@ -181,7 +236,7 @@ class FakeFtpServer(
         }
 
         private fun format(f: File): String {
-            val size = if (f.isDirectory) 4096 else f.length()
+            val size = if (f.isDirectory) 4096 else announced[f.name] ?: f.length()
             return if (dosStyle) {
                 val d = SimpleDateFormat("MM-dd-yy  hh:mma", Locale.US).format(java.util.Date(f.lastModified()))
                 val kind = if (f.isDirectory) "<DIR>         " else size.toString().padStart(14)

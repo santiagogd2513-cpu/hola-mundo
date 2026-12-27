@@ -27,6 +27,8 @@ class OpResult(
     val title: String,
     val detail: String,
     val errors: List<String> = emptyList(),
+    /** true si algún archivo se quedó sin pasar: se puede volver a intentar solo con lo que falta. */
+    val unfinished: Boolean = false,
 ) {
     val ok: Boolean get() = errors.isEmpty()
 }
@@ -42,6 +44,10 @@ enum class Conflict { ASK, SKIP, OVERWRITE, KEEP_BOTH }
  * Al copiar o mover se calcula la huella (CRC32) de lo que se va leyendo y,
  * al terminar cada archivo, se vuelve a leer el destino para comprobar que
  * coincide. En "mover", el original solo se borra si la comprobación sale bien.
+ *
+ * Mientras se copia, el archivo lleva un nombre provisional ([partialName]): así uno a medias nunca parece bueno.
+ * Con la verificación apagada no se vuelve a leer, pero siempre se mira que haya llegado entero, y «mover» jamás borra
+ * un original del que no se sepa eso.
  */
 class FileOperations(
     private val report: (OpProgress) -> Unit,
@@ -51,6 +57,8 @@ class FileOperations(
     private var startTime = 0L
     private var totalBytes = 0L
     private var doneBytes = 0L
+    /** Lo que ya estaba pasado de antes: cuenta para el avance, pero no para la velocidad. */
+    private var skippedBytes = 0L
     private var totalFiles = 0
     private var doneFiles = 0
     private var lastReport = 0L
@@ -61,6 +69,8 @@ class FileOperations(
     private var phaseStart = 0L
     private var phaseReport = 0L
     private val errors = ArrayList<String>()
+    private var unfinished = false
+    private var journal: CopyJournal? = null
 
     private fun checkCancelled() {
         if (isCancelled()) throw CancelledException()
@@ -75,7 +85,7 @@ class FileOperations(
         lastReport = now
         lastReportBytes = done
         val elapsedMs = (now - startTime).coerceAtLeast(1)
-        val speed = done * 1000.0 / elapsedMs
+        val speed = (done - skippedBytes).coerceAtLeast(0) * 1000.0 / elapsedMs
         val remaining = if (speed > 1 && totalBytes > 0 && done <= totalBytes) {
             ((totalBytes - done) / speed).toLong()
         } else -1
@@ -150,23 +160,39 @@ class FileOperations(
         destDir: String,
         move: Boolean,
         conflict: Conflict = Conflict.KEEP_BOTH,
+        /** Para poder seguir si se corta. Si viene de antes ([CopyJournal.resumed]), solo pasa lo que falta. */
+        journal: CopyJournal? = null,
     ): OpResult {
+        this.journal = journal
+        val resumed = journal?.resumed == true
         startTime = System.currentTimeMillis()
         val action = if (move) "Moviendo" else "Copiando"
         emit(action, "Preparando…", force = true, indeterminate = true)
-        val (bytes, count) = measure(from, items, action)
+        if (resumed) {
+            // Con la memoria o la consola desconectada todo parecería «ya movido»: antes de nada, que estén los dos.
+            for (dir in items.mapNotNull { parentOf(it.path) }.distinct()) {
+                runCatching { from.list(dir) }.onFailure { throw UserError("Conecta «${from.title}» y vuelve a intentarlo.\n\n${it.message ?: ""}") }
+            }
+            runCatching { to.list(destDir) }.onFailure { throw UserError("Conecta «${to.title}» y vuelve a intentarlo.\n\n${it.message ?: ""}") }
+        }
+        // Al seguir una que se cortó, lo que ya se movió no está en el origen: se quita de la lista.
+        val left = if (!resumed) items else items.filter { from.stat(it.path) != null || !arrived(it, to, destDir, move) }
+        val (bytes, count) = measure(from, left, action)
         totalBytes = bytes
         totalFiles = count
         doneBytes = 0
         doneFiles = 0
+        skippedBytes = 0
 
         if (from.isRemote) {
-            totalBytes = items.filter { !it.isDir }.sumOf { it.size }
+            totalBytes = left.filter { !it.isDir }.sumOf { it.size }
         }
+        if (journal != null && !resumed) journal.setTotal(totalBytes)
         val sameSource = from.id == to.id
-        for (item in items) {
+        val here = namesIn(to, destDir)
+        for (item in left) {
             checkCancelled()
-            copyEntry(from, item, to, destDir, move, sameSource, conflict, action)
+            copyEntry(from, item, to, destDir, here, move, sameSource, conflict, action, top = true)
         }
 
         emit(action, "", force = true)
@@ -189,31 +215,59 @@ class FileOperations(
                 }
             },
             errors = errors.toList(),
+            unfinished = unfinished,
         )
     }
 
+    /** true si [item] ya no está en el origen porque la vez anterior se movió completo. */
+    private fun arrived(item: FileItem, to: FileSource, destDir: String, move: Boolean): Boolean {
+        val name = journal?.targets?.get(item.path) ?: return false
+        return move && to.stat(joinPath(destDir, name)) != null
+    }
+
+    /** Lo que hay en una carpeta del destino, por nombre. Se pide una vez por carpeta, no por cada archivo. */
+    private fun namesIn(to: FileSource, dir: String): HashMap<String, FileItem> {
+        val map = HashMap<String, FileItem>()
+        runCatching { to.list(dir) }.getOrDefault(emptyList()).forEach { map[it.name] = it }
+        return map
+    }
+
+    private fun failed(text: String): Boolean {
+        errors.add(text)
+        unfinished = true
+        return false
+    }
+
+    /** Copia un archivo o una carpeta. Devuelve true solo si pasó todo, sin que faltara nada. */
     private fun copyEntry(
         from: FileSource,
         item: FileItem,
         to: FileSource,
         destDir: String,
+        existing: HashMap<String, FileItem>,
         move: Boolean,
         sameSource: Boolean,
         conflict: Conflict,
         action: String,
-    ) {
+        top: Boolean = false,
+    ): Boolean {
         checkCancelled()
-        val existing = runCatching { to.list(destDir).map { it.name }.toSet() }.getOrDefault(emptySet())
+        val journal = journal
+        val resumed = journal?.resumed == true
+        // Al seguir, va al mismo sitio de la otra vez en vez de crear un «GTA (2)».
+        val before = if (!resumed) null else if (top) journal?.targets?.get(item.path) else item.name
         val targetName = when {
+            before != null -> before
             item.name !in existing -> item.name
             conflict == Conflict.SKIP -> {
                 errors.add("${item.name}: ya existía, se omitió")
-                return
+                return false
             }
             conflict == Conflict.OVERWRITE -> item.name
-            else -> uniqueName(existing, item.name)
+            else -> uniqueName(existing.keys, item.name)
         }
         val targetPath = joinPath(destDir, targetName)
+        if (top && before == null) journal?.setTarget(item.path, targetName)
 
         if (item.isDir) {
             try {
@@ -222,34 +276,61 @@ class FileOperations(
                 throw e
             } catch (e: Exception) {
                 // No se puede crear la carpeta aquí: se cuenta como fallo y se sigue con lo demás.
-                errors.add(e.message ?: "No se pudo crear la carpeta “${item.name}”")
-                return
+                stopIfGone(from, to, item)
+                return failed(e.message ?: "No se pudo crear la carpeta “${item.name}”")
             }
+            existing[targetName] = FileItem(targetName, targetPath, true, sourceId = to.id)
             emit(action, "Leyendo ${item.name}…", force = true, indeterminate = true)
             val children = runCatching { from.list(item.path) }.getOrElse {
-                errors.add("${item.path}: no se pudo leer (${it.message})")
-                return
+                stopIfGone(from, to, item)
+                return failed("${item.path}: no se pudo leer (${it.message})")
             }
             if (from.isRemote) {
                 // No se midió antes: el total crece según se va descubriendo.
                 totalFiles += children.count { !it.isDir }
                 totalBytes += children.filter { !it.isDir }.sumOf { it.size }
             }
-            for (c in children) copyEntry(from, c, to, targetPath, move, sameSource, conflict, action)
-            if (move) runCatching { from.delete(item.path) }
-            return
+            val inside = namesIn(to, targetPath)
+            var all = true
+            for (c in children) {
+                if (!copyEntry(from, c, to, targetPath, inside, move, sameSource, conflict, action)) all = false
+            }
+            // Borrar una carpeta se lleva todo lo que tenga: solo si pasó entera y ya no queda nada adentro.
+            if (move && all) {
+                runCatching { if (from.list(item.path).isEmpty()) from.delete(item.path) }
+                    .onFailure { errors.add("${item.name}: se movió todo, pero no se pudo borrar la carpeta original vacía") }
+            }
+            return all
+        }
+
+        val there = existing[targetName]
+        if (resumed && there != null && !there.isDir &&
+            (journal!!.isDone(targetPath) || (conflict != Conflict.OVERWRITE && there.size == item.size))
+        ) {
+            // Este ya había pasado. El nombre bueno solo se pone al terminar, así que está completo.
+            skippedBytes += item.size
+            doneBytes += item.size
+            doneFiles++
+            emit(action, item.name, force = true)
+            if (move) {
+                if (there.size != item.size) return failed("${item.name}: el de allá no pesa lo mismo, el original sigue en su sitio")
+                runCatching { to.settle(targetPath); from.delete(item.path) }
+                    .onFailure { return failed("${item.name}: copiado, pero no se pudo borrar el original") }
+            }
+            return true
         }
 
         // Mover dentro del mismo sitio: si se puede renombrar, es instantáneo.
         if (move && sameSource && from.moveWithin(item.path, targetPath)) {
+            existing[targetName] = item.copy(name = targetName, path = targetPath)
             doneBytes += item.size
             doneFiles++
             emit(action, item.name, force = true)
-            return
+            return true
         }
 
         // Reemplazar un archivo que ya está en la consola (FTP 360 V2.0): solo los trozos que cambiaron.
-        if (item.name in existing && targetName == item.name && !from.isRemote && to.isRemote) {
+        if (there != null && conflict == Conflict.OVERWRITE && !from.isRemote && to.isRemote) {
             val stats = try {
                 to.writeChanges(
                     path = targetPath,
@@ -286,10 +367,11 @@ class FileOperations(
                 throw e
             } catch (e: Exception) {
                 // No se borra nada: lo que haya quedado a medias se arregla repitiendo, que solo manda lo que falte.
-                errors.add("${item.name}: ${e.message ?: e.javaClass.simpleName}")
+                stopIfGone(from, to, item)
+                failed("${item.name}: ${e.message ?: e.javaClass.simpleName}")
                 doneBytes += item.size
                 doneFiles++
-                return
+                return false
             }
             if (stats != null) {
                 changeOnly.add("${item.name}: se enviaron ${formatSize(stats.sentBytes)} de ${formatSize(item.size)} " +
@@ -299,63 +381,163 @@ class FileOperations(
                     runCatching { from.delete(item.path) }
                         .onFailure { errors.add("${item.name}: enviado, pero no se pudo borrar el original") }
                 }
+                journal?.finished(targetPath, item.size)
                 doneBytes += item.size
                 doneFiles++
                 emit(action, item.name, force = true)
-                return
+                return true
             }
         }
 
-        try {
-            val crcSource = transfer(from, item, to, targetPath, action)
-            if (verify) {
-                val crcDest = verifyCopy(to, targetPath, item.size, item.name, crcSource)
-                if (crcDest != crcSource) {
-                    runCatching { to.delete(targetPath) }
-                    errors.add("${item.name}: la copia no coincide con el original, se descartó")
-                    doneBytes += item.size
-                    doneFiles++
-                    return
-                }
-            }
-            if (move) {
-                // El original solo se borra con la comprobación hecha.
-                runCatching { from.delete(item.path) }
-                    .onFailure { errors.add("${item.name}: copiado, pero no se pudo borrar el original") }
-            }
-        } catch (e: CancelledException) {
-            runCatching { to.delete(targetPath) }
-            throw e
-        } catch (e: Exception) {
-            errors.add("${item.name}: ${e.message ?: e.javaClass.simpleName}")
-        }
+        val ok = copyFile(from, item, to, destDir, targetName, existing, move, action)
         doneBytes += item.size
         doneFiles++
         emit(action, item.name, force = true)
+        return ok
     }
 
-    /** Copia un archivo y devuelve la huella CRC32 de lo que se leyó. */
+    /** Pasa un archivo: con nombre provisional, comprobado, y solo entonces con su nombre. Devuelve true si pasó. */
+    private fun copyFile(
+        from: FileSource,
+        item: FileItem,
+        to: FileSource,
+        destDir: String,
+        targetName: String,
+        existing: HashMap<String, FileItem>,
+        move: Boolean,
+        action: String,
+    ): Boolean {
+        val target = joinPath(destDir, targetName)
+        // Lo que se reemplaza se escribe encima, como siempre: puede no haber sitio para tener los dos.
+        val usePartial = targetName !in existing && to.allowsPartial(destDir)
+        val known = journal?.takeIf { it.resumed }?.halves?.get(target)
+        val old = known?.takeIf {
+            it.size == item.size && it.modified == item.lastModified
+        }
+        val writtenName = when {
+            !usePartial -> targetName
+            known != null -> nameOf(known.written)
+            else -> uniqueName(existing.keys, partialName(targetName))
+        }
+        val written = joinPath(destDir, writtenName)
+        var from0 = 0L
+        var crc0 = 0L
+        if (usePartial && old != null && to.canContinue(written)) {
+            // De lo anotado, el último punto que de verdad está en el destino. Por red se deja un margen: lo que
+            // la consola recibió justo antes de cortarse pudo no alcanzar a llegar a su disco.
+            val margin = if (to.isRemote) 8L shl 20 else 0L
+            val have = (to.stat(written)?.size ?: 0L) - margin
+            old.points.lastOrNull { it.offset <= have }?.let { from0 = it.offset; crc0 = it.crc }
+        }
+        journal?.start(target, written, item.size, item.lastModified)
+        if (from0 > 0) journal?.point(from0, crc0)
+
+        try {
+            val (length, crcSource) = try {
+                transfer(from, item, to, written, action, from0, crc0)
+            } catch (e: CannotContinue) {
+                skippedBytes -= from0
+                journal?.start(target, written, item.size, item.lastModified)
+                transfer(from, item, to, written, action, 0, 0)
+            }
+            checkWhole(from, item, to, written, length, move)
+            if (verify && verifyCopy(to, written, length, item.name, crcSource) != crcSource) {
+                runCatching { to.delete(written) }
+                return failed("${item.name}: la copia no coincide con el original, se descartó")
+            }
+            if (move) to.settle(written)
+            if (usePartial && !to.moveWithin(written, target)) {
+                try {
+                    to.rename(written, targetName)
+                } catch (e: Exception) {
+                    return failed("${item.name}: pasó completo, pero quedó con el nombre “$writtenName” (${e.message})")
+                }
+            }
+            existing[targetName] = FileItem(targetName, target, false, length, sourceId = to.id)
+            journal?.finished(target, length)
+            if (move) {
+                // El original solo se borra con la comprobación hecha.
+                runCatching { from.delete(item.path) }
+                    .onFailure { return failed("${item.name}: copiado, pero no se pudo borrar el original") }
+            }
+            return true
+        } catch (e: CancelledException) {
+            runCatching { to.delete(written) }
+            throw e
+        } catch (e: Exception) {
+            // Sin libreta nadie va a seguir este pedazo; con ella se deja, y si el destino sigue ahí, se retoma.
+            if (usePartial && (journal == null || !to.canContinue(written))) runCatching { to.delete(written) }
+            stopIfGone(from, to, item)
+            return failed("${item.name}: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Si lo que falló es que ya no hay memoria o consola, no tiene sentido fallar otra vez con cada archivo que falta:
+     * se para aquí, y luego se sigue.
+     */
+    private fun stopIfGone(from: FileSource, to: FileSource, item: FileItem) {
+        val journal = journal ?: return
+        // Por red, el primer intento puede tropezar con la conexión que se acaba de romper; el segundo abre otra.
+        fun gone(s: FileSource, dir: String) =
+            runCatching { s.list(dir) }.isFailure && (!s.isRemote || runCatching { s.list(dir) }.isFailure)
+        if (gone(to, journal.job.destDir)) {
+            throw UserError("Se perdió la conexión con «${to.title}» en “${item.name}”. Lo que ya pasó está a salvo.")
+        }
+        if (gone(from, parentOf(item.path) ?: "/")) {
+            throw UserError("Se perdió la conexión con «${from.title}» en “${item.name}”. Lo que ya pasó está a salvo.")
+        }
+    }
+
+    /** Copia un archivo desde [offset] y devuelve cuánto mide entero y la huella CRC32 de lo que se leyó. */
     private fun transfer(
         from: FileSource,
         item: FileItem,
         to: FileSource,
-        targetPath: String,
+        path: String,
         action: String,
-    ): Long {
+        offset: Long,
+        crcBefore: Long,
+    ): Pair<Long, Long> {
         val crc = CRC32()
-        from.openRead(item.path).use { input ->
+        val counted = from.openReadAt(item.path, offset).use { input ->
             // El flujo va calculando la huella según se lee, así sirve igual
             // cuando el destino escribe por su cuenta (por ejemplo, subiendo por FTP).
-            val counted = CrcInputStream(input, crc)
-            to.writeFrom(
-                path = targetPath,
-                input = counted,
+            val stream = CrcInputStream(input, crc)
+            fun whole() = if (offset == 0L) crc.value else combineCrc(crcBefore, crc.value, stream.count)
+            skippedBytes += offset
+            to.writePart(
+                path = path,
+                input = stream,
                 size = item.size,
+                offset = offset,
                 onProgress = { written -> emit(action, item.name, extraBytes = written) },
                 checkCancelled = { checkCancelled() },
+                onSafe = { at -> if (at == offset + stream.count) journal?.point(at, whole()) },
             )
+            stream.count to whole()
         }
-        return crc.value
+        return (offset + counted.first) to counted.second
+    }
+
+    /** Aunque la verificación esté apagada: ¿se leyó el original hasta el final, y llegó todo? */
+    private fun checkWhole(from: FileSource, item: FileItem, to: FileSource, path: String, length: Long, move: Boolean) {
+        if (length != item.size) {
+            // El tamaño anunciado puede no ser el de verdad: las capturas de FTP 360 no existen hasta que se piden, y un
+            // registro puede crecer mientras se copia. Vale si el origen, preguntado ahora, dice lo mismo que se leyó.
+            val now = runCatching { from.stat(item.path) }.getOrNull()?.size
+            val unknown = item.size <= 0L && !move
+            if (now != length && !unknown && !(from.isRemote && CAPTURE.matches(item.path))) {
+                throw UserError("se cortó: el original pesa ${formatSize(item.size)} y solo se leyeron ${formatSize(length)}")
+            }
+        }
+        val arrived = runCatching { to.stat(path) }.getOrNull()?.size
+        // Algunas ubicaciones (nubes) dicen 0 hasta mucho después: eso es no saber, no que falte.
+        if (arrived == null || (arrived == 0L && length > 0 && !to.canContinue(path))) {
+            if (move) throw UserError("no se pudo comprobar que llegó, así que el original sigue en su sitio")
+        } else if (arrived != length) {
+            throw UserError("llegó incompleto (${formatSize(arrived)} de ${formatSize(length)})")
+        }
     }
 
     /**
@@ -426,20 +608,26 @@ class FileOperations(
     }
 }
 
+/** Las fotos de la pantalla que FTP 360 toma en el momento de bajarlas. */
+private val CAPTURE = Regex("/captura(-lineal)?\\.(bmp|jpg)", RegexOption.IGNORE_CASE)
+
 /** Flujo que va calculando la huella CRC32 de todo lo que pasa por él. */
 private class CrcInputStream(
     private val inner: InputStream,
     private val crc: CRC32,
 ) : InputStream() {
+    var count = 0L
+        private set
+
     override fun read(): Int {
         val b = inner.read()
-        if (b >= 0) crc.update(b)
+        if (b >= 0) { crc.update(b); count++ }
         return b
     }
 
     override fun read(b: ByteArray, off: Int, len: Int): Int {
         val n = inner.read(b, off, len)
-        if (n > 0) crc.update(b, off, n)
+        if (n > 0) { crc.update(b, off, n); count += n }
         return n
     }
 

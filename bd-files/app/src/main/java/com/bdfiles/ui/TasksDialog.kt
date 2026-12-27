@@ -51,7 +51,7 @@ fun TasksDialog(vm: AppViewModel, onDismiss: () -> Unit) {
         title = { Text("Lista de tareas") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (running.isEmpty() && vm.pendingClips.isEmpty() && finished.isEmpty()) {
+                if (running.isEmpty() && vm.pendingClips.isEmpty() && finished.isEmpty() && vm.interrupted.isEmpty()) {
                     Text("No hay nada todavía. Lo que copies, cortes o hagas aparece aquí.", color = BD.TextLow)
                 }
 
@@ -60,6 +60,19 @@ fun TasksDialog(vm: AppViewModel, onDismiss: () -> Unit) {
                     Text("Toca una para ver su progreso o cancelarla.", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
                     Spacer(Modifier.height(6.dp))
                     running.forEach { t -> RunningRow(t) { vm.showTask(t) } }
+                }
+
+                if (vm.interrupted.isNotEmpty()) {
+                    Section("A MEDIAS")
+                    Text(
+                        "Se cortaron antes de terminar. Toca una para seguir solo con lo que falta.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = BD.TextLow,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    vm.interrupted.toList().forEach { j ->
+                        HalfRow(j.job.title, vm.halfText(j), onClick = { vm.askContinue(j) }, onForget = { vm.askForget(j) })
+                    }
                 }
 
                 if (vm.pendingClips.isNotEmpty()) {
@@ -160,12 +173,27 @@ private fun PendingRow(c: Clipboard, onClick: () -> Unit, onForget: () -> Unit) 
 }
 
 @Composable
+private fun HalfRow(title: String, detail: String, onClick: () -> Unit, onForget: () -> Unit) {
+    RowCard(onClick) {
+        Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text(title, maxLines = NAME_LINES)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = BD.Pink)
+            }
+            IconButton(onClick = onForget) {
+                Icon(Icons.Filled.Close, "Olvidar esta copia", tint = BD.TextLow)
+            }
+        }
+    }
+}
+
+@Composable
 private fun FinishedRow(t: BgTask) {
     RowCard(null) {
         Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 when (t.state) {
-                    TaskState.DONE -> "✅"
+                    TaskState.DONE -> if (t.failedParts) "⚠️" else "✅"
                     TaskState.CANCELLED -> "⏹"
                     else -> "⚠️"
                 },

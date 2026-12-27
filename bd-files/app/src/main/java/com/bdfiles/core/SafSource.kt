@@ -153,6 +153,8 @@ class SafSource(
             ?: throw UserError("No se pudo escribir en “${nameOf(clean)}”")
     }
 
+    override fun allowsPartial(dir: String): Boolean = true
+
     private fun mimeFor(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
         "txt", "log", "ini", "cfg", "meta", "dat" -> "text/plain"
         "xml" -> "text/xml"
