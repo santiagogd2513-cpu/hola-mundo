@@ -75,6 +75,17 @@ class ShortcutTest {
         }
     }
 
+    /** Un último bloque a medias no lo lee la consola: tiene que salir entero pese lo que pese el programita. */
+    @Test fun siempreTerminaEnBloqueEntero() {
+        place("Hdd1/Apps/x/default.xex", xex(0xABCD1234))
+        val t = console().use { it.inspect("/Hdd1/Apps/x/default.xex", 100_064) }
+        for (extra in listOf(0, 2048, 4096, 6144)) {
+            val p = Shortcut.build(launcher + ByteArray(extra), "x", t, 0x51440001, icon)
+            assertEquals("con $extra de más", 0, p.data.size % God.BLOCK)
+            assertTrue(Shortcut.readNote(p.data)!!.same(t))
+        }
+    }
+
     private fun check(folder: String, t: Shortcut.Target, name: String) {
         val type = File(root, "Hdd1/$folder/00007000")
         val header = type.listFiles()!!.single { it.isFile }.readBytes()

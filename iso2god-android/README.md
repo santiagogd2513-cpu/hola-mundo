@@ -54,3 +54,5 @@ El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado
 
 El programita está en `acceso/` (C, hecho con xsdk, de Mena, licencia MIT); la app lleva la copia compilada en
 `app/src/main/assets/acceso.xex`. `acceso/prueba/prueba.c` prueba la búsqueda en Linux.
+
+**0.6.1**: el acceso directo ya no termina a la mitad de un bloque de 4096 (la consola decía «Vuelve a descargarlo»).

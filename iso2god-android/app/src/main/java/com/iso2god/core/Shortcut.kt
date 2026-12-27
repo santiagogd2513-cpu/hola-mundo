@@ -99,7 +99,12 @@ object Shortcut {
 
     fun build(launcher: ByteArray, name: String, t: Target, titleId: Long, icon: ByteArray): Package {
         val xex = withTitleId(launcher, titleId)
-        val root = XisoWriter.Node("acceso", true, children = listOf(file("default.xex", xex), file(NOTE, note(name, t))))
+        val files = listOf(file("default.xex", xex), file(NOTE, note(name, t)))
+        var root = XisoWriter.Node("acceso", true, children = files)
+        // La consola lee el GOD por bloques de dos sectores: si el disco termina a la mitad de uno, sale «Vuelve a descargarlo».
+        // God.fromIso recorta lo que sobra después del último archivo, así que el relleno tiene que ser un archivo.
+        if (XisoWriter.plan(root).totalSectors % 2 != 0L)
+            root = XisoWriter.Node("acceso", true, children = files + file("relleno.bin", ByteArray(2048)))
         val iso = ByteArrayOutputStream()
         XisoWriter.write(XisoWriter.plan(root), iso, { _, _, _ -> }, { false })
         val r = ByteArrayReader(iso.toByteArray())
