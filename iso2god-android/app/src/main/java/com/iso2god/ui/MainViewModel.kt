@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -72,10 +73,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         report = null; error = null; result = null
         isoName = displayName(uri)
         godTitle = isoName?.substringBeforeLast('.') ?: ""
+        icon = null
         busy = true
         viewModelScope.launch {
             try {
                 report = withContext(Dispatchers.IO) { open(uri).use { IsoJob.analyze(it) } }
+                singleDisc = suggestSingleDisc(report?.xex)
             } catch (e: Xdvdfs.NotXboxIso) {
                 error = e.message
             } catch (e: Exception) {
@@ -185,6 +188,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var godTitle by mutableStateOf("")
 
+    /** Icono elegido (PNG de 64×64); si no se elige, se hace uno con las iniciales. */
+    var icon by mutableStateOf<ByteArray?>(null); private set
+    /** Marcar el disco como «1 de 1». */
+    var singleDisc by mutableStateOf(false)
+
+    /** GTA V: el disco 1 solo instala y el 2 es el que se juega; con «2 de 2» el menú de Microsoft no lo muestra. */
+    private fun suggestSingleDisc(titleId: Long?, disc: Int, count: Int) = titleId == 0x545408A7L && disc == 2 && count == 2
+    private fun suggestSingleDisc(x: Xex.Info?) = x != null && suggestSingleDisc(x.titleId, x.discNumber, x.discCount)
+
+    fun pickIcon(uri: Uri) {
+        error = null
+        viewModelScope.launch {
+            try { icon = withContext(Dispatchers.IO) { Icono.fromUri(ctx(), uri) } }
+            catch (e: Exception) { error = e.message ?: "No pude leer esa imagen" }
+        }
+    }
+
     /** Crea <TitleID>/00007000/<MediaID> y <MediaID>.data/Data0000… dentro de la carpeta elegida. */
     fun isoToGod(tree: Uri) {
         val rep = report ?: return
@@ -236,7 +256,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 override fun close() { ch.force(true); ch.close(); pfd.close() }
             }
-        }, { d, t -> prog(d, t, "Haciendo los trozos Data (del último al primero)") }, { cancel })
+        }, { d, t -> prog(d, t, "Haciendo los trozos Data (del último al primero)") }, { cancel },
+            icon = icon ?: Icono.fromTitle(title), singleDisc = singleDisc)
         val hf = type.createFile("application/octet-stream", name) ?: throw IOException("No pude crear la cabecera $name")
         (c.contentResolver.openOutputStream(hf.uri, "w") ?: throw IOException("No pude escribir la cabecera")).use { it.write(res.header) }
         return "Listo: GOD de «$title» en ${xex.titleIdHex}/00007000/$name (${res.partCount} trozo${if (res.partCount == 1) "" else "s"}, " +
@@ -280,7 +301,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     else try { xex = readXex(xexNode.open!!, xexNode.size) } catch (e: Exception) { warn = "No pude leer el default.xex: ${e.message}" }
                     FolderInfo(name, plan, xex, warn)
                 }
-                folder?.let { godTitle = it.name }
+                folder?.let { godTitle = it.name; icon = null; singleDisc = suggestSingleDisc(it.xex) }
             } catch (e: Exception) {
                 error = "No pude preparar la carpeta: ${e.message ?: e.javaClass.simpleName}"
             } finally {
@@ -329,13 +350,112 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ GOD → ISO
 
-    class GodCandidate(val label: String, val parts: List<Saf.Item>, val info: God.GodInfo?, val warning: String?)
+    class GodCandidate(val label: String, val parts: List<Saf.Item>, val info: God.GodInfo?, val warning: String?,
+        val header: Saf.Item? = null, val headerBytes: ByteArray? = null)
     var gods by mutableStateOf<List<GodCandidate>>(emptyList()); private set
-    var god by mutableStateOf<GodCandidate?>(null)
+    var god by mutableStateOf<GodCandidate?>(null); private set
+
+    fun chooseGod(g: GodCandidate?) {
+        god = g; icon = null; result = null; error = null
+        singleDisc = g?.info?.let { suggestSingleDisc(it.titleIdHex.toLong(16), it.discNumber, it.discCount) } ?: false
+    }
+
+    // La cabecera de antes se guarda dentro de la app, no al lado del juego: un archivo de más en 00007000 estorba.
+    private fun backupFile(g: GodCandidate) = g.info?.let { File(File(ctx().filesDir, "cabeceras"), "${it.titleIdHex}-${it.mediaIdHex}") }
+    fun hasBackup(g: GodCandidate) = backupFile(g)?.isFile == true
+
+    /** Arregla la cabecera de un GOD ya hecho para que salga en el menú de Microsoft. Los trozos Data no se tocan. */
+    fun fixHeader() {
+        val g = god ?: return
+        val item = g.header ?: return
+        val single = singleDisc
+        val chosen = icon
+        work(1) {
+            val old = readAll(item.uri)
+            val new = God.forDashboard(old, chosen ?: if (God.hasIcon(old)) null else Icono.fromTitle(g.info?.title ?: ""), single)
+            val b = backupFile(g) ?: throw IOException("No pude leer la cabecera")
+            if (!b.isFile) { // solo la primera: la original
+                b.parentFile?.mkdirs()
+                val tmp = File(b.path + ".tmp")
+                tmp.writeBytes(old)
+                if (!tmp.renameTo(b)) throw IOException("No pude guardar la copia de la cabecera; no toqué nada")
+            }
+            replaceHeader(item.uri, old, new)
+            refresh(g, item, new)
+            "Listo: cabecera de «${g.label}» arreglada y comprobada. Copia a la consola solo el archivo ${item.name} " +
+                "(${Units.size(new.size.toLong())}) encima del que está; la carpeta .data no hace falta."
+        }
+    }
+
+    fun undoHeader() {
+        val g = god ?: return
+        val item = g.header ?: return
+        work(1) {
+            val b = backupFile(g)?.takeIf { it.isFile } ?: throw IOException("No hay copia guardada")
+            val original = b.readBytes()
+            replaceHeader(item.uri, readAll(item.uri), original)
+            b.delete()
+            refresh(g, item, original)
+            "Listo: volvió la cabecera de antes."
+        }
+    }
+
+    private fun labelOf(i: God.GodInfo) = i.title.ifBlank { "Juego ${i.titleIdHex}" } +
+        if (i.discCount > 1) " (disco ${i.discNumber} de ${i.discCount})" else ""
+
+    /** Solo la cabecera (el archivo de 44 KB), sin los trozos: para arreglarla y volverla a mandar a la consola. */
+    fun pickHeader(uri: Uri) {
+        gods = emptyList(); chooseGod(null)
+        busy = true
+        viewModelScope.launch {
+            try {
+                val g = withContext(Dispatchers.IO) {
+                    val name = displayName(uri) ?: "cabecera"
+                    val b = ByteArray(0xB000 + 1) // uno de más: así se nota si el archivo es otro más grande
+                    var got = 0
+                    (ctx().contentResolver.openInputStream(uri) ?: throw IOException("Android no deja abrir ese archivo")).use { inp ->
+                        while (got < b.size) { val n = inp.read(b, got, b.size - got); if (n < 0) break; got += n }
+                    }
+                    val h = b.copyOf(got)
+                    val info = God.readHeader(h).takeIf { got == 0xB000 }
+                        ?: throw IOException("Ese archivo no es la cabecera de un GOD: es el de 44 KB que está al lado de la carpeta .data")
+                    GodCandidate(labelOf(info), emptyList(), info, null, Saf.Item(uri, "", name, false, got.toLong()), h)
+                }
+                gods = listOf(g); chooseGod(g)
+            } catch (e: Exception) {
+                error = e.message ?: "No pude leer ese archivo"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    private suspend fun refresh(g: GodCandidate, item: Saf.Item, h: ByteArray) = withContext(Dispatchers.Main) {
+        val info = God.readHeader(h)
+        val n = GodCandidate(info?.let(::labelOf) ?: g.label, g.parts, info, g.warning, item, h)
+        gods = gods.map { if (it === g) n else it }
+        god = n
+    }
+
+    private fun readAll(uri: Uri): ByteArray =
+        (ctx().contentResolver.openInputStream(uri) ?: throw IOException("No pude leer la cabecera")).use { it.readBytes() }
+
+    /** Escribe y vuelve a leer; si no quedó igual, devuelve la que estaba. */
+    private fun replaceHeader(uri: Uri, old: ByteArray, new: ByteArray) {
+        fun put(b: ByteArray) =
+            (ctx().contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Android no deja escribir en esa carpeta")).use { it.write(b) }
+        try {
+            put(new)
+            if (!readAll(uri).contentEquals(new)) throw IOException("la cabecera no quedó bien escrita")
+        } catch (e: Exception) {
+            try { put(old) } catch (_: Exception) {}
+            throw IOException("No pude cambiar la cabecera (${e.message}); dejé la que estaba")
+        }
+    }
 
     /** Busca juegos GOD dentro de la carpeta elegida (puede ser la del juego, la 00007000 o la .data). */
     fun pickGodFolder(tree: Uri) {
-        gods = emptyList(); god = null; error = null; result = null
+        gods = emptyList(); chooseGod(null)
         busy = true
         viewModelScope.launch {
             try {
@@ -348,22 +468,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         if (parts.isNotEmpty()) {
                             val base = name.removeSuffix(".data")
                             val headerItem = siblings?.firstOrNull { !it.isDir && it.name.equals(base, true) }
-                            val info = headerItem?.let { h ->
+                            val bytes = headerItem?.let { h ->
                                 try {
                                     c.contentResolver.openInputStream(h.uri)?.use { inp ->
                                         val b = ByteArray(0xB000); var got = 0
                                         while (got < b.size) { val n = inp.read(b, got, b.size - got); if (n < 0) break; got += n }
-                                        God.readHeader(b.copyOf(got))
+                                        b.copyOf(got)
                                     }
                                 } catch (e: Exception) { null }
                             }
+                            val info = bytes?.let { God.readHeader(it) }
                             var warn: String? = null
                             parts.forEachIndexed { i, p -> if (p.name != "Data%04d".format(i) && warn == null) warn = "Falta el trozo Data%04d".format(i) }
                             if (warn == null && info != null && info.partCount > 0 && info.partCount != parts.size)
                                 warn = "Hay ${parts.size} trozos Data y la cabecera dice ${info.partCount}: faltan archivos"
                             if (info == null && warn == null) warn = "No encontré la cabecera ($base) al lado de la carpeta .data: se convierte igual, pero sin nombre."
-                            val label = info?.let { (it.title.ifBlank { "Juego ${it.titleIdHex}" }) + if (it.discCount > 1) " (disco ${it.discNumber} de ${it.discCount})" else "" } ?: base
-                            out.add(GodCandidate(label, parts, info, warn))
+                            val label = info?.let(::labelOf) ?: base
+                            out.add(GodCandidate(label, parts, info, warn, headerItem, bytes))
                             return
                         }
                         if (depth >= 4) return
@@ -374,7 +495,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     out
                 }
                 gods = found
-                if (found.size == 1) god = found[0]
+                if (found.size == 1) chooseGod(found[0])
                 if (found.isEmpty()) error = "No encontré ningún juego GOD (carpetas .data con Data0000) en esa carpeta."
             } catch (e: Exception) {
                 error = "No pude leer la carpeta: ${e.message ?: e.javaClass.simpleName}"

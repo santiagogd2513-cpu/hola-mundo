@@ -63,6 +63,7 @@ object God {
         partWriter: (Int) -> PartWriter,
         progress: (Long, Long) -> Unit, cancelled: () -> Boolean,
         geo: Geometry = REAL,
+        icon: ByteArray? = null, singleDisc: Boolean = false,
     ): Result {
         val start = vol.layout.offset
         val dataBytes = usedSize(vol)
@@ -112,7 +113,7 @@ object God {
             partsBytes += filePos
         }
         val name = fileName(xex)
-        val header = header(xex, title, blocks, partCount, partsBytes, sha1(nextMaster!!))
+        val header = forDashboard(header(xex, title, blocks, partCount, partsBytes, sha1(nextMaster!!)), icon, singleDisc)
         return Result(partCount, dataBytes, partsBytes, header, name)
     }
 
@@ -149,6 +150,48 @@ object God {
         digest.copyInto(h, 0x32C)
         return h
     }
+
+    /** Lo más que puede pesar el icono (PNG) dentro de la cabecera. */
+    const val MAX_ICON = 0x4000
+
+    /** Tamaño, prioridad e hilo de lectura que traen las cabeceras que el menú de Microsoft sí muestra. */
+    private val READ_SETTINGS = byteArrayOf(0x05, 0x05, 0x11)
+
+    /** Por qué no se puede retocar esta cabecera (null = sí se puede). */
+    fun whyNotFixable(h: ByteArray): String? {
+        val magic = if (h.size >= 4) String(h, 0, 4, Charsets.US_ASCII) else ""
+        if (h.size != 0xB000 || magic !in setOf("LIVE", "PIRS", "CON ")) return "La cabecera no es la de un GOD (pesa ${h.size} bytes y tenían que ser ${0xB000})"
+        if (Xex.be32(h, 0x344).toInt() != CONTENT_TYPE_GOD || h[0x379].toInt() != 0x24) return "Esa cabecera no es de un juego GOD"
+        if (magic != "LIVE" || (4 until 0x104).any { h[it].toInt() != 0 }) return "Este GOD viene firmado de fábrica: no hay que tocarlo"
+        if (!sha1(h, 0x344, 0xB000 - 0x344).contentEquals(h.copyOfRange(0x32C, 0x340))) return "La cabecera está dañada (su huella no cuadra)"
+        return null
+    }
+
+    /**
+     * Deja la cabecera como las que muestra el menú de Microsoft en «Mis juegos»: tamaño del contenido en 0, los
+     * ajustes de lectura puestos y un icono. [singleDisc] la marca como disco 1 de 1 (para el disco de jugar de un
+     * juego que trae otro solo de instalación). Con [icon] en null se queda el icono que tenga. No toca ni el nombre
+     * ni la huella de los datos: los trozos Data sirven tal cual.
+     */
+    fun forDashboard(header: ByteArray, icon: ByteArray?, singleDisc: Boolean): ByteArray {
+        whyNotFixable(header)?.let { throw IOException(it) }
+        val h = header.copyOf()
+        be64(h, 0x34C, 0)
+        READ_SETTINGS.copyInto(h, 0x37A)
+        if (singleDisc) { h[0x366] = 1; h[0x367] = 1 }
+        if (icon != null) {
+            if (icon.isEmpty() || icon.size > MAX_ICON) throw IOException("El icono pesa ${icon.size} bytes y caben $MAX_ICON")
+            for ((size, pos) in listOf(0x1712 to 0x171A, 0x1716 to 0x571A)) {
+                be32(h, size, icon.size.toLong())
+                h.fill(0, pos, pos + MAX_ICON)
+                icon.copyInto(h, pos)
+            }
+        }
+        sha1(h, 0x344, 0xB000 - 0x344).copyInto(h, 0x32C)
+        return h
+    }
+
+    fun hasIcon(h: ByteArray): Boolean = h.size >= 0x171A && Xex.be32(h, 0x1712) in 1..MAX_ICON.toLong()
 
     class GodInfo(val titleIdHex: String, val mediaIdHex: String, val title: String, val partCount: Int, val discNumber: Int, val discCount: Int)
 

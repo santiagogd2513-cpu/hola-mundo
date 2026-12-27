@@ -205,4 +205,38 @@ class ConvertTest {
             for (i in 0 until res.partCount) assertArrayEquals(parts2[i].data, parts.getValue(i).data)
         }
     }
+
+    private fun sha(h: ByteArray) = java.security.MessageDigest.getInstance("SHA-1").digest(h.copyOfRange(0x344, 0xB000))
+
+    /** La cabecera como la quiere el menú de Microsoft: solo cambian esos campos y la huella. */
+    @Test fun headerForDashboard() {
+        val h = roundTrip(buildIso(), God.REAL).first.header
+        assertArrayEquals(ByteArray(8), h.copyOfRange(0x34C, 0x354))
+        assertArrayEquals(byteArrayOf(0x24, 5, 5, 0x11), h.copyOfRange(0x379, 0x37D))
+        assertTrue(!God.hasIcon(h))
+        // una cabecera de las versiones de antes
+        val old = God.header(Xex.parse(xex), "Juego de prueba", 100, 1, 413696, ByteArray(20) { it.toByte() })
+        val icon = ByteArray(5000) { (it * 3 + 1).toByte() }
+        val new = God.forDashboard(old, icon, true)
+        assertArrayEquals(sha(new), new.copyOfRange(0x32C, 0x340))
+        assertEquals(1, God.readHeader(new)!!.discCount); assertEquals("Juego de prueba", God.readHeader(new)!!.title)
+        for (o in listOf(0x171A, 0x571A)) assertArrayEquals(icon, new.copyOfRange(o, o + icon.size))
+        assertTrue(God.hasIcon(new))
+        val allowed = listOf(0x32C until 0x340, 0x34C until 0x354, 0x366 until 0x368, 0x37A until 0x37D, 0x1712 until 0x971A)
+        for (i in old.indices) if (old[i] != new[i]) assertTrue("cambió 0x%X".format(i), allowed.any { i in it })
+        // repetirlo sin icono nuevo no cambia nada; un icono más corto no deja restos del otro
+        assertArrayEquals(new, God.forDashboard(new, null, false))
+        assertTrue((0x171A + 10 until 0x571A).all { God.forDashboard(new, ByteArray(10) { 7 }, false)[it].toInt() == 0 })
+    }
+
+    @Test fun headerThatMustNotBeTouched() {
+        val old = God.header(Xex.parse(xex), "Juego", 100, 1, 413696, ByteArray(20))
+        fun rejected(h: ByteArray, icon: ByteArray?, text: String) {
+            try { God.forDashboard(h, icon, false); fail(text) } catch (e: IOException) { assertTrue(e.message, e.message!!.contains(text)) }
+        }
+        rejected(old.copyOf().also { it[10] = 1 }, null, "firmado")
+        rejected(old.copyOf().also { it[0x420] = 1 }, null, "dañada")
+        rejected(old.copyOf(0x400), null, "no es la de un GOD")
+        rejected(old, ByteArray(God.MAX_ICON + 1), "icono")
+    }
 }

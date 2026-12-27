@@ -27,3 +27,11 @@ El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado
   los archivos al GOD, sin armar la ISO en el celular (no hace falta espacio para la ISO).
 - Icono de información (la «i», arriba a la derecha): versión, número de compilación, autor original de Iso2God
   (KrK e InsaneNutter, Iso2God para PC) y la adaptación hecha por Santiago.
+
+## Novedades de la 0.4
+
+- El GOD ya sale con la cabecera que acepta «Mis juegos» del menú de Microsoft: con icono (el que elijas o uno con
+  las iniciales), los ajustes de lectura puestos y el tamaño del contenido en 0.
+- «Marcarlo como disco único», para juegos como GTA V, donde un disco solo instala y el otro es el que se juega.
+- **Arreglar la cabecera** de un GOD ya hecho (en «GOD → ISO»): no toca los trozos Data ni hay que volver a convertir.
+  También se puede elegir solo la cabecera (el archivo de 44 KB). Guarda la cabecera de antes dentro de la app y se puede volver a ella.

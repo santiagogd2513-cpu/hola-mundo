@@ -1,6 +1,15 @@
 package com.iso2god
 
 import android.os.Bundle
+import com.iso2god.ui.Icono
+import com.iso2god.core.God
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.Image
+import android.graphics.BitmapFactory
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -102,6 +111,12 @@ private fun Screen(vm: MainViewModel) {
     val pickFolderGodDest = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) vm.folderToGod(uri)
     }
+    val pickIcon = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.pickIcon(uri)
+    }
+    val pickHeader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.pickHeader(uri)
+    }
     var showInfo by remember { mutableStateOf(false) }
     if (showInfo) AboutDialog { showInfo = false }
     val saveGodIso = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
@@ -155,6 +170,11 @@ private fun Screen(vm: MainViewModel) {
                     )
                 }
                 item { BigButton("Elegir carpeta GOD", idle) { pickGod.launch(null) } }
+                item {
+                    OutlinedButton(onClick = { pickHeader.launch(arrayOf("*/*")) }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
+                        Text("Solo arreglar la cabecera (el archivo de 44 KB)…", color = Color.White)
+                    }
+                }
             }
         }
         if (vm.busy) item {
@@ -189,10 +209,11 @@ private fun Screen(vm: MainViewModel) {
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            MenuOptions(vm, vm.godTitle, rep.xex.discNumber to rep.xex.discCount, idle) { pickIcon.launch(arrayOf("image/*")) }
                             BigButton("Convertir a GOD…", idle) { pickGodDest.launch(null) }
                             Text(
                                 "Elige dónde guardarlo: se crea la carpeta ${rep.xex.titleIdHex}/00007000 con el juego adentro. " +
-                                    "Necesitas ${Units.size(com.iso2god.core.God.usedSize(rep.volume))} libres.",
+                                    "Necesitas ${Units.size(God.usedSize(rep.volume))} libres.",
                                 color = Low, fontSize = 13.sp,
                             )
                         }
@@ -238,6 +259,7 @@ private fun Screen(vm: MainViewModel) {
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        MenuOptions(vm, vm.godTitle, f.xex.discNumber to f.xex.discCount, idle) { pickIcon.launch(arrayOf("image/*")) }
                         BigButton("Convertir a GOD…", idle) { pickFolderGodDest.launch(null) }
                         Text(
                             "Va directo de la carpeta al GOD, sin hacer la ISO en medio. Elige dónde guardarlo: se crea " +
@@ -251,7 +273,7 @@ private fun Screen(vm: MainViewModel) {
                 if (vm.gods.size > 1) {
                     item { Text("Hay ${vm.gods.size} juegos GOD aquí. Toca el que quieres:", color = Color.White) }
                     items(vm.gods) { g ->
-                        OutlinedButton(onClick = { vm.god = g }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { vm.chooseGod(g) }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
                             Text((if (vm.god === g) "✓ " else "") + g.label + "  (${g.parts.size} trozos)", color = if (vm.god === g) Green else Color.White)
                         }
                     }
@@ -265,20 +287,68 @@ private fun Screen(vm: MainViewModel) {
                                 Line("Media ID", i.mediaIdHex, mono = true)
                                 if (i.discCount > 0) Line("Disco", "${i.discNumber} de ${i.discCount}")
                             }
-                            Line("Trozos Data", "${g.parts.size} (${Units.size(g.parts.sumOf { it.size })})")
+                            if (g.parts.isNotEmpty()) Line("Trozos Data", "${g.parts.size} (${Units.size(g.parts.sumOf { it.size })})")
                             g.warning?.let { Text("⚠ $it", color = Warn, fontSize = 14.sp) }
                         }
                     }
-                    if (!vm.working) item {
+                    if (!vm.working && g.parts.isNotEmpty()) item {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             BigButton("Crear ISO…", idle) { saveGodIso.launch(vm.suggestedGodIsoName()) }
                             Text("Necesitas unos ${Units.size(g.parts.sumOf { it.size })} libres.", color = Low, fontSize = 13.sp)
+                        }
+                    }
+                    if (!vm.working && g.info != null && g.headerBytes != null) item {
+                        val no = God.whyNotFixable(g.headerBytes)
+                        InfoBox {
+                            Text("¿No sale en «Mis juegos» del menú de Microsoft?", color = Green, fontWeight = FontWeight.SemiBold)
+                            if (no != null) Text(no, color = Low, fontSize = 14.sp)
+                            else {
+                                MenuOptions(vm, g.info.title, g.info.discNumber to g.info.discCount, idle, God.hasIcon(g.headerBytes)) {
+                                    pickIcon.launch(arrayOf("image/*"))
+                                }
+                                BigButton("Arreglar la cabecera", idle) { vm.fixHeader() }
+                                Text("Tarda un segundo y no toca los trozos Data. No hay que volver a convertir el juego.", color = Low, fontSize = 13.sp)
+                                if (vm.hasBackup(g)) TextButton(onClick = { vm.undoHeader() }, enabled = idle) { Text("Volver a la cabecera de antes", color = Warn) }
+                            }
                         }
                     }
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** El icono del juego y, si son varios discos, si se marca como disco único. */
+@Composable
+private fun MenuOptions(vm: MainViewModel, title: String, disc: Pair<Int, Int>, idle: Boolean, hasIcon: Boolean = false, onPick: () -> Unit) {
+    val chosen = vm.icon
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (chosen != null || !hasIcon) {
+            val img = remember(chosen, title) {
+                val b = chosen ?: Icono.fromTitle(title)
+                BitmapFactory.decodeByteArray(b, 0, b.size).asImageBitmap()
+            }
+            Image(img, "Icono del juego", Modifier.size(64.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                if (chosen != null) "Icono elegido" else if (hasIcon) "Ya trae icono (se queda ese)" else "Icono con las iniciales",
+                color = Low, fontSize = 13.sp,
+            )
+            OutlinedButton(onClick = onPick, enabled = idle) { Text("Elegir imagen…", color = Color.White) }
+        }
+    }
+    if (disc.second > 1) Row(
+        Modifier.fillMaxWidth().toggleable(vm.singleDisc, enabled = idle, role = Role.Checkbox) { vm.singleDisc = it },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = vm.singleDisc, onCheckedChange = null, enabled = idle, modifier = Modifier.padding(end = 10.dp))
+        Text(
+            "Marcarlo como disco único. Dice «${disc.first} de ${disc.second}». Úsalo en juegos como GTA V, donde un disco " +
+                "solo instala. Si el juego pide cambiar de disco mientras juegas, déjalo sin marcar.",
+            color = Color.White, fontSize = 13.sp,
+        )
     }
 }
 
