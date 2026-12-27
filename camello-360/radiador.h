@@ -76,7 +76,9 @@ static void rad_refill(uint32_t time, uint32_t ped, uint32_t car)
 
 static void rad_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t pressed, bool active)
 {
+#ifndef RAD_OWN_PROMPT
     fuel_prompt_extra = rad_prompt_line;
+#endif
 
     // El radiador roto que se rellenó: se acabó el agua.
     if (rad.leak_car && (int32_t)(time - rad.leak_until) >= 0) {

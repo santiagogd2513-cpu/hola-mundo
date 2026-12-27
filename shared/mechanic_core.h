@@ -44,6 +44,28 @@
 #ifndef MECH_TANK_EMPTY
 #define MECH_TANK_EMPTY(car) ((void)(car))
 #endif
+/* Controles que se le apagan al juego mientras se trabaja (los números cambian con la versión). */
+#ifndef MECH_BLOCKED
+#define MECH_BLOCKED 0, 1, 2, 19, 21, 22, 23, 24, 25, 26, 27, 30, 31, 32, 33, 34, 35, 37, 44, 45, 80, 140, 141, 142, 143
+#endif
+/* Cobro: MECH_PRICE(trabajo) en dólares y MECH_PAY(ped, precio), falso si no alcanza. */
+#ifndef MECH_PRICE
+#define MECH_PRICE(job) 0u
+#endif
+#ifndef MECH_PAY
+#define MECH_PAY(ped, price) ((void)(ped), (void)(price), true)
+#endif
+#ifndef MECH_MENU_ROWS
+#define MECH_MENU_ROWS 14
+#endif
+/* Arrancar una pieza (Trevor): con qué se sostiene. */
+#ifndef MECH_RIP_HELD
+#define MECH_RIP_HELD(pad) ((pad)->buttons & MECH_X)
+#define MECH_RIP_TEXT "Mantén X: arráncalo."
+#endif
+#ifndef MECH_NEW_TANK_TEXT
+#define MECH_NEW_TANK_TEXT " % (llega vacío)."
+#endif
 #define MECH_FN static __attribute__((unused))
 
 /* Natives propios del mecánico (dirección y firma FNV-1a de sus primeros 32 bytes, TU0). */
@@ -131,7 +153,7 @@ enum { MK_BATTERY, MK_RADIATOR, MK_GEARBOX, MK_TANK, MK_KINDS, MECH_SPARES = 3 }
 static const uint8_t mech_kind_part[MK_KINDS] = {DP_BATTERY, DP_RADIATOR, DP_TRANSMISSION, DP_TANK};
 static const char *const mech_kind_names[MK_KINDS] = {"batería", "radiador", "transmisión", "tanque"};
 
-enum { MECH_MENU_MAX = 14, MECH_ALIGN_ZONE = 110, MECH_ALIGN_HOLD = 1200, MECH_NEEDLE_LO = 690, MECH_NEEDLE_HI = 840 };
+enum { MECH_MENU_MAX = MECH_MENU_ROWS, MECH_ALIGN_ZONE = 110, MECH_ALIGN_HOLD = 1200, MECH_NEEDLE_LO = 690, MECH_NEEDLE_HI = 840 };
 /* Ángulos (grados, contra el reloj desde la derecha) de las 5 tuercas: arriba y luego con el reloj. */
 static const int16_t mech_nut_angle[5] = {90, 18, 306, 234, 162};
 static const int16_t mech_nut_dx[5] = {0, 66, 41, -41, -66}, mech_nut_dy[5] = {-120, -37, 97, 97, -37};
@@ -502,7 +524,7 @@ MECH_FN bool mech_stage_tick(uint32_t time, const MechPad *pad, int32_t dt)
         if (pad->rt > 60) mech.drain -= dt / 4;
         return mech.drain <= 0;
     case MS_RIP:
-        if (pad->buttons & MECH_X) mech.rip += dt;
+        if (MECH_RIP_HELD(pad)) mech.rip += dt;
         return mech.rip >= 1500;
     default:
         return true;
@@ -527,7 +549,7 @@ MECH_FN const char *mech_instruction(const MechStage *st)
     case MS_TAPS: return "Toca X rápido: quita los vidrios rotos.";
     case MS_WIRE: return "Cable rojo al borne +: cruceta izquierda o derecha.";
     case MS_DRAIN: return "Mantén RT: vacía el tanque.";
-    case MS_RIP: return "Mantén X: arráncalo.";
+    case MS_RIP: return MECH_RIP_TEXT;
     default: return "";
     }
 }
@@ -782,7 +804,7 @@ MECH_FN void mech_complete(void)
         damage_append(text, &n, sizeof text, damage_names[part]);
         damage_append(text, &n, sizeof text, " puesto: ");
         damage_append_number(text, &n, sizeof text, health / 10u);
-        damage_append(text, &n, sizeof text, job == MJ_PUT_TANK ? " % (llega vacío)." : " %.");
+        damage_append(text, &n, sizeof text, job == MJ_PUT_TANK ? MECH_NEW_TANK_TEXT : " %.");
         break;
     }
     case MJ_TAKE_BATTERY: case MJ_TAKE_RADIATOR: case MJ_TAKE_GEARBOX: case MJ_TAKE_TANK: {
@@ -841,8 +863,7 @@ MECH_FN void mech_complete(void)
 
 MECH_FN void mech_controls(void)
 {
-    static const uint8_t blocked[] = {0, 1, 2, 19, 21, 22, 23, 24, 25, 26, 27, 30, 31, 32, 33, 34, 35, 37, 44, 45,
-                                      80, 140, 141, 142, 143};
+    static const uint8_t blocked[] = {MECH_BLOCKED};
     for (unsigned i = 0; i < sizeof blocked; ++i) CALL(DN_DISABLE_CONTROL, 0, blocked[i], 1);
 }
 
@@ -1005,6 +1026,11 @@ MECH_FN void mech_menu_build(uint32_t ped, uint32_t car)
         int best = mech_best_spare(k);
         if (best >= 0 && mech.spare[k][best] > h[mech_kind_part[k]]) mech_menu_add(MJ_PUT_BATTERY + k, best);
     }
+#ifdef MECH_PARTS_IN_MENU  /* sin repuestos de mano: ruedas, puertas, capó y baúl salen en la lista (arg: la pieza) */
+    for (int p = DP_WHEEL_LF; p <= DP_TRUNK; ++p)
+        if (h[p] != DAMAGE_MISSING && h[p] < 900)
+            mech_menu_add(p <= DP_WHEEL_RR ? MJ_WHEEL : p <= DP_DOOR_RR ? MJ_DOOR : p == DP_HOOD ? MJ_HOOD : MJ_TRUNK, p);
+#endif
     if (h[DP_WINDOWS] < DAMAGE_FULL) mech_menu_add(MJ_WINDOWS, 0);
     for (unsigned k = 0; k < MK_KINDS; ++k) {
         unsigned part = mech_kind_part[k];
@@ -1022,8 +1048,10 @@ MECH_FN void mech_menu_draw(uint32_t car)
     for (unsigned i = 0; i < mech.menu_count; ++i) {
         char text[80];
         unsigned n = 0, job = mech.menu_job[i];
-        damage_append(text, &n, sizeof text, mech_job_names[job]);
+        const bool outer = job >= MJ_WHEEL && job <= MJ_TRUNK;
+        damage_append(text, &n, sizeof text, outer ? damage_names[(int)mech.menu_arg[i]] : mech_job_names[job]);
         unsigned value = DAMAGE_MISSING;
+        if (outer && s) value = s->health[(int)mech.menu_arg[i]];
         if (job >= MJ_PUT_BATTERY && job <= MJ_PUT_TANK) value = mech.spare[job - MJ_PUT_BATTERY][(int)mech.menu_arg[i]];
         else if (job >= MJ_TAKE_BATTERY && job <= MJ_TAKE_TANK && s) value = s->health[mech_kind_part[job - MJ_TAKE_BATTERY]];
         else if (job == MJ_TRANSPLANT && mech.donor) value = (unsigned)damage_scaled(CALL(DN_ENGINE_HEALTH, mech.donor), 0);
@@ -1032,6 +1060,10 @@ MECH_FN void mech_menu_draw(uint32_t car)
             damage_append(text, &n, sizeof text, " (");
             damage_append_number(text, &n, sizeof text, value / 10u);
             damage_append(text, &n, sizeof text, " %)");
+        }
+        if (MECH_PRICE(job)) {
+            damage_append(text, &n, sizeof text, "  $");
+            damage_append_number(text, &n, sizeof text, MECH_PRICE(job));
         }
         const bool selected = i == mech.menu_sel;
         if (selected) mech_box(250, top + 70 + i * 34 + 15, 390, 32, 240, 200, 60, 200);
@@ -1102,7 +1134,14 @@ MECH_FN void mech_frame(uint32_t time, uint32_t ped, const MechPad *pad, bool ca
             if (mech_rising(pad, MECH_A) && mech.menu_count) {
                 unsigned job = mech.menu_job[mech.menu_sel];
                 mech.prev_buttons = pad->buttons;
-                (void)mech_begin(time, ped, mech.menu_car, job, -1, mech.menu_arg[mech.menu_sel], false);
+                const int arg = mech.menu_arg[mech.menu_sel];
+                const bool outer = job >= MJ_WHEEL && job <= MJ_TRUNK, again = mech.saved.car == mech.menu_car && mech.saved.job == job &&
+                                   mech.saved.part == (outer ? arg : -1);  // lo que se dejó a medias ya se pagó
+                if (!again && MECH_PRICE(job) && !MECH_PAY(ped, MECH_PRICE(job))) {
+                    damage_help("No te alcanza la plata para el repuesto.", true);
+                    return;
+                }
+                (void)mech_begin(time, ped, mech.menu_car, job, outer ? arg : -1, outer ? -1 : arg, false);
                 return;
             }
             mech_menu_draw(mech.menu_car);

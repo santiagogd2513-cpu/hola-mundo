@@ -48,6 +48,14 @@
 #define DAMAGE_PTR(pointer) ((uint32_t)(uintptr_t)(pointer))
 #endif
 
+/* Ajustes de quien incluye: cuántos vehículos se recuerdan y el desgaste interno con el que aparece un vehículo (mínimo de cada pieza). */
+#ifndef DAMAGE_SLOTS_MAX
+#define DAMAGE_SLOTS_MAX 16
+#endif
+#ifndef DAMAGE_WEAR
+#define DAMAGE_WEAR(least) (least)
+#endif
+
 typedef struct { uint32_t x, y, z; } DamageVec;
 
 /* Natives de GTA V TU0 (dirección y firma FNV-1a de sus primeros 32 bytes). */
@@ -110,7 +118,7 @@ enum DamagePart {
     DP_COUNT
 };
 enum {
-    DAMAGE_FULL = 1000, DAMAGE_SLOTS = 16, DAMAGE_GREEN = 600, DAMAGE_YELLOW = 250,
+    DAMAGE_FULL = 1000, DAMAGE_SLOTS = DAMAGE_SLOTS_MAX, DAMAGE_GREEN = 600, DAMAGE_YELLOW = 250,
     DAMAGE_SCAN_MS = 250, DAMAGE_SHOW_MS = 350, DAMAGE_REPAIR_MS = 1500, DAMAGE_PROBES = 13,
     DAMAGE_MISSING = 0xFFFF,  // la pieza no existe en este vehículo (sin puertas traseras, sin capó...)
 };
@@ -165,6 +173,14 @@ DAMAGE_FN uint32_t damage_f(float value)
     return u.raw;
 }
 
+#ifdef DAMAGE_FLOAT  /* donde sí se pueden usar decimales (los scripts de la TU2) */
+DAMAGE_FN uint32_t damage_int_f(int value) { return damage_f((float)value); }
+DAMAGE_FN int32_t damage_scaled(uint32_t raw, int scale)
+{
+    union { uint32_t raw; float real; } u = { .raw = raw };
+    return (int32_t)(u.real * (scale == 10 ? 1024.f : scale == 4 ? 16.f : 1.f));
+}
+#else
 DAMAGE_FN uint32_t damage_int_f(int value)
 {
     if (!value) return 0;
@@ -185,6 +201,7 @@ DAMAGE_FN int32_t damage_scaled(uint32_t raw, int scale)
     int32_t value = shift >= 0 ? (int32_t)(mantissa << shift) : (int32_t)(mantissa >> -shift);
     return raw >> 31 ? -value : value;
 }
+#endif
 
 DAMAGE_FN int32_t damage_abs(int32_t v) { return v < 0 ? -v : v; }
 
@@ -304,9 +321,9 @@ DAMAGE_FN DamageCar *damage_slot(uint32_t car, bool create)
         s->health[p] = missing ? DAMAGE_MISSING : DAMAGE_FULL;
     }
     // Los autos abandonados del apocalipsis ya traen desgaste por dentro.
-    s->health[DP_RADIATOR] = (uint16_t)(550 + damage_random(451));
-    s->health[DP_BATTERY] = (uint16_t)(450 + damage_random(551));
-    s->health[DP_TRANSMISSION] = (uint16_t)(650 + damage_random(351));
+    s->health[DP_RADIATOR] = (uint16_t)(DAMAGE_WEAR(550) + damage_random(1001 - DAMAGE_WEAR(550)));
+    s->health[DP_BATTERY] = (uint16_t)(DAMAGE_WEAR(450) + damage_random(1001 - DAMAGE_WEAR(450)));
+    s->health[DP_TRANSMISSION] = (uint16_t)(DAMAGE_WEAR(650) + damage_random(1001 - DAMAGE_WEAR(650)));
     s->last_engine = damage_scaled(CALL(DN_ENGINE_HEALTH, car), 0);
     DAMAGE_LOG("danio: auto %08X nuevo, puntos %04X, radiador %u bateria %u transmision %u", (unsigned)car,
                (unsigned)s->probe_ok, s->health[DP_RADIATOR], s->health[DP_BATTERY], s->health[DP_TRANSMISSION]);
@@ -495,6 +512,9 @@ DAMAGE_FN void damage_release(void)
 
 /* ---------------------------------------------------------------- el dibujo (mantener X dentro) */
 
+#ifdef DAMAGE_FLOAT
+DAMAGE_FN uint32_t damage_milli(unsigned m) { return damage_f((float)(int)m / 1000.f); }
+#else
 /* Bits de float de m/1000 (0 <= m), sin coma flotante: división larga bit a bit. */
 DAMAGE_FN uint32_t damage_milli(unsigned m)
 {
@@ -512,6 +532,7 @@ DAMAGE_FN uint32_t damage_milli(unsigned m)
     }
     return ((uint32_t)(127 + exponent) << 23) | mantissa;
 }
+#endif
 
 /* Rectángulo de una pieza; posiciones y tamaños en milésimas de pantalla. */
 DAMAGE_FN void damage_rect(unsigned x, unsigned y, unsigned w, unsigned h, unsigned health)
