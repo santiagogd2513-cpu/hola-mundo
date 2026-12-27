@@ -150,7 +150,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ qué pantalla
 
-    enum class Mode { ISO, FOLDER, GOD }
+    enum class Mode { ISO, FOLDER, GOD, FTP }
     var mode by mutableStateOf(Mode.ISO)
 
     private fun ctx() = getApplication<Application>()

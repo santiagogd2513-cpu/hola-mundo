@@ -16,6 +16,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -62,7 +65,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.iso2god.core.IsoReport
 import com.iso2god.core.Units
+import com.iso2god.ui.FtpViewModel
 import com.iso2god.ui.MainViewModel
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 
 private val Bg = Color(0xFF0E0F14)
 private val CardBg = Color(0xFF181A22)
@@ -77,19 +85,20 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Green, background = Bg, surface = CardBg)) {
                 val vm: MainViewModel = viewModel()
+                val ftp: FtpViewModel = viewModel()
                 // mientras extrae, la pantalla no se apaga (Android podría frenar la app)
                 LaunchedEffect(vm.working) {
                     if (vm.working) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 }
-                Screen(vm)
+                Screen(vm, ftp)
             }
         }
     }
 }
 
 @Composable
-private fun Screen(vm: MainViewModel) {
+private fun Screen(vm: MainViewModel, ftp: FtpViewModel) {
     val pickIso = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.pickIso(uri)
     }
@@ -117,13 +126,18 @@ private fun Screen(vm: MainViewModel) {
     val pickHeader = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.pickHeader(uri)
     }
+    val pickShortcutIcon = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) ftp.pickIcon(uri)
+    }
+    val inFtp = vm.mode == MainViewModel.Mode.FTP
+    BackHandler(inFtp && ftp.canGoBack) { ftp.back() }
     var showInfo by remember { mutableStateOf(false) }
     if (showInfo) AboutDialog { showInfo = false }
     val saveGodIso = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) vm.godToIso(uri)
     }
     val rep = vm.report
-    val idle = !vm.working && !vm.busy
+    val idle = !vm.working && !vm.busy && ftp.busy == null
     LazyColumn(
         Modifier.fillMaxSize().background(Bg).safeDrawingPadding().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -143,6 +157,7 @@ private fun Screen(vm: MainViewModel) {
                 ModeButton("Carpeta → ISO", vm.mode == MainViewModel.Mode.FOLDER, idle, Modifier.weight(1f)) { vm.mode = MainViewModel.Mode.FOLDER }
                 ModeButton("GOD → ISO", vm.mode == MainViewModel.Mode.GOD, idle, Modifier.weight(1f)) { vm.mode = MainViewModel.Mode.GOD }
             }
+            ModeButton("Crear rutas desde FTP", inFtp, idle, Modifier.fillMaxWidth()) { vm.mode = MainViewModel.Mode.FTP }
         }
         when (vm.mode) {
             MainViewModel.Mode.ISO -> {
@@ -176,18 +191,20 @@ private fun Screen(vm: MainViewModel) {
                     }
                 }
             }
+            MainViewModel.Mode.FTP -> ftpItems(ftp, idle) { pickShortcutIcon.launch(arrayOf("image/*")) }
         }
-        if (vm.busy) item {
+        if (!inFtp && vm.busy) item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.padding(end = 12.dp), color = Green)
                 Text("Leyendo…", color = Low)
             }
         }
-        vm.error?.let { e -> item { Text(e, color = Bad, fontWeight = FontWeight.SemiBold) } }
+        if (!inFtp) vm.error?.let { e -> item { Text(e, color = Bad, fontWeight = FontWeight.SemiBold) } }
         if (vm.working) item { Progress(vm) }
-        vm.result?.let { r -> item { Text(r, color = Green, fontWeight = FontWeight.SemiBold) } }
+        if (!inFtp) vm.result?.let { r -> item { Text(r, color = Green, fontWeight = FontWeight.SemiBold) } }
 
         when (vm.mode) {
+            MainViewModel.Mode.FTP -> {}
             MainViewModel.Mode.ISO -> if (rep != null) {
                 item { InfoCard(rep) }
                 if (!vm.working) {
@@ -331,10 +348,117 @@ private fun Screen(vm: MainViewModel) {
     }
 }
 
+/** La pestaña «Crear rutas desde FTP»: los datos de la consola, sus carpetas o el acceso que se va a crear. */
+private fun LazyListScope.ftpItems(ftp: FtpViewModel, idle: Boolean, onPickIcon: () -> Unit) {
+    val t = ftp.target
+    if (!ftp.connected) {
+        item {
+            Text("Entra a la consola, toca un programa (.xex) y sale su acceso directo en «Mis juegos». El programa se queda donde está.", color = Low)
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Field("IP de la consola", ftp.host, idle, Modifier.weight(2f)) { ftp.host = it }
+                    Field("Puerto", ftp.port, idle, Modifier.weight(1f), KeyboardType.Number) { ftp.port = it }
+                }
+                Field("Usuario", ftp.user, idle) { ftp.user = it }
+                Field("Contraseña", ftp.password, idle, keyboard = KeyboardType.Password) { ftp.password = it }
+                Text("Se guardan solo en este celular.", color = Low, fontSize = 13.sp)
+            }
+        }
+        item { BigButton("Conectar", idle) { ftp.connect() } }
+    } else if (t == null) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (ftp.path == "/") "Discos de la consola" else ftp.path, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { ftp.disconnect() }, enabled = idle) { Text("Desconectar", color = Warn) }
+            }
+        }
+        if (ftp.path != "/") item { FtpRow("↑", "Subir una carpeta", null, idle) { ftp.back() } }
+    }
+    ftp.busy?.let { b ->
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(Modifier.padding(end = 12.dp), color = Green)
+                Text(b, color = Low, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+    ftp.error?.let { e -> item { Text(e, color = Bad, fontWeight = FontWeight.SemiBold) } }
+    if (ftp.connected && t == null) {
+        items(ftp.entries) { e -> FtpRow(if (e.isDir) "📁" else "🎮", e.name, if (e.isDir) null else Units.size(e.size), idle) { ftp.open(e) } }
+        item {
+            val n = ftp.others
+            Text(
+                when {
+                    ftp.entries.isEmpty() && n == 0 -> "Esta carpeta está vacía."
+                    ftp.entries.isEmpty() -> "Aquí no hay carpetas ni programas."
+                    n > 0 -> "Hay $n archivo${if (n == 1) "" else "s"} más que no ${if (n == 1) "es un programa" else "son programas"}."
+                    else -> ""
+                },
+                color = Low, fontSize = 13.sp,
+            )
+        }
+    }
+    if (ftp.connected && t != null) {
+        item {
+            InfoBox {
+                Line("Apunta a", t.shown)
+                Line("Title ID", if (t.titleId == 0L) "no trae" else "%08X".format(t.titleId), mono = t.titleId != 0L)
+                Line("Pesa", Units.size(t.size))
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Field("Nombre en «Mis juegos»", ftp.title, idle) { ftp.title = it.take(63) }
+                IconPicker(ftp.icon, ftp.title, idle, false, onPickIcon)
+                BigButton("Crear acceso directo", idle) { ftp.create() }
+                OutlinedButton(onClick = { ftp.back() }, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Escoger otro programa", color = Color.White) }
+            }
+        }
+        ftp.result?.let { r -> item { Text(r, color = Green, fontWeight = FontWeight.SemiBold) } }
+    }
+}
+
+@Composable
+private fun FtpRow(mark: String, name: String, detail: String?, enabled: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(mark, color = Color.White, modifier = Modifier.width(32.dp))
+        Text(name, color = Color.White, modifier = Modifier.weight(1f))
+        if (detail != null) Text(detail, color = Low, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
+private fun Field(
+    label: String, value: String, enabled: Boolean, modifier: Modifier = Modifier.fillMaxWidth(),
+    keyboard: KeyboardType = KeyboardType.Text, onChange: (String) -> Unit,
+) = OutlinedTextField(
+    value = value, onValueChange = onChange, label = { Text(label) }, enabled = enabled, singleLine = true, modifier = modifier,
+    keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+    visualTransformation = if (keyboard == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+)
+
 /** El icono del juego y, si son varios discos, si se marca como disco único. */
 @Composable
 private fun MenuOptions(vm: MainViewModel, title: String, disc: Pair<Int, Int>, idle: Boolean, hasIcon: Boolean = false, onPick: () -> Unit) {
-    val chosen = vm.icon
+    IconPicker(vm.icon, title, idle, hasIcon, onPick)
+    if (disc.second > 1) Row(
+        Modifier.fillMaxWidth().toggleable(vm.singleDisc, enabled = idle, role = Role.Checkbox) { vm.singleDisc = it },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = vm.singleDisc, onCheckedChange = null, enabled = idle, modifier = Modifier.padding(end = 10.dp))
+        Text(
+            "Marcarlo como disco único. Dice «${disc.first} de ${disc.second}». Úsalo en juegos como GTA V, donde un disco " +
+                "solo instala. Si el juego pide cambiar de disco mientras juegas, déjalo sin marcar.",
+            color = Color.White, fontSize = 13.sp,
+        )
+    }
+}
+
+/** El icono que va a quedar y el botón para elegir otro. */
+@Composable
+private fun IconPicker(chosen: ByteArray?, title: String, idle: Boolean, hasIcon: Boolean, onPick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (chosen != null || !hasIcon) {
             val img = remember(chosen, title) {
@@ -350,17 +474,6 @@ private fun MenuOptions(vm: MainViewModel, title: String, disc: Pair<Int, Int>, 
             )
             OutlinedButton(onClick = onPick, enabled = idle) { Text("Elegir imagen…", color = Color.White) }
         }
-    }
-    if (disc.second > 1) Row(
-        Modifier.fillMaxWidth().toggleable(vm.singleDisc, enabled = idle, role = Role.Checkbox) { vm.singleDisc = it },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Checkbox(checked = vm.singleDisc, onCheckedChange = null, enabled = idle, modifier = Modifier.padding(end = 10.dp))
-        Text(
-            "Marcarlo como disco único. Dice «${disc.first} de ${disc.second}». Úsalo en juegos como GTA V, donde un disco " +
-                "solo instala. Si el juego pide cambiar de disco mientras juegas, déjalo sin marcar.",
-            color = Color.White, fontSize = 13.sp,
-        )
     }
 }
 

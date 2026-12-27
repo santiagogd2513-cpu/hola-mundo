@@ -41,3 +41,16 @@ El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado
 - **Carpeta → ISO o GOD**: el ejecutable ya no tiene que llamarse `default.xex` ni estar en la carpeta elegida. Se busca también en
   las de adentro; en la imagen queda en la raíz y con ese nombre, y en el celular no se cambia nada. Si hay varios, se escoge.
   Los plugins y los parches no cuentan. Con un `default.xex` en la raíz todo sigue igual que antes.
+
+## Novedades de la 0.6
+
+- **Crear rutas desde FTP**: se entra a la consola por FTP desde el celular, se toca un programa (`.xex`) y sale su acceso directo en
+  «Mis juegos» del menú de Microsoft. El programa se queda donde está, así que abre con sus dibujos y sus archivos.
+- El acceso es un GOD de medio mega con su propio Title ID (`5144xxxx`): un programita que arranca el de verdad. Si a la carpeta le
+  cambiaron el nombre o se mudó de disco, lo busca por ejecutable, Title ID y peso; si hay varios, pregunta; si no está, dice dónde lo
+  buscó. Volver a crear el acceso del mismo programa reemplaza el anterior.
+- Se sube, se vuelve a bajar y se compara. La cabecera va de última: si se corta a la mitad, el menú no muestra un acceso roto.
+- Los datos del FTP se quedan en el celular, fuera de las copias de seguridad de Android.
+
+El programita está en `acceso/` (C, hecho con xsdk, de Mena, licencia MIT); la app lleva la copia compilada en
+`app/src/main/assets/acceso.xex`. `acceso/prueba/prueba.c` prueba la búsqueda en Linux.

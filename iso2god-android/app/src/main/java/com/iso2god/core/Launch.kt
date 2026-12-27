@@ -74,21 +74,28 @@ object Launch {
     }
 
     private fun read(f: XisoWriter.Node, plugins: Boolean = false): Xex.Info {
-        val head = f.open!!().use { inp ->
-            fun fill(b: ByteArray, from: Int): Int {
-                var got = from
-                while (got < b.size) { val n = inp.read(b, got, b.size - got); if (n < 0) break; got += n }
-                return got
-            }
-            val first = ByteArray(minOf(f.size, 64 * 1024L).toInt())
-            val got = fill(first, 0)
-            val need = Xex.headerSize(first)
-            if (got == first.size && need > first.size && need <= minOf(f.size, 4L * 1024 * 1024))
-                first.copyOf(need.toInt()).also { fill(it, got) }
-            else first
-        }
-        if (!plugins && head.size >= 8 && String(head, 0, 4, Charsets.US_ASCII) == "XEX2" && Xex.be32(head, 4) and NOT_A_PROGRAM != 0L)
-            throw Xex.NotXex("es un plugin o un parche, no un programa")
+        val head = f.open!!().use { readHead(it, f.size) }
+        if (!plugins && isPlugin(head)) throw Xex.NotXex(PLUGIN)
         return Xex.parse(head)
+    }
+
+    const val PLUGIN = "es un plugin o un parche, no un programa"
+
+    fun isPlugin(head: ByteArray) =
+        head.size >= 8 && String(head, 0, 4, Charsets.US_ASCII) == "XEX2" && Xex.be32(head, 4) and NOT_A_PROGRAM != 0L
+
+    /** El encabezado del ejecutable, sin leer lo demás: 64 KB y, si no alcanza, hasta 4 MB. */
+    fun readHead(inp: java.io.InputStream, size: Long): ByteArray {
+        fun fill(b: ByteArray, from: Int): Int {
+            var got = from
+            while (got < b.size) { val n = inp.read(b, got, b.size - got); if (n < 0) break; got += n }
+            return got
+        }
+        val first = ByteArray(minOf(size, 64 * 1024L).toInt())
+        val got = fill(first, 0)
+        val need = Xex.headerSize(first)
+        return if (got == first.size && need > first.size && need <= minOf(size, 4L * 1024 * 1024))
+            first.copyOf(need.toInt()).also { fill(it, got) }
+        else first
     }
 }
