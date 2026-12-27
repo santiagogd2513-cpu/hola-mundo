@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.iso2god.core.God
 import com.iso2god.core.IsoJob
+import com.iso2god.core.Launch
 import com.iso2god.core.Xex
 import com.iso2god.core.XisoWriter
 import com.iso2god.core.IsoReport
@@ -25,7 +26,6 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.ByteBuffer
@@ -219,7 +219,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Carpeta del juego (XEX extraído) → GOD, sin armar la ISO en el celular: se lee directo de los archivos. */
     fun folderToGod(tree: Uri) {
         val f = folder ?: return
-        val xex = f.xex ?: run { error = "Sin default.xex no se puede hacer GOD (no se sabe qué juego es)."; return }
+        val xex = f.xex ?: run { error = "Sin ejecutable no se puede hacer GOD (no se sabe qué juego es)."; return }
         val title = godTitle.trim().ifEmpty { f.name }
         work(f.plan.imageBytes) { prog ->
             XisoWriter.VirtualIso(f.plan).use { r ->
@@ -266,7 +266,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ carpeta → ISO
 
-    class FolderInfo(val name: String, val plan: XisoWriter.Plan, val xex: Xex.Info?, val warning: String?)
+    /** [choices] trae más de uno solo si hay varios ejecutables para escoger; [chosen] es el que se va a usar. */
+    class FolderInfo(val name: String, val plan: XisoWriter.Plan, val xex: Xex.Info?, val warning: String?,
+        val choices: List<Launch.Choice> = emptyList(), val chosen: Launch.Choice? = null)
     var folder by mutableStateOf<FolderInfo?>(null); private set
 
     fun pickFolder(tree: Uri) {
@@ -293,15 +295,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val name = Saf.name(c, tree, rootId) ?: "juego"
                     val root = build(rootId, name, 0)
-                    val plan = XisoWriter.plan(root)
-                    val xexNode = root.children.firstOrNull { !it.isDir && it.name.equals("default.xex", true) }
-                    var xex: Xex.Info? = null
-                    var warn: String? = null
-                    if (xexNode == null) warn = "No hay default.xex en esta carpeta. Elige la carpeta del juego (la que tiene el default.xex adentro)."
-                    else try { xex = readXex(xexNode.open!!, xexNode.size) } catch (e: Exception) { warn = "No pude leer el default.xex: ${e.message}" }
-                    FolderInfo(name, plan, xex, warn)
+                    val found = Launch.find(root)
+                    // con varios y ninguno claro, primero se escoge; la imagen se arma cuando ya se sabe cuál es
+                    if (found.choices.size > 1 && found.best == null) FolderInfo(name, XisoWriter.plan(XisoWriter.Node(name, true)), null,
+                        "Hay ${found.choices.size} ejecutables aquí. Toca el que quieres convertir.", found.choices)
+                    else if (found.best != null) infoOf(name, found.choices, found.best)
+                    else FolderInfo(name, XisoWriter.plan(root), null,
+                        found.problem ?: "No hay ningún ejecutable (.xex) en esta carpeta ni en las de adentro.")
                 }
-                folder?.let { godTitle = it.name; icon = null; singleDisc = suggestSingleDisc(it.xex) }
+                folder?.let(::folderReady)
             } catch (e: Exception) {
                 error = "No pude preparar la carpeta: ${e.message ?: e.javaClass.simpleName}"
             } finally {
@@ -310,19 +312,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun readXex(open: () -> InputStream, size: Long): Xex.Info {
-        val want = minOf(size, 4L * 1024 * 1024).toInt()
-        val head = ByteArray(want)
-        open().use { inp ->
-            var got = 0
-            while (got < want) { val n = inp.read(head, got, want - got); if (n < 0) break; got += n }
+    private fun infoOf(name: String, choices: List<Launch.Choice>, c: Launch.Choice) =
+        FolderInfo(name, XisoWriter.plan(c.root()), c.info, null, choices, c)
+
+    /** El nombre que se propone: el de la carpeta elegida, o el de la carpeta de adentro si había varios juegos. */
+    private fun folderReady(f: FolderInfo) {
+        val sub = f.chosen?.takeIf { f.choices.size > 1 }?.let { c ->
+            c.folderPath.substringAfterLast('/').ifEmpty { c.path.substringBeforeLast('.') }
         }
-        return Xex.parse(head)
+        godTitle = (sub ?: f.name).take(63); icon = null; singleDisc = suggestSingleDisc(f.xex)
+    }
+
+    fun chooseLaunch(c: Launch.Choice) {
+        val f = folder ?: return
+        if (f.chosen === c || busy || working) return
+        error = null; result = null; busy = true
+        viewModelScope.launch {
+            try {
+                folder = withContext(Dispatchers.IO) { infoOf(f.name, f.choices, c) }
+                folder?.let(::folderReady)
+            } catch (e: Exception) {
+                error = "No pude preparar la carpeta: ${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                busy = false
+            }
+        }
     }
 
     fun suggestedIsoName(): String {
         val f = folder ?: return "juego.iso"
-        return (f.xex?.let { "${it.titleIdHex} " } ?: "") + f.name + ".iso"
+        return (f.xex?.let { "${it.titleIdHex} " } ?: "") + (if (f.choices.size > 1) godTitle.ifBlank { f.name } else f.name) + ".iso"
     }
 
     fun folderToIso(out: Uri) {

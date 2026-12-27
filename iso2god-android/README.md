@@ -35,3 +35,9 @@ El nombre del juego todavía no se muestra: va dentro del `default.xex`, cifrado
 - «Marcarlo como disco único», para juegos como GTA V, donde un disco solo instala y el otro es el que se juega.
 - **Arreglar la cabecera** de un GOD ya hecho (en «GOD → ISO»): no toca los trozos Data ni hay que volver a convertir.
   También se puede elegir solo la cabecera (el archivo de 44 KB). Guarda la cabecera de antes dentro de la app y se puede volver a ella.
+
+## Novedades de la 0.5
+
+- **Carpeta → ISO o GOD**: el ejecutable ya no tiene que llamarse `default.xex` ni estar en la carpeta elegida. Se busca también en
+  las de adentro; en la imagen queda en la raíz y con ese nombre, y en el celular no se cambia nada. Si hay varios, se escoge.
+  Los plugins y los parches no cuentan. Con un `default.xex` en la raíz todo sigue igual que antes.

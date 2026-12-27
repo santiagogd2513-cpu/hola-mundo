@@ -155,7 +155,7 @@ private fun Screen(vm: MainViewModel) {
             MainViewModel.Mode.FOLDER -> {
                 item {
                     Text(
-                        "Elige la carpeta del juego (la que tiene el default.xex adentro) y se arma una ISO con todo lo que hay en ella.",
+                        "Elige la carpeta del juego o de la aplicación. Si el ejecutable está en otra carpeta de adentro o tiene otro nombre, se busca solo.",
                         color = Low,
                     )
                 }
@@ -230,6 +230,11 @@ private fun Screen(vm: MainViewModel) {
                 }
             }
             MainViewModel.Mode.FOLDER -> vm.folder?.let { f ->
+                if (f.choices.size > 1) items(f.choices) { c ->
+                    OutlinedButton(onClick = { vm.chooseLaunch(c) }, enabled = idle, modifier = Modifier.fillMaxWidth()) {
+                        Text((if (f.chosen === c) "✓ " else "") + c.path + "  (" + c.info.titleIdHex + ")", color = if (f.chosen === c) Green else Color.White)
+                    }
+                }
                 item {
                     InfoBox {
                         Line("Carpeta", f.name)
@@ -239,12 +244,19 @@ private fun Screen(vm: MainViewModel) {
                             Line("Versión", x.versionText)
                             if (x.discCount > 0) Line("Disco", "${x.discNumber} de ${x.discCount}")
                         }
-                        Line("Archivos", "${f.plan.fileCount} (${Units.size(f.plan.dataBytes)})")
-                        Line("ISO quedará de", Units.size(f.plan.imageBytes))
+                        if (f.chosen != null || f.choices.isEmpty()) {
+                            Line("Archivos", "${f.plan.fileCount} (${Units.size(f.plan.dataBytes)})")
+                            Line("ISO quedará de", Units.size(f.plan.imageBytes))
+                        }
+                        f.chosen?.let { c ->
+                            if (c.renamed || c.folderPath.isNotEmpty()) Line("Ejecutable", c.path)
+                            if (c.renamed) Text("Adentro del GOD o la ISO se llamará default.xex. En tu carpeta no se cambia nada.", color = Low, fontSize = 13.sp)
+                            if (c.folderPath.isNotEmpty()) Text("Solo entra lo que hay en «${c.folderPath}». Lo de afuera de esa carpeta no va.", color = Warn, fontSize = 13.sp)
+                        }
                         f.warning?.let { Text("⚠ $it", color = Warn, fontSize = 14.sp) }
                     }
                 }
-                if (!vm.working) item {
+                if (!vm.working && (f.chosen != null || f.choices.isEmpty())) item {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         BigButton("Crear ISO…", idle) { saveFolderIso.launch(vm.suggestedIsoName()) }
                         Text("Necesitas ${Units.size(f.plan.imageBytes)} libres. Al final se vuelve a abrir la ISO para comprobarla.", color = Low, fontSize = 13.sp)

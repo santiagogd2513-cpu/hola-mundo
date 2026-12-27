@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.iso2god.core.LaunchTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-27T07:25:24.282Z" hostname="vm" time="0.009">
+  <properties/>
+  <testcase name="severalAsk" classname="com.iso2god.core.LaunchTest" time="0.003"/>
+  <testcase name="nothingAndLongHeader" classname="com.iso2god.core.LaunchTest" time="0.001"/>
+  <testcase name="insideOtherFolders" classname="com.iso2god.core.LaunchTest" time="0.001"/>
+  <testcase name="otherNameBecomesDefault" classname="com.iso2god.core.LaunchTest" time="0.001"/>
+  <testcase name="pluginsAndPatchesAreSkipped" classname="com.iso2god.core.LaunchTest" time="0.001"/>
+  <testcase name="rootDefaultIsUsedAsIs" classname="com.iso2god.core.LaunchTest" time="0.0"/>
+  <testcase name="brokenRootDefaultIsNotReplacedByAnother" classname="com.iso2god.core.LaunchTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>
