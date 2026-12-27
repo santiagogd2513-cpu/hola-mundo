@@ -59,6 +59,9 @@ class CloseAppTest {
 
     @Before
     fun setUp() {
+        org.robolectric.shadows.ShadowEnvironment.setExternalStorageState(android.os.Environment.MEDIA_MOUNTED)
+        org.robolectric.shadows.ShadowEnvironment.addExternalDir("interna")
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         tmp = File.createTempFile("bdcierra", "").let { it.delete(); it.mkdirs(); it }
         src = File(tmp, "origen").apply { mkdirs() }
         dst = File(tmp, "destino").apply { mkdirs() }
