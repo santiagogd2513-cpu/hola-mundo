@@ -43,6 +43,7 @@ import kotlinx.coroutines.withContext
 import com.bdfiles.core.AppInfos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -117,6 +118,8 @@ fun FileRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onMenu: () -> Unit,
+    showMenu: Boolean = true,
+    dimmed: Boolean = false,
 ) {
     val context = LocalContext.current
     // Carpeta con nombre de paquete de una app instalada: se enseña su icono y nombre.
@@ -140,7 +143,7 @@ fun FileRow(
         Modifier
             .fillMaxWidth()
             .background(bg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .then(if (dimmed) Modifier.alpha(0.45f) else Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick))
             .padding(start = 14.dp, end = 4.dp, top = vertical, bottom = vertical),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -222,7 +225,7 @@ fun FileRow(
             }
         }
 
-        if (!selectionMode) {
+        if (!selectionMode && showMenu) {
             Box(
                 Modifier
                     .size(40.dp)

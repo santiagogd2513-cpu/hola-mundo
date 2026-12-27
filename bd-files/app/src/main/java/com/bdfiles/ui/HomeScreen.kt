@@ -64,6 +64,8 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
     val shortcuts = remember(revision, vm.uiRevision) { vm.prefs.shortcuts }
     val favorites = remember(revision, vm.uiRevision) { vm.prefs.favorites }
     val servers = remember(revision, vm.uiRevision) { vm.prefs.servers }
+    // Eligiendo una carpeta: solo salen los sitios donde se puede guardar.
+    val choosing = vm.folderPick != null
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -89,7 +91,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                         vm.navigate(vm.internalRoot, "local")
                         vm.startSearch()
                     }) { Icon(Icons.Filled.Search, "Buscar", tint = BD.Cyan) }
-                    IconButton(onClick = { vm.screen = Screen.SETTINGS }) {
+                    if (!choosing) IconButton(onClick = { vm.screen = Screen.SETTINGS }) {
                         Icon(Icons.Filled.Settings, "Ajustes", tint = BD.LightPurple)
                     }
                 },
@@ -135,7 +137,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     bar = used,
                 ) { vm.openVolume(v) { vol -> onAskVolumeAccess(vol) } }
             }
-            item {
+            if (!choosing) item {
                 HomeRow(
                     emoji = "🔌",
                     title = "Conectar una memoria USB",
@@ -144,7 +146,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     showChevron = false,
                 ) { onAskVolumeAccess(usbPlaceholder()) }
             }
-            item {
+            if (!choosing) item {
                 HomeRow(
                     emoji = "🛠️",
                     title = "Herramientas de memorias USB",
@@ -153,7 +155,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     showChevron = false,
                 ) { vm.screen = Screen.USB_TOOLS }
             }
-            if (vm.shizukuReady) {
+            if (vm.shizukuReady && !choosing) {
                 item {
                     HomeRow(
                         emoji = "⚙️",
@@ -166,7 +168,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
 
             // ------------------------------------------------ accesos directos
             item {
-                SectionHeaderWithAction("Accesos directos", "🔗", "Gestionar") { vm.screen = Screen.SHORTCUTS }
+                SectionHeaderWithAction("Accesos directos", "🔗", if (choosing) "" else "Gestionar") { vm.screen = Screen.SHORTCUTS }
             }
             items(shortcuts) { s ->
                 HomeRow(emoji = s.icon, title = s.name, subtitle = shortPath(s.path, vm.internalRoot), tint = BD.Cyan) {
@@ -177,7 +179,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     }
                 }
             }
-            item {
+            if (!choosing) item {
                 HomeRow(
                     icon = Icons.Filled.Add,
                     title = "Añadir acceso directo",
@@ -189,7 +191,7 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
 
             // ------------------------------------------------ favoritos
             item {
-                SectionHeaderWithAction("Favoritos", "⭐", if (favorites.isEmpty()) "" else "Ver todos") {
+                SectionHeaderWithAction("Favoritos", "⭐", if (favorites.isEmpty() || choosing) "" else "Ver todos") {
                     vm.screen = Screen.SHORTCUTS
                 }
             }
@@ -210,12 +212,14 @@ fun HomeScreen(vm: AppViewModel, onAskVolumeAccess: (com.bdfiles.core.StorageVol
                     title = f.name,
                     subtitle = shortPath(f.path, vm.internalRoot),
                     tint = BD.Warning,
-                    onRemove = { vm.prefs.toggleFavorite(f); revision++ },
+                    onRemove = if (choosing) null else ({ vm.prefs.toggleFavorite(f); revision++ }),
                 ) {
                     val target = if (File(f.path).isDirectory) f.path else File(f.path).parent ?: f.path
                     vm.navigate(target, f.sourceId)
                 }
             }
+
+            if (choosing) return@LazyColumn
 
             // ------------------------------------------------ nube y red
             item {

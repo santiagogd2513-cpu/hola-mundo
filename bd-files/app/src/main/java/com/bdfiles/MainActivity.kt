@@ -12,6 +12,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,6 +41,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +51,7 @@ import com.bdfiles.core.formatSizeExact
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.io.File
 import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.StorageVolumes
 import com.bdfiles.ui.AppPermissionsScreen
@@ -169,46 +174,55 @@ class MainActivity : ComponentActivity() {
             }
             Intent.ACTION_CREATE_DOCUMENT -> {
                 // Otra app quiere guardar un archivo: se elige la carpeta y BD Files crea el archivo vacío en ella.
-                vm.treePickSaveName = intent.getStringExtra(Intent.EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "archivo"
-                vm.treePickMode = true
-                vm.treePickHandler = { uri ->
-                    setResult(
-                        RESULT_OK,
-                        Intent().setData(uri).addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                        ),
-                    )
-                    finish()
-                }
-                vm.pickCancel = {
-                    vm.treePickMode = false
-                    vm.treePickSaveName = null
-                    setResult(RESULT_CANCELED)
-                    finish()
-                }
+                val name = com.bdfiles.DocumentIds.safeName(
+                    intent.getStringExtra(Intent.EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "archivo",
+                )
+                vm.startFolderPick(
+                    AppViewModel.FolderPick("Guardar «$name»", onCancel = ::refusePick) { _, path ->
+                        // Si ya existe uno igual, se guarda como «nombre (1).ext»: nunca se pisa nada sin preguntar.
+                        val target = DocumentIds.uniqueChild(File(path), name, false)
+                        val made = runCatching { target.createNewFile() }.getOrDefault(false)
+                        val uri = if (made) BdDocumentsProvider.documentUriFor(this, target) else null
+                        if (uri == null) {
+                            vm.message = "No se pudo crear ${target.name} en esa carpeta."
+                        } else {
+                            answerPick(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        }
+                        uri != null
+                    },
+                )
             }
             Intent.ACTION_OPEN_DOCUMENT_TREE -> {
-                vm.treePickSaveName = null
-                // Una app (un emulador, por ejemplo) pide una carpeta: se le ofrece una de las que BD Files ya tiene
-                vm.treePickMode = true
-                vm.treePickHandler = { treeUri ->
-                    setResult(
-                        RESULT_OK,
-                        Intent().setData(treeUri).addFlags(
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION,
-                        ),
-                    )
-                    finish()
-                }
-                vm.pickCancel = {
-                    vm.treePickMode = false
-                    setResult(RESULT_CANCELED)
-                    finish()
-                }
+                // Una app (LibertyV, un emulador…) pide una carpeta: se le da como carpeta de la ubicación «BD Files»
+                // (BdDocumentsProvider), así funciona aunque el selector de Android esté desactivado o salga vacío.
+                val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                vm.startFolderPick(
+                    AppViewModel.FolderPick(
+                        "Una app pide una carpeta",
+                        confirmLabel = "Usar esta carpeta",
+                        onCancel = ::refusePick,
+                        onAndroidTree = { answerPick(it, flags) },
+                    ) { _, path ->
+                        val uri = BdDocumentsProvider.treeUriFor(this, File(path))
+                        if (uri == null) vm.message = "Esa carpeta no se puede compartir." else answerPick(uri, flags)
+                        uri != null
+                    },
+                )
             }
             else -> vm.handleIncoming(intent)
         }
+    }
+
+    /** Le devuelve a la otra app la carpeta o el archivo que pidió. */
+    private fun answerPick(uri: android.net.Uri, flags: Int) {
+        setResult(RESULT_OK, Intent().setData(uri).addFlags(flags))
+        finish()
+    }
+
+    private fun refusePick() {
+        setResult(RESULT_CANCELED)
+        finish()
     }
 
     override fun onStart() {
@@ -276,23 +290,40 @@ private fun AppRoot(vm: AppViewModel) {
             vm.itemMenu != null -> vm.itemMenu = null
             vm.screen == Screen.BROWSER -> vm.goUp()
             vm.screen != Screen.HOME -> vm.screen = Screen.HOME
+            vm.folderPick != null -> vm.cancelFolderPick()
             vm.pickMode -> vm.pickCancel?.invoke()
             else -> vm.message = "Ya estás en el inicio. Usa el botón de inicio del móvil para salir."
         }
     }
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-        when (vm.screen) {
-            Screen.HOME -> HomeScreen(vm) { v -> askVolumeAccess(v) }
-            Screen.BROWSER -> BrowserScreen(vm)
-            Screen.SETTINGS -> SettingsScreen(vm) { vm.screen = Screen.HOME }
-            Screen.SHORTCUTS -> ShortcutsScreen(vm) { vm.screen = Screen.HOME }
-            Screen.CLOUD -> CloudScreen(vm) { vm.screen = Screen.HOME }
-            Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
-            Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
-            Screen.USB_TOOLS -> com.bdfiles.ui.UsbToolsScreen(vm) { vm.screen = Screen.HOME }
+        Column(Modifier.fillMaxSize()) {
+            // Eligiendo carpeta: la barra de abajo ya deja el hueco de los botones de Android.
+            val picking = vm.folderPick
+            val showBar = picking != null && (vm.screen == Screen.HOME || vm.screen == Screen.BROWSER)
+            androidx.compose.foundation.layout.Box(
+                Modifier.weight(1f).then(
+                    if (showBar) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier,
+                ),
+            ) {
+                // Al volver de elegir carpeta, la lista sigue por donde iba.
+                val holder = rememberSaveableStateHolder()
+                holder.SaveableStateProvider(if (picking != null) "eligiendo${vm.folderPickCount}" else "normal") {
+                    when (vm.screen) {
+                        Screen.HOME -> HomeScreen(vm) { v -> askVolumeAccess(v) }
+                        Screen.BROWSER -> BrowserScreen(vm)
+                        Screen.SETTINGS -> SettingsScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.SHORTCUTS -> ShortcutsScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.CLOUD -> CloudScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.USB_TOOLS -> com.bdfiles.ui.UsbToolsScreen(vm) { vm.screen = Screen.HOME }
+                    }
+                }
+            }
+            if (showBar && picking != null) com.bdfiles.ui.FolderPickBar(vm, picking)
         }
-        if (vm.pickMode) {
+        if (vm.pickMode && vm.folderPick == null) {
             // Aviso pequeño arriba a la derecha, junto a los iconos de la barra: no tapa la lista de archivos.
             androidx.compose.material3.Surface(
                 modifier = Modifier
@@ -419,17 +450,7 @@ private fun AppRoot(vm: AppViewModel) {
         )
     }
 
-    vm.extractAsk?.let { ask ->
-        com.bdfiles.ui.FolderChooserDialog(
-            vm = vm,
-            title = ask.title,
-            localOnly = true,
-            onPick = { sid, path -> vm.extractAsk = null; ask.onPick(sid, path) },
-            onCancel = { vm.extractAsk = null },
-        )
-    }
-
-    vm.archiveToBrowse?.let { item ->
+    vm.archiveToBrowse?.takeIf { vm.folderPick == null }?.let { item ->
         ArchiveSheet(
             item = item,
             entries = vm.archiveEntries,
@@ -520,15 +541,6 @@ private fun AppRoot(vm: AppViewModel) {
             }
         }
         InfoDialog(item, extra, folderSize) { vm.infoItem = null }
-    }
-
-    if (vm.treePickMode) {
-        com.bdfiles.ui.TreePickDialog(
-            vm,
-            saveName = vm.treePickSaveName,
-            onPick = { vm.treePickHandler?.invoke(it) },
-            onCancel = { vm.pickCancel?.invoke() },
-        )
     }
 
     vm.viewer?.let { v -> FileViewerDialog(v) { vm.viewer = null } }

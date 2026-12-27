@@ -88,6 +88,8 @@ fun BrowserScreen(vm: AppViewModel) {
     val selecting = vm.selected.isNotEmpty()
     // Dentro de un comprimido o paquete: la barra de herramientas es otra.
     val inArchive = tab.sourceId.startsWith("arc:")
+    // Eligiendo una carpeta: solo se pasea. Los archivos se ven (apagados) para saber dónde se está.
+    val choosing = vm.folderPick != null
     val revision = vm.uiRevision
     var quickMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
@@ -115,7 +117,9 @@ fun BrowserScreen(vm: AppViewModel) {
             }
         },
         floatingActionButton = {
-            if (inArchive) {
+            if (choosing) {
+                // «Crear carpeta» está en la barra de abajo.
+            } else if (inArchive) {
                 // Dentro de un comprimido no se crean carpetas ni archivos vacíos: solo se pega.
                 if (!selecting && !vm.searching && vm.clipboard != null && vm.source(tab.sourceId).canWrite) {
                     ExtendedFloatingActionButton(
@@ -180,7 +184,7 @@ fun BrowserScreen(vm: AppViewModel) {
                         Text("Carpeta vacía", color = BD.TextLow)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (inArchive) "No hay nada aquí dentro" else "Usa el botón + para crear algo",
+                            if (choosing || inArchive) "No hay nada aquí dentro" else "Usa el botón + para crear algo",
                             style = MaterialTheme.typography.bodySmall,
                             color = BD.TextLow,
                         )
@@ -189,7 +193,7 @@ fun BrowserScreen(vm: AppViewModel) {
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp),
+                    contentPadding = PaddingValues(bottom = if (choosing) 12.dp else 96.dp),
                 ) {
                     if (vm.searching) {
                         item {
@@ -218,6 +222,8 @@ fun BrowserScreen(vm: AppViewModel) {
                             onClick = { if (selecting) vm.tapWhileSelecting(item) else vm.open(item) },
                             onLongClick = { vm.longPress(item) },
                             onMenu = { vm.itemMenu = item },
+                            showMenu = !choosing,
+                            dimmed = choosing && !item.isDir,
                         )
                         HorizontalDivider(
                             Modifier.padding(start = 70.dp),
@@ -275,7 +281,7 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
         },
         actions = {
             TasksIcon(vm)
-            if (vm.activeTab?.sourceId?.startsWith("arc:") == true) {
+            if (vm.folderPick == null && vm.activeTab?.sourceId?.startsWith("arc:") == true) {
                 IconButton(onClick = { vm.extractAllToChosen() }) {
                     Icon(Icons.Filled.FolderOpen, "Extraer todo en una carpeta…", tint = BD.CyanSoft)
                 }
@@ -287,7 +293,7 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
                     tint = BD.Cyan,
                 )
             }
-            IconButton(onClick = { vm.screen = Screen.SETTINGS }) {
+            if (vm.folderPick == null) IconButton(onClick = { vm.screen = Screen.SETTINGS }) {
                 Icon(Icons.Filled.Settings, "Ajustes", tint = BD.LightPurple)
             }
             Box {
@@ -361,6 +367,7 @@ private fun QuickSettingsMenu(vm: AppViewModel, expanded: Boolean, onDismiss: ()
                 },
             )
         }
+        if (vm.folderPick != null) return@DropdownMenu  // eligiendo carpeta: lo demás se sale de lo que se está haciendo
         HorizontalDivider()
         DropdownMenuItem(
             text = { Text("Seleccionar todo") },

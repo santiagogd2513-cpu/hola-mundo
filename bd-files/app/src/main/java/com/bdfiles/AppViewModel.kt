@@ -198,12 +198,112 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         extractItemsTo(selected.toList(), arc, arc.originSourceId, parentOf(arc.archiveFile.absolutePath) ?: "/")
     }
 
-    /** Petición de elegir carpeta de destino con el explorador pequeño. */
-    class ExtractAsk(val title: String, val onPick: (sourceId: String, path: String) -> Unit)
-    var extractAsk by mutableStateOf<ExtractAsk?>(null)
+    // ---------------------------------------------------------- elegir carpeta (a pantalla completa)
+
+    /**
+     * Se está eligiendo una carpeta: el explorador es el de siempre, entero, con la barra de «Guardar aquí» abajo.
+     * [onPick] devuelve false si no se pudo y hay que seguir eligiendo.
+     */
+    class FolderPick(
+        val title: String,
+        val confirmLabel: String = "Guardar aquí",
+        val onCancel: () -> Unit = {},
+        /** Solo cuando otra app pide una carpeta: también vale la que dé el selector de Android. */
+        val onAndroidTree: ((Uri) -> Unit)? = null,
+        val onPick: (sourceId: String, path: String) -> Boolean,
+    )
+
+    var folderPick by mutableStateOf<FolderPick?>(null)
+        private set
+
+    /** Cambia cada vez que se empieza a elegir: así la lista empieza arriba y la de antes guarda su posición. */
+    var folderPickCount by mutableIntStateOf(0)
+        private set
+
+    /** Dónde estaba todo antes de ponerse a elegir. Las pestañas son las mismas de antes, sin tocar. */
+    private class BeforePick(
+        val tabs: List<Tab>, val index: Int, val screen: Screen, val selected: List<FileItem>,
+        val searching: Boolean, val query: String, val results: List<FileItem>,
+    )
+    private var beforePick: BeforePick? = null
+
+    fun startFolderPick(pick: FolderPick) {
+        if (beforePick == null) {
+            beforePick = BeforePick(
+                tabs.toList(), activeTabIndex, screen, selected.toList(), searching, searchQuery, searchResults.toList(),
+            )
+            // Se pasea por copias de las pestañas: al terminar vuelven las de verdad como estaban.
+            val copies = tabs.map { Tab(it.sourceId, it.path, it.title, it.atHome) }
+            tabs.clear()
+            tabs.addAll(copies)
+            activeTab?.atHome = true
+            selected.clear()
+            clearSearch()
+            screen = Screen.HOME
+            folderPickCount++
+        }
+        folderPick = pick
+    }
+
+    /** Vuelve a donde se estaba, con lo que había marcado. */
+    private fun endFolderPick() {
+        val b = beforePick ?: return
+        beforePick = null
+        folderPick = null
+        clearSearch()
+        tabs.clear()
+        tabs.addAll(b.tabs)
+        activeTabIndex = b.index.coerceIn(0, tabs.lastIndex)
+        selected.clear()
+        selected.addAll(b.selected)
+        searching = b.searching
+        searchQuery = b.query
+        searchResults.addAll(b.results)
+        screen = b.screen
+    }
+
+    fun cancelFolderPick() {
+        val pick = folderPick ?: return
+        endFolderPick()
+        pick.onCancel()
+    }
+
+    /** Por qué no se puede guardar en lo que se está viendo, o null si sí se puede. */
+    fun folderPickProblem(): String? {
+        val tab = activeTab
+        return when {
+            !hasAllFilesAccess() -> "Falta el permiso «Acceso a todos los archivos» de BD Files"
+            screen != Screen.BROWSER || tab == null || tab.atHome -> "Entra en la carpeta que quieras"
+            tab.sourceId != "local" && !tab.sourceId.startsWith("vol:") -> "Aquí no se puede: elige una carpeta del móvil o de una memoria"
+            tab.error != null -> "Esta carpeta no se puede abrir"
+            else -> null
+        }
+    }
+
+    fun acceptFolderPick() {
+        val pick = folderPick ?: return
+        val tab = activeTab ?: return
+        if (folderPickProblem() != null) return
+        val before = beforePick
+        val sid = tab.sourceId
+        val dest = tab.path
+        val copies = tabs.toList()
+        val index = activeTabIndex
+        endFolderPick()
+        if (pick.onPick(sid, dest)) return
+        // No se pudo: se sigue eligiendo en la misma carpeta.
+        beforePick = before
+        folderPick = pick
+        tabs.clear()
+        tabs.addAll(copies)
+        activeTabIndex = index
+        selected.clear()
+        clearSearch()
+        screen = Screen.BROWSER
+    }
 
     fun askExtractDestination(title: String, onPick: (sourceId: String, path: String) -> Unit) {
-        extractAsk = ExtractAsk(title, onPick)
+        startFolderPick(FolderPick(title) { sid, path -> onPick(sid, path); true })
     }
 
     /** Dentro de un comprimido: elegir carpeta y sacar lo seleccionado allí. */
@@ -305,10 +405,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** true cuando otra app nos ha pedido un archivo (selector de archivos). */
     var pickMode by mutableStateOf(false)
-    var treePickMode by mutableStateOf(false)
-    var treePickHandler: ((Uri) -> Unit)? = null
-    /** Con nombre: otra app quiere GUARDAR un archivo nuevo (CREATE_DOCUMENT) y se elige dónde. */
-    var treePickSaveName by mutableStateOf<String?>(null)
     var pickHandler: ((File) -> Unit)? = null
     /** La app que pide permite varios archivos (EXTRA_ALLOW_MULTIPLE): sale el botón azul «Aceptar». */
     var pickMultiple by mutableStateOf(false)
@@ -474,6 +570,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun saveTabs() {
+        if (beforePick != null) return  // eligiendo carpeta: lo que se pasea no se recuerda
         // Los comprimidos abiertos como carpeta se guardan como la carpeta donde están.
         prefs.openTabs = tabs.map {
             if (it.sourceId.startsWith("arc:")) {
@@ -596,6 +693,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Si al lado de un paquete de Xbox 360 hay una copia «.copia», la consola puede cargar esa: ofrece llevársela. */
     private fun askStrayBackups(items: List<FileItem>) {
+        if (folderPick != null) return
         val candidates = items.filter { isLocalFile(it) && ".copia" in it.name && it.path !in straysAsked }
         if (candidates.isEmpty()) return
         viewModelScope.launch {
@@ -699,6 +797,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             pickFile(item)
             return
         }
+        if (folderPick != null && !item.isDir) return  // solo se eligen carpetas
         if (item.isDir) {
             navigate(item.path, item.sourceId)
             return
@@ -803,6 +902,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Una app nos ha pedido abrir una carpeta o un comprimido. */
     fun handleIncoming(intent: Intent) {
+        cancelFolderPick()
         when (intent.action) {
             "android.intent.action.VIEW_DOWNLOADS" -> {
                 val dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath
@@ -994,6 +1094,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var selectionAnchor: String? = null
 
     fun toggleSelect(item: FileItem) {
+        if (folderPick != null) return
         val i = selected.indexOfFirst { it.key == item.key }
         if (i >= 0) selected.removeAt(i) else selected.add(item)
         selectionAnchor = if (selected.isEmpty()) null else item.key
@@ -1004,6 +1105,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
      * seleccionado, marca todo lo que hay entre el último que se tocó y este.
      */
     fun longPress(item: FileItem) {
+        if (folderPick != null) return
         if (selected.isEmpty()) {
             toggleSelect(item)
             return
@@ -1098,6 +1200,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun isSelected(item: FileItem) = selected.any { it.key == item.key }
 
     fun selectAll() {
+        if (folderPick != null) return
         val tab = activeTab ?: return
         val list = if (searching) searchResults else tab.items
         selected.clear()
@@ -1585,6 +1688,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             hint = "Se creará en ${nameOf(tab.path)}",
         ) { name ->
             nameRequest = null
+            if (folderPick != null) {
+                // Eligiendo carpeta: se crea y se entra en ella, lista para guardar.
+                val path = joinPath(tab.path, DocumentIds.safeName(name))
+                runCatching { source(tab.sourceId).mkdirs(path) }
+                    .onSuccess { navigate(path, tab.sourceId) }
+                    .onFailure { message = it.message }
+                return@NameRequest
+            }
             runCatching { source(tab.sourceId).mkdirs(joinPath(tab.path, name.trim())) }
                 .onSuccess { reload(); message = "Carpeta “$name” creada." }
                 .onFailure { message = it.message }
