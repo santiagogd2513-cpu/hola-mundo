@@ -16,6 +16,22 @@
 
 enum JobKind { JV_NONE, JV_BUS, JV_TRACTOR, JV_TRUCK };
 
+/* Lo que cambia el que incluye este archivo (la title update): el nombre del menú, vehículos propios, puertas y el descuento por golpes. */
+#ifndef JOB_BRAND
+#define JOB_BRAND "CAMELLO 360"
+#endif
+#ifndef JOB_KIND_OWN
+#define JOB_KIND_OWN(model) JV_NONE
+#endif
+#ifndef JOB_BUS_DOORS
+#define JOB_BUS_DOORS(car, open) ((void)0)
+#endif
+#ifndef JOB_STARTED
+#define JOB_STARTED(car) ((void)0)
+#define JOB_TRAILER_READY(trailer) ((void)0)
+#define JOB_DISCOUNT(car, trailer, pay) 0u
+#endif
+
 static const uint32_t job_bus_models[] = {
     UINT32_C(0xD577C962), UINT32_C(0x4C80EB0E), UINT32_C(0x84718D34),  // bus, airbus, coach
     UINT32_C(0x73B1C3CB), UINT32_C(0xBE819C63), UINT32_C(0x885F3671),  // tourbus, rentalbus, pbus
@@ -174,6 +190,8 @@ static enum JobKind job_vehicle_kind(uint32_t car)
 {
     if (!car) return JV_NONE;
     const uint32_t model = CALL(CN_MODEL, car);
+    const enum JobKind own = JOB_KIND_OWN(model);
+    if (own != JV_NONE) return own;
     for (unsigned i = 0; i < sizeof job_bus_models / sizeof *job_bus_models; ++i)
         if (model == job_bus_models[i]) return JV_BUS;
     for (unsigned i = 0; i < sizeof job_tractor_models / sizeof *job_tractor_models; ++i)
@@ -202,6 +220,12 @@ static uint32_t job_meters(int ax, int ay, int bx, int by)
     if (dx < 0) dx = -dx;
     if (dy < 0) dy = -dy;
     return job_isqrt((uint32_t)(dx * dx) + (uint32_t)(dy * dy));
+}
+
+/* Descarte rápido (sin raíz): fuera del cuadro de m metros. */
+static bool job_beyond(int32_t ax, int32_t ay, int32_t bx, int32_t by, int32_t m)
+{
+    return ax - bx > m || bx - ax > m || ay - by > m || by - ay > m;
 }
 
 /* Por carretera se anda más que en línea recta: x1,3. */
@@ -271,12 +295,14 @@ static void job_text_selected(uint32_t x, uint32_t y, uint32_t size, const char 
     job_text(x, y, size, text, rgb[0], rgb[1], rgb[2]);
 }
 
+#ifndef JOB_OWN_HELP  // la title update parte los avisos largos: allá solo caben 99 letras por aviso
 static void job_help(const char *text)
 {
     CALL(CN_HELP_BEGIN, (uintptr_t)"STRING");
     CALL(CN_TEXT_ADD, (uintptr_t)text);
     CALL(CN_HELP_END, 0, 0, 1, UINT32_MAX);
 }
+#endif
 
 static void job_notice(uint32_t time, const char *text)
 {
@@ -393,6 +419,7 @@ static void job_start(uint32_t time, enum JobKind kind, unsigned index, uint32_t
     job.stop = 0;
     job.step = JS_GO;
     job.lost_told = false;
+    JOB_STARTED(car);
     if (kind == JV_BUS) {
         // En el menú cada ruta sale dos veces: ida (fila par) y vuelta (fila impar).
         job.index = (uint8_t)(index / 2u);
@@ -414,9 +441,16 @@ static void job_finish(uint32_t time, uint32_t ped)
 {
     static char line[64];
     unsigned n = 0;
+    const uint32_t off = JOB_DISCOUNT(job.vehicle, job.trailer, job.pay);
+    job.pay -= off;
     job_pay(ped, job.pay);
     job_append(line, &n, sizeof line, "Trabajo terminado: +$");
     job_append_number(line, &n, sizeof line, job.pay);
+    if (off) {
+        job_append(line, &n, sizeof line, " (golpes: -$");
+        job_append_number(line, &n, sizeof line, off);
+        job_append(line, &n, sizeof line, ")");
+    }
     job_end();
     job_notice(time, line);
 }
@@ -469,6 +503,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
                 else gps_event(GPS_DESTINO);
                 job.step = JS_WAIT;
                 job.wait_since = time;
+                if (job.kind == JV_BUS) JOB_BUS_DOORS(car, true);
                 job_blip_clear();
             }
         } else {
@@ -480,6 +515,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         const uint32_t need = job.kind == JV_BUS ? STOP_WAIT_MS : LOAD_WAIT_MS;
         if (!job_still(car) || !job_entity_at(car, job.target, 20)) {
             job.step = JS_GO;  // arrancó antes de tiempo: vuelve a parar
+            if (job.kind == JV_BUS) JOB_BUS_DOORS(car, false);
             job.still_since = 0;
             job_notice(time, job.kind == JV_BUS ? "¡Arrancaste con gente subiéndose! Para otra vez en el paradero."
                                                 : "¡Arrancaste a medio cargar! Para otra vez.");
@@ -488,6 +524,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         if (time - job.wait_since < need) break;
         if (job.kind == JV_BUS) {
             const JobRoute *r = &job_routes[job.index];
+            JOB_BUS_DOORS(car, false);
             if (++job.stop >= r->count) { job_finish(time, ped); return; }
             job_target_place(job_route_stop(r, job.stop, job.reverse));
             job.step = JS_GO;
@@ -524,6 +561,7 @@ static void job_tick(uint32_t time, uint32_t ped, uint32_t car)
         job_release_model();
         if (!job.trailer) { job_fail(time, "No se pudo poner el remolque. Intenta otra vez."); return; }
         CALL(CN_PLACE_CAR, job.trailer);
+        JOB_TRAILER_READY(job.trailer);
         job.step = JS_TRAILER_HOOK;
         job_notice(time, "Ahí está el remolque: échale reversa y engánchalo.");
         break;
@@ -674,7 +712,7 @@ static void job_draw_menu(uint32_t time)
     // Panel a la izquierda, igual que Aether: negro con el título arriba.
     job_box(bits(.13f), bits(.120f), bits(.24f), bits(.080f), 0, 0, 0, 255);
     job_box(bits(.13f), bits(.405f), bits(.24f), bits(.490f), 0, 0, 0, 220);
-    job_text(bits(.018f), bits(.090f), bits(.53f), "CAMELLO 360", 241, 247, 255);
+    job_text(bits(.018f), bits(.090f), bits(.53f), JOB_BRAND, 241, 247, 255);
     job_text(bits(.018f), bits(.168f), bits(.36f), job.active ? "Trabajo en curso" : titles[job.menu_kind], 114, 219, 255);
     // Sin coma flotante en tiempo de ejecución: las alturas van en tabla (texto y su franja).
     static const float text_y[] = {.212f, .244f, .276f, .308f, .340f, .372f};

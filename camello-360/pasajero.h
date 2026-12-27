@@ -30,7 +30,9 @@
 PAS_NATIVES(PAS_ADDRESS)
 #undef PAS_ADDRESS
 
+#ifndef PAS_BUS_MODEL
 #define PAS_BUS_MODEL UINT32_C(0x4C80EB0E)     // airbus: el que tu mod cambia por el SITP
+#endif
 #define PAS_DRIVER_MODEL UINT32_C(0x1880ED06)  // s_m_m_gentransport: el conductor de transporte del juego
 
 enum {
@@ -104,6 +106,7 @@ static int pas_nearest_place(const int32_t at[3])
     for (unsigned r = 0; r < JOB_ROUTES; ++r)
         for (unsigned i = 0; i < job_routes[r].count; ++i) {
             const unsigned p = job_routes[r].stops[i];
+            if (job_beyond(at[0], at[1], job_places[p].x, job_places[p].y, PAS_STOP_M)) continue;
             const uint32_t d = job_meters(at[0], at[1], job_places[p].x, job_places[p].y);
             if (d < best_d) { best_d = d; best = (int)p; }
         }

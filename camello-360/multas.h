@@ -53,6 +53,10 @@
 MUL_NATIVES(MUL_ADDRESS)
 #undef MUL_ADDRESS
 
+#ifndef MUL_VELOCITY
+#define MUL_VELOCITY(car, raw) invoke_with_result(MN_VELOCITY, (uint32_t[]){car}, 1, raw)
+#endif
+
 /* Infracciones. */
 enum MulKind {
     MUL_K_SPEED, MUL_K_RED, MUL_K_SIDEWALK, MUL_K_WRONG_WAY, MUL_K_HELMET, MUL_K_PHONE, MUL_K_LIGHTS, MUL_K_HIT_CAR, MUL_K_HIT_PED, MUL_K_KINDS
@@ -243,7 +247,8 @@ static bool mul_camera_near(const int32_t p[3])
 {
     if (!mul.cameras_ready) return false;
     for (unsigned i = 0; i < MUL_CAMERAS; ++i)
-        if (job_meters(p[0], p[1], mul.camera[i][0], mul.camera[i][1]) <= MUL_CAMERA_M &&
+        if (!job_beyond(p[0], p[1], mul.camera[i][0], mul.camera[i][1], MUL_CAMERA_M) &&
+            job_meters(p[0], p[1], mul.camera[i][0], mul.camera[i][1]) <= MUL_CAMERA_M &&
             p[2] - mul.camera[i][2] < 15 && mul.camera[i][2] - p[2] < 15) return true;
     return false;
 }
@@ -350,7 +355,7 @@ static void mul_lists(uint32_t ped)
 static bool mul_ran_red(uint32_t car, const int32_t p[3])
 {
     uint32_t raw[3] = {0};
-    invoke_with_result(MN_VELOCITY, (uint32_t[]){car}, 1, raw);
+    MUL_VELOCITY(car, raw);
     const int32_t vx = fuel_fixed(raw[0]), vy = fuel_fixed(raw[1]);
     const int32_t mine = mul_heading(car);
     for (unsigned i = 0; i < mul.car_count; ++i) {
@@ -362,7 +367,7 @@ static bool mul_ran_red(uint32_t car, const int32_t p[3])
         pas_position(other, q);
         const int32_t dx = q[0] - p[0], dy = q[1] - p[1];
         if (dx * dx + dy * dy > 40 * 40) continue;
-        if ((int64_t)dx * vx + (int64_t)dy * vy <= 0) return true;  // quedó atrás o a tu lado
+        if (dx * vx + dy * vy <= 0) return true;  // quedó atrás o a tu lado
     }
     return false;
 }

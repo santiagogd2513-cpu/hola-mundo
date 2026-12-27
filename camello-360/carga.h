@@ -31,6 +31,11 @@ CARGA_NATIVES(CARGA_ADDRESS)
 
 #include "carga_track.h"
 
+#ifndef CG_NO_ROUTE
+#define CG_NO_ROUTE "Sin ruta: menú rojo > Tren de carga"
+#define CG_KEYS "RT/LT manejar   Y bajarte"
+#endif
+
 /* joaat de los modelos del tren de carga (todos los que salen en los armados). */
 static const uint32_t cg_models[] = {
     UINT32_C(0x3d6aaa9b),  // freight (locomotora)
@@ -208,7 +213,7 @@ static void cg_set_speed(int speed)
 static void cg_leave(uint32_t ped)
 {
     uint32_t at[4] = {0};
-    invoke_with_result(MN_LOCAL_OFFSET, (uint32_t[]){cg.train, bits(3.5f), 0, bits(0.5f)}, 4, at);
+    TRAIN_SIDE(cg.train, at);
     CALL(MN_SET_COORDS, ped, at[0], at[1], at[2], 0, 0, 0, 1);
     cg_set_speed(0);
 }
@@ -471,7 +476,7 @@ static void cg_draw_menu(uint32_t time)
     const unsigned start = cg.menu_row >= 6 ? cg.menu_row - 5u : 0u;
     job_box(bits(.13f), bits(.120f), bits(.24f), bits(.080f), 0, 0, 0, 255);
     job_box(bits(.13f), bits(.405f), bits(.24f), bits(.490f), 0, 0, 0, 220);
-    job_text(bits(.018f), bits(.090f), bits(.53f), "CAMELLO 360", 241, 247, 255);
+    job_text(bits(.018f), bits(.090f), bits(.53f), JOB_BRAND, 241, 247, 255);
     job_text(bits(.018f), bits(.168f), bits(.36f), cg.route_on ? "Ruta en curso" : "Tren de carga", 255, 190, 90);
     static const float text_y[] = {.212f, .244f, .276f, .308f, .340f, .372f};
     static const float band_y[] = {.228f, .260f, .292f, .324f, .356f, .388f};
@@ -542,21 +547,28 @@ static void cg_draw(uint32_t time)
             if (left >= -CG_ZONE_M && left <= CG_ZONE_M) {
                 job_append(b, &nb, sizeof b, "  ¡En el patio: frena del todo!");
             } else {
+                const uint32_t far = (uint32_t)(left < 0 ? -left : left);
                 job_append(b, &nb, sizeof b, " a ");
-                job_append_km(b, &nb, sizeof b, (uint32_t)(left < 0 ? -left : left));
+#ifdef CG_METERS  // cerca, en metros: con «0,0 km» no se sabe dónde frenar
+                if (far < 1000u) {
+                    job_append_number(b, &nb, sizeof b, far);
+                    job_append(b, &nb, sizeof b, " m");
+                } else
+#endif
+                    job_append_km(b, &nb, sizeof b, far);
             }
         }
     } else {
         job_append(a, &na, sizeof a, "Tren de carga: ");
         job_append_number(a, &na, sizeof a, (unsigned)cg_kmh(cg.speed));
         job_append(a, &na, sizeof a, cg.speed < 0 ? " km/h en reversa" : " km/h");
-        job_append(b, &nb, sizeof b, "Sin ruta: menú rojo > Tren de carga");
+        job_append(b, &nb, sizeof b, CG_NO_ROUTE);
     }
     job_box(bits(.50f), bits(.885f), bits(.62f), bits(.115f), 0, 0, 0, 170);
     job_text(bits(.20f), bits(.832f), bits(.36f), a, 255, 190, 90);
     job_text(bits(.20f), bits(.862f), bits(.32f), b, 240, 240, 240);
     const bool fresh = cg.status && (int32_t)(cg.status_until - time) > 0;
-    job_text(bits(.20f), bits(.892f), bits(.30f), fresh ? cg.status : "RT/LT manejar   Y bajarte", 255, 220, 120);
+    job_text(bits(.20f), bits(.892f), bits(.30f), fresh ? cg.status : CG_KEYS, 255, 220, 120);
 }
 
 /* ---------------------------------------------------------------- los tanques de gasolina */
@@ -691,8 +703,11 @@ static void cg_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons,
 {
     cg_tank_tick(time, ped, ped && cg_verified && !lsz);
     if (cg.pending && ped) {
-        if (cg_models_loaded()) cg_spawn(time, ped);
-        else if ((int32_t)(time - cg.load_started) > CG_LOAD_MS) {
+        if (cg_models_loaded()) {
+            cg_spawn(time, ped);
+            cg.last_time = time;
+            return;  // en este fotograma todavía no se sabe que ya estás en la locomotora
+        } else if ((int32_t)(time - cg.load_started) > CG_LOAD_MS) {
             cg.pending = false;
             cg.pending_route = 0;
             cg_models_release();
@@ -737,7 +752,7 @@ static void cg_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons,
         cg.last_time = time;
         return;
     }
-    CALL(CN_DISABLE_CONTROL, 0, 75, 1);  // salir del vehículo: lo hace la Y de aquí
+    CALL(CN_DISABLE_CONTROL, 0, TRAIN_EXIT_CONTROL, 1);  // salir del vehículo: lo hace la Y de aquí
     const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
     if (cg.cal_until) {
         cg_calibrate(time, ped);

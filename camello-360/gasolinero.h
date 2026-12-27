@@ -38,8 +38,17 @@ static const uint32_t gas_drivers[] = {
 };
 enum { GD_TRANSPORT = 0, GD_TOWN = 100, GD_TRUCKER = 6, GD_BUILDER = 7, GD_FARMER = 8 };  // GD_TOWN: uno de 1 a 5
 
-/* Pesos sobre 1000. */
+/* Pesos sobre 1000, más los de los vehículos propios (GAS_OWN_CARS, con su suma en GAS_OWN_WEIGHT). */
+#ifndef GAS_OWN_WEIGHT
+#define GAS_OWN_WEIGHT 0
+#endif
+#ifndef GAS_QUIET
+#define GAS_QUIET 24, 257, 142  // disparar, disparar (2) y golpe con RT
+#endif
 static const GasCar gas_cars[] = {
+#ifdef GAS_OWN_CARS
+    GAS_OWN_CARS
+#endif
     {UINT32_C(0xB3206692), 275, GK_CAR, GD_TOWN},       // ingot (el Siesta): el más común
     {UINT32_C(0x94204D89), 75, GK_CAR, GD_TOWN},        // asea
     {UINT32_C(0x8FB66F9B), 75, GK_CAR, GD_TOWN},        // premier
@@ -261,11 +270,11 @@ static void gas_end(uint32_t time, const char *why)
 
 static void gas_pick(uint32_t time)
 {
-    uint32_t r = gas_rand(1000);
+    uint32_t r = gas_rand(1000 + GAS_OWN_WEIGHT);
     unsigned i = 0;
     while (i + 1u < GAS_CARS && r >= gas_cars[i].weight) r -= gas_cars[i++].weight;
     const GasCar *c = &gas_cars[i];
-    if (!CALL(CN_MODEL_VALID, c->model)) c = &gas_cars[0];
+    if (!CALL(CN_MODEL_VALID, c->model)) c = &gas_cars[GAS_CARS - 24u];  // el Ingot
     gas.car_model = c->model;
     gas.kind = c->kind;
     const unsigned d = c->driver == GD_TOWN ? 1u + gas_rand(5) : c->driver;
@@ -436,9 +445,8 @@ static void gas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
     // Junto al surtidor, RT es de la manguera: no dispara ni pega.
     const bool at_pump = on_foot && gas_meters_to_pump(ped) <= GAS_PUMP_M;
     if (at_pump && (gas.step == GS_WAITING || gas.step == GS_FILLING)) {
-        CALL(CN_DISABLE_CONTROL, 0, 24, 1);   // disparar
-        CALL(CN_DISABLE_CONTROL, 0, 257, 1);  // disparar (2)
-        CALL(CN_DISABLE_CONTROL, 0, 142, 1);  // golpe con RT
+        static const uint16_t quiet[] = {GAS_QUIET};
+        for (unsigned i = 0; i < sizeof quiet / sizeof *quiet; ++i) CALL(CN_DISABLE_CONTROL, 0, quiet[i], 1);
     }
 
     switch (gas.step) {

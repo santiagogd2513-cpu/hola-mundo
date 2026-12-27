@@ -402,7 +402,7 @@ static int gua_site_here(uint32_t ped)
     for (unsigned i = 0; i < GUA_SITES; ++i) {
         const GuaSite *s = &gua_sites[i];
         const int32_t dz = p[2] - s->z;
-        if (job_meters(p[0], p[1], s->x, s->y) <= s->radius && dz < 20 && dz > -20) return (int)i;
+        if (!job_beyond(p[0], p[1], s->x, s->y, s->radius) && job_meters(p[0], p[1], s->x, s->y) <= s->radius && dz < 20 && dz > -20) return (int)i;
     }
     return -1;
 }

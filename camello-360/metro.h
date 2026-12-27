@@ -44,6 +44,17 @@ METRO_NATIVES(METRO_ADDRESS)
 
 #include "metro_track.h"
 
+/* Lo que cambia la title update: cómo se mide el lado del tren, el control de bajarse y los avisos de los botones. */
+#ifndef TRAIN_SIDE
+#define TRAIN_SIDE(train, at) invoke_with_result(MN_LOCAL_OFFSET, (uint32_t[]){train, bits(3.5f), 0, bits(0.5f)}, 4, at)
+#endif
+#ifndef TRAIN_EXIT_CONTROL
+#define TRAIN_EXIT_CONTROL 75
+#endif
+#ifndef METRO_KEYS
+#define METRO_KEYS "RT/LT manejar   X puertas   X sostenida: rutas   Y bajarte"
+#endif
+
 #define METRO_MODEL UINT32_C(0x33c9e158)  // joaat("metrotrain")
 
 enum {
@@ -155,6 +166,10 @@ static uint32_t metro_cm_bits(int cm)
     return cm < 0 ? metro_ratio_bits((unsigned)-cm, 100) | UINT32_C(0x80000000) : metro_ratio_bits((unsigned)cm, 100);
 }
 
+#ifdef METRO_OWN_STEPS  // la title update mueve las puertas ella misma
+static void metro_set_step(int step);
+static int8_t metro_read_step(void);
+#else
 /* ---------------------------------------------------------------- por dentro del juego */
 
 static uint32_t metro_word(uint32_t address) { return *(volatile uint32_t *)(uintptr_t)address; }
@@ -199,6 +214,8 @@ static int8_t metro_read_step(void)
     uint32_t cars[METRO_MAX_CARS];
     return metro_cars(cars) ? (int8_t)metro_word(cars[0] + MT_STATE) : -1;
 }
+
+#endif
 
 static bool metro_doors_busy(int8_t step) { return step == 2 || step == 3; }
 
@@ -284,7 +301,7 @@ static void metro_set_speed(int speed)
 static void metro_leave(uint32_t ped)
 {
     uint32_t at[4] = {0};
-    invoke_with_result(MN_LOCAL_OFFSET, (uint32_t[]){metro.train, bits(3.5f), 0, bits(0.5f)}, 4, at);
+    TRAIN_SIDE(metro.train, at);
     CALL(MN_SET_COORDS, ped, at[0], at[1], at[2], 0, 0, 0, 1);
     metro_set_speed(0);
 }
@@ -678,7 +695,7 @@ static void metro_draw_menu(uint32_t time)
     const unsigned start = metro.menu_row >= 6 ? metro.menu_row - 5u : 0u;
     job_box(bits(.13f), bits(.120f), bits(.24f), bits(.080f), 0, 0, 0, 255);
     job_box(bits(.13f), bits(.405f), bits(.24f), bits(.490f), 0, 0, 0, 220);
-    job_text(bits(.018f), bits(.090f), bits(.53f), "CAMELLO 360", 241, 247, 255);
+    job_text(bits(.018f), bits(.090f), bits(.53f), JOB_BRAND, 241, 247, 255);
     job_text(bits(.018f), bits(.168f), bits(.36f), metro.route_on ? "Ruta en curso" : "Rutas de metro", 114, 219, 255);
     static const float text_y[] = {.212f, .244f, .276f, .308f, .340f, .372f};
     static const float band_y[] = {.228f, .260f, .292f, .324f, .356f, .388f};
@@ -781,7 +798,7 @@ static void metro_draw(uint32_t time)
     job_text(bits(.20f), bits(.862f), bits(.32f), b, 240, 240, 240);
     const bool fresh = metro.status && (int32_t)(metro.status_until - time) > 0;
     job_text(bits(.20f), bits(.892f), bits(.30f),
-             fresh ? metro.status : "RT/LT manejar   X puertas   X sostenida: rutas   Y bajarte", 255, 220, 120);
+             fresh ? metro.status : METRO_KEYS, 255, 220, 120);
 }
 
 /* ---------------------------------------------------------------- cada fotograma */
@@ -812,7 +829,9 @@ static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t butto
     }
     const bool riding = metro_riding(ped, car);
     if (!riding) {
+#ifndef METRO_MENU_ANYWHERE  // en la title update se abre desde el celular
         metro.menu_open = false;
+#endif
         // A pie junto al metro: el juego no deja subirse a un tren, así que Y te pone en la cabina.
         const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
         if (metro.train && ped && !car && free_play && metro_near(ped)) {
@@ -829,7 +848,7 @@ static void metro_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t butto
         metro.last_time = time;
         return;
     }
-    CALL(CN_DISABLE_CONTROL, 0, 75, 1);  // salir del vehículo: lo hace la Y de aquí
+    CALL(CN_DISABLE_CONTROL, 0, TRAIN_EXIT_CONTROL, 1);  // salir del vehículo: lo hace la Y de aquí
     const bool y = free_play && (buttons & INPUT_GAMEPAD_Y);
     if (metro.cal_until) {
         metro_calibrate(time, ped);
