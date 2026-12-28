@@ -21,6 +21,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -161,8 +162,18 @@ bool fs_start_read(File *f, void *b, uint32_t n, uint64_t at)
     return true;
 }
 
+/* Para probar copias dentro de la consola: FTP_PRUEBA_LENTO=<ms> por cada escritura (para alcanzar a cancelar) y
+   FTP_PRUEBA_DANAR=1 cambia el primer byte de lo que se escribe en la posición 0 (la comprobación lo debe pillar). */
 bool fs_start_write(File *f, const void *b, uint32_t n, uint64_t at)
 {
+    const char *slow = getenv("FTP_PRUEBA_LENTO");
+    if (slow) usleep((useconds_t)atoi(slow) * 1000);
+    if (getenv("FTP_PRUEBA_DANAR") && at == 0 && n) {
+        unsigned char first = (unsigned char)(*(const unsigned char *)b ^ 0x55);
+        f->result = pwrite(f->fd, &first, 1, 0) == 1 && pwrite(f->fd, (const char *)b + 1, n - 1, 1) == (ssize_t)(n - 1)
+            ? (int64_t)n : -1;
+        return true;
+    }
     f->result = pwrite(f->fd, b, n, (off_t)at) == (ssize_t)n ? (int64_t)n : -1;
     return true;
 }
@@ -216,6 +227,22 @@ void fs_close_directory(Directory *d)
 bool fs_make_directory(const char *path) { return !mkdir(path, 0755); }
 bool fs_remove(const char *path, bool dir) { return dir ? !rmdir(path) : !unlink(path); }
 bool fs_rename(const char *from, const char *to) { return !rename(from, to); }
+
+/* FTP_PRUEBA_LIBRE=<bytes> hace creer que el disco tiene solo eso libre (para probar «no cabe»). */
+bool fs_free_space(unsigned d, uint64_t *bytes)
+{
+    const char *fake = getenv("FTP_PRUEBA_LIBRE");
+    if (fake) {
+        *bytes = strtoull(fake, 0, 10);
+        return true;
+    }
+    char p[1024];
+    struct statvfs st;
+    snprintf(p, sizeof p, "%s/%s", root, names[d]);
+    if (statvfs(p, &st)) return false;
+    *bytes = (uint64_t)st.f_bavail * st.f_frsize;
+    return true;
+}
 
 /* FTP_MEMORIA_MAX=bytes: niega los bloques más grandes, como una consola con un juego pesado (pruebas de V1.6). */
 /* Pruebas: FTP_MEMORIA_MAX es el bloque más grande que se presta; FTP_MEMORIA_TOTAL, cuánto puede haber prestado

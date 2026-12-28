@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'bd-files/**'
+      - 'ftp-360/**'
       - '.github/workflows/bdfiles.yml'
   workflow_dispatch:
 
@@ -35,6 +36,9 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.14.3'
+
+      - name: FTP 360 para Linux (las pruebas de copiar dentro de la consola hablan con él)
+        run: make -C ../ftp-360 host
 
       - name: Pruebas
         run: gradle :app:testDebugUnitTest -PbuildNumber=${{ github.run_number }} --no-daemon --stacktrace

@@ -461,6 +461,23 @@ bool fs_rename(const char *from, const char *to)
     return NT_SUCCESS(status);
 }
 
+bool fs_free_space(unsigned d, uint64_t *bytes)
+{
+    char root[64];
+    HANDLE handle;
+    if (!platform_path(d, "", root, sizeof root) ||
+        !NT_SUCCESS(open_file(&handle, root, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN,
+            FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT, 0)))
+        return false;
+    FILE_FS_SIZE_INFORMATION size;
+    IO_STATUS_BLOCK io;
+    NTSTATUS status = NtQueryVolumeInformationFile(handle, &io, &size, sizeof size, FILE_FS_SIZE_INFORMATION_CLASS);
+    NtClose(handle);
+    if (!NT_SUCCESS(status)) return false;
+    *bytes = size.available_allocation_units * size.sectors_per_allocation_unit * size.bytes_per_sector;
+    return true;
+}
+
 /* ------------------------------------------------------------------ pantalla */
 
 /* Los registros de la pantalla, por índice (libxenon:drivers/xenos/xenos.h; xsdk los probó en la consola). */
@@ -1023,7 +1040,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V2.1: configuracion de %s" : "FTP 360 V2.1: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V2.2: configuracion de %s" : "FTP 360 V2.2: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

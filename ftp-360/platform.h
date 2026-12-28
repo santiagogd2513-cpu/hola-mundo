@@ -60,6 +60,8 @@ void fs_close_directory(Directory *directory);
 bool fs_make_directory(const char *path);
 bool fs_remove(const char *path, bool directory);
 bool fs_rename(const char *from, const char *to);
+/* Bytes libres en la unidad; false si no se pudo saber (entonces no se revisa). */
+bool fs_free_space(unsigned drive, uint64_t *bytes);
 
 /* ---- pantalla ---- */
 /* Toma lo que se ve en la tele, lo guarda como BMP y deja en path la ruta de la plataforma del archivo guardado.

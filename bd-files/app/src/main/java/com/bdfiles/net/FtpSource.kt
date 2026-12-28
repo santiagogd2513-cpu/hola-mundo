@@ -3,6 +3,8 @@ package com.bdfiles.net
 import com.bdfiles.core.ChangeStats
 import com.bdfiles.core.FileItem
 import com.bdfiles.core.FileSource
+import com.bdfiles.core.InsideProgress
+import com.bdfiles.core.InsideResult
 import com.bdfiles.core.PARTIAL_SUFFIX
 import com.bdfiles.core.UserError
 import com.bdfiles.core.joinPath
@@ -340,6 +342,42 @@ class FtpSource(
         true
     } catch (_: Exception) {
         false
+    }
+
+    /** null: todavía no se sabe si el servidor copia por dentro (se le pregunta una vez). */
+    @Volatile private var copiesInside: Boolean? = null
+
+    override fun copyInside(
+        from: String,
+        to: String,
+        move: Boolean,
+        verify: Boolean,
+        onProgress: (InsideProgress) -> Unit,
+        checkCancelled: () -> Unit,
+    ): InsideResult? {
+        val knows = copiesInside ?: oneAtATime { "COPIA MUEVE" in client.features() }.also { copiesInside = it }
+        if (!knows) return null
+        // Conexión aparte (FTP 360 aguanta 8): la de siempre sigue libre para ver carpetas mientras la consola copia.
+        val worker = FtpClient(
+            host = config.host,
+            port = config.port,
+            user = client.workingCredential?.user ?: config.user,
+            password = client.workingCredential?.password ?: config.password,
+            deviceType = config.deviceType,
+            passive = config.passive,
+        )
+        try {
+            return worker.copyInside(from, to, move, verify, onProgress, checkCancelled)
+        } catch (e: com.bdfiles.core.CancelledException) {
+            throw e
+        } catch (e: UserError) {
+            throw e
+        } catch (e: Exception) {
+            throw ftpError(e)
+        } finally {
+            runCatching { worker.disconnect() }
+            dirCache.clear()
+        }
     }
 
     /** Mantiene la conexión viva, pero solo si el servidor no está haciendo otra cosa en este momento. */

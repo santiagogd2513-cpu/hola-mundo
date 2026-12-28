@@ -144,6 +144,20 @@ interface FileSource : Closeable {
     /** Mover dentro del mismo origen. Devuelve false si hay que copiar y borrar. */
     fun moveWithin(from: String, to: String): Boolean = false
 
+    /**
+     * Copiar o mover sin que nada pase por el móvil: el servidor lo hace solo (FTP 360 V2.2, entre cualquier par de
+     * discos o USB de la consola). [to] es la ruta completa que va a tener; si ya existe, un archivo se reemplaza y una
+     * carpeta se junta. Devuelve null si este sitio no sabe hacerlo (entonces se copia como siempre).
+     */
+    fun copyInside(
+        from: String,
+        to: String,
+        move: Boolean,
+        verify: Boolean,
+        onProgress: (InsideProgress) -> Unit,
+        checkCancelled: () -> Unit,
+    ): InsideResult? = null
+
     /** Espacio libre en bytes, o -1 si no se sabe. */
     fun freeSpace(): Long = -1
 
@@ -152,6 +166,15 @@ interface FileSource : Closeable {
 
     override fun close() {}
 }
+
+/** Por dónde va una copia que hace el servidor solo ([FileSource.copyInside]). */
+class InsideProgress(val doneBytes: Long, val totalBytes: Long, val doneFiles: Long, val totalFiles: Long, val name: String) {
+    /** Mientras el servidor mide lo que hay que pasar, todavía no copia. */
+    val measuring: Boolean get() = doneBytes == 0L && doneFiles == 0L
+}
+
+/** Cómo terminó: cuántos archivos y bytes, y cuántos originales no se dejaron borrar al mover. */
+class InsideResult(val files: Long, val bytes: Long, val keptOriginals: Int, val verified: Boolean)
 
 /** Lo que se mandó al reemplazar solo lo que cambió. */
 class ChangeStats(val sentBytes: Long, val changedPieces: Int, val totalPieces: Int, val remembered: Boolean = false)

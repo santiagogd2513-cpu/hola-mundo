@@ -5,9 +5,9 @@ los juegos.
 
 ## Instalar
 
-1. Copia `FTP360-V1.0.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
+1. Copia `FTP360-V2.2.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
 2. Edita `ftp.ini`: pon tu usuario y contraseña.
-3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V1.0.xex`.
+3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.2.xex`.
 4. Reinicia la consola. Conéctate con tu cliente FTP a la IP de la consola, puerto 25565, modo pasivo.
 
 **No abras el puerto 25565 en el router**: es solo para tu red de la casa.
@@ -21,8 +21,35 @@ En `/` salen las unidades conectadas: `Hdd1`, `Usb0`-`Usb2`, `UsbMu0`-`UsbMu2` y
 flash no se muestra.
 
 Órdenes: USER, PASS, LIST (acepta `-la`), NLST, MLSD, MLST, SIZE, MDTM, RETR, STOR, APPE, REST (reanudar en ambos
-sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0).
+sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0 y V2.2).
 Hasta 8 conexiones a la vez.
+
+## V2.2: copiar y mover dentro de la consola
+
+Para pasar algo de la USB al disco (o al revés, o entre dos USB, o dentro del mismo disco) sin que viaje por el
+wifi ida y vuelta: el celular solo da la orden y la consola copia sola, a la velocidad de sus discos. BD Files lo usa
+solo cuando el origen y el destino están en la misma consola.
+
+```
+SITE DE /Usb0/Juegos/GTA V
+SITE COPIA /Hdd1/Juegos/GTA V      (o SITE MUEVE ...)
+```
+
+- Sirve entre cualquier par de unidades: `Hdd1`, `Usb0`-`Usb2`, `UsbMu0`-`UsbMu2`. Del lector (`Dvd`) se puede copiar,
+  no mover; al lector no se puede escribir.
+- El destino es la ruta completa que va a tener. Si ya existe, un archivo se reemplaza y una carpeta se junta con la
+  nueva. Un archivo no pisa una carpeta ni al revés. No deja meter una carpeta adentro de sí misma.
+- Antes de empezar mide todo y mira si cabe («552 No cabe: hacen falta… y quedan…»).
+- Cada archivo se escribe como `~copia360-N.tmp` y solo al final toma su nombre: uno a medias nunca parece bueno, y el
+  que se reemplaza sigue entero hasta ese momento.
+- Mover en el mismo disco es renombrar, al instante. Entre unidades se copia, y el original de cada archivo se borra
+  solo cuando su copia quedó completa y comprobada (cada copia se relee y se compara con CRC32; `SITE COMPROBAR NO`
+  lo apaga, y entonces solo se mira el tamaño).
+- Mientras trabaja responde `110 <hechos> <total> <archivos hechos> <archivos> <nombre>` cada segundo. `ABOR`, o
+  cerrar la conexión, lo cancela y borra lo que iba a medias. Si algo falla, para ahí y dice en cuál.
+- Probado en Linux (`make test`) con un cliente FTP de verdad: carpetas con subcarpetas, entre dos USB, mover en el
+  mismo disco y entre unidades, juntar carpetas, que no quepa, una copia dañada que se descarta, cancelar y cortar la
+  conexión. **En la consola no se ha probado todavía.**
 
 ## V2.0: mandar solo lo que cambió
 

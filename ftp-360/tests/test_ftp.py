@@ -350,6 +350,179 @@ def main():
         finally:
             server.terminate()
             server.wait()
+    # V2.2: copiar y mover dentro de la consola (SITE DE + SITE COPIA / SITE MUEVE), entre cualquier par de unidades.
+    os.mkdir(os.path.join(root, 'Usb1'))
+
+    def inside(f, src, verb, dst):
+        """Manda SITE DE y SITE <verb>; devuelve (respuestas 110, respuesta final)."""
+        f.sendcmd('SITE DE ' + src)
+        f.putcmd('SITE %s %s' % (verb, dst))
+        steps = []
+        while True:
+            r = f.getmultiline()
+            if r.startswith('110'):
+                steps.append(r)
+            elif not r.startswith('150'):
+                return steps, r
+
+    def tree(path):
+        out = {}
+        for d, dirs, files in os.walk(path):
+            rel = os.path.relpath(d, path)
+            out[rel + '/'] = None
+            for n in files:
+                out[os.path.join(rel, n)] = open(os.path.join(d, n), 'rb').read()
+        return out
+
+    def temps():
+        return [os.path.join(d, n) for d, _, fs in os.walk(root) for n in fs if n.startswith('~copia360-')]
+
+    def make_game(base):
+        os.makedirs(os.path.join(base, 'Content', 'datos', 'vacia'))
+        with open(os.path.join(base, 'default.xex'), 'wb') as g:
+            g.write(os.urandom(3 * 1024 * 1024 + 17))
+        with open(os.path.join(base, 'Content', 'datos', 'parte1.bin'), 'wb') as g:
+            g.write(os.urandom(700001))
+        open(os.path.join(base, 'Content', 'vacio.txt'), 'wb').close()
+        with open(os.path.join(base, 'Con espacios y ñ.txt'), 'wb') as g:
+            g.write('hola parce'.encode())
+
+    def p(*parts):
+        return os.path.join(root, *parts)
+
+    server = subprocess.Popen([SERVER, root, ini])
+    try:
+        wait_port(PORT)
+        f = login()
+        check('FEAT anuncia SITE COPIA y MUEVE', 'COPIA MUEVE' in f.sendcmd('FEAT'))
+        big = open(p('Hdd1', 'grande.bin'), 'rb').read()
+        steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Usb0/copia de grande.bin')
+        check('copiar archivo del disco a la USB', end.startswith('250') and 'comprobado' in end and
+              open(p('Usb0', 'copia de grande.bin'), 'rb').read() == big and os.path.exists(p('Hdd1', 'grande.bin')))
+
+        make_game(p('Hdd1', 'Juego'))
+        want = tree(p('Hdd1', 'Juego'))
+        steps, end = inside(f, '/Hdd1/Juego', 'COPIA', '/Usb1/Juego')
+        check('copiar carpeta con subcarpetas (Hdd1 -> Usb1)', end.startswith('250 Copiado: 4 archivos') and
+              tree(p('Usb1', 'Juego')) == want and tree(p('Hdd1', 'Juego')) == want)
+        steps, end = inside(f, '/Usb1/Juego', 'COPIA', '/Usb0/Juego')
+        check('copiar entre dos USB (Usb1 -> Usb0)', end.startswith('250') and tree(p('Usb0', 'Juego')) == want)
+        steps, end = inside(f, '/Hdd1/Juego', 'MUEVE', '/Hdd1/Movido')
+        check('mover en el mismo disco (renombra)', end.startswith('250') and tree(p('Hdd1', 'Movido')) == want and
+              not os.path.exists(p('Hdd1', 'Juego')))
+        steps, end = inside(f, '/Usb1/Juego', 'MUEVE', '/Usb0/Juego movido')
+        check('mover entre unidades (copia y borra el original)', end.startswith('250 Movido') and
+              tree(p('Usb0', 'Juego movido')) == want and not os.path.exists(p('Usb1', 'Juego')))
+        steps, end = inside(f, '/Hdd1/Movido/default.xex', 'MUEVE', '/Usb1/default.xex')
+        check('mover un archivo entre unidades', end.startswith('250') and not os.path.exists(p('Hdd1', 'Movido', 'default.xex'))
+              and open(p('Usb1', 'default.xex'), 'rb').read() == want['./default.xex'])
+        steps, end = inside(f, '/Usb1/default.xex', 'MUEVE', '/Hdd1/Movido/default.xex')
+
+        # Juntar: la carpeta ya existe, con un archivo distinto y otro de más.
+        with open(p('Usb0', 'Juego', 'default.xex'), 'wb') as g:
+            g.write(b'viejo')
+        with open(p('Usb0', 'Juego', 'extra.txt'), 'wb') as g:
+            g.write(b'se queda')
+        steps, end = inside(f, '/Hdd1/Movido', 'COPIA', '/Usb0/Juego')
+        got = tree(p('Usb0', 'Juego'))
+        check('copiar sobre una carpeta que ya existe: reemplaza y junta', end.startswith('250') and
+              got.pop('./extra.txt', None) == b'se queda' and got == want)
+        steps, end = inside(f, '/Usb0/Juego', 'MUEVE', '/Usb0/Juego/adentro')
+        check('no deja mover una carpeta adentro de sí misma', end.startswith('553') and os.path.exists(p('Usb0', 'Juego')))
+        steps, end = inside(f, '/Usb0/Juego/Content', 'COPIA', '/Usb0/Juego')
+        check('ni copiarla encima de la de afuera', end.startswith('553'))
+        steps, end = inside(f, '/Dvd/default.xex', 'COPIA', '/Hdd1/del disco.xex')
+        check('copiar del disco del lector', end.startswith('250') and open(p('Hdd1', 'del disco.xex'), 'rb').read() == b'x' * 1000)
+        steps, end = inside(f, '/Dvd/default.xex', 'MUEVE', '/Hdd1/otro.xex')
+        check('no deja mover desde el lector', end.startswith('550') and os.path.exists(p('Dvd', 'default.xex')))
+        steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Dvd/grande.bin')
+        check('no deja copiar al lector', end.startswith('550') and not os.path.exists(p('Dvd', 'grande.bin')))
+        try:
+            f.sendcmd('SITE COPIA /Hdd1/x')
+            check('COPIA sin DE se rechaza', False)
+        except ftplib.error_perm as e:
+            check('COPIA sin DE se rechaza', str(e).startswith('503'))
+        try:
+            f.sendcmd('SITE DE /Hdd1/no-existe')
+            check('DE de algo que no existe', False)
+        except ftplib.error_perm:
+            check('DE de algo que no existe', True)
+        steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Usb0/Juego')
+        check('un archivo no pisa una carpeta', end.startswith('451') and os.path.isdir(p('Usb0', 'Juego')))
+        steps, end = inside(f, '/Hdd1/Movido', 'COPIA', '/Usb0/copia de grande.bin')
+        check('una carpeta no pisa un archivo', end.startswith('451') and os.path.isfile(p('Usb0', 'copia de grande.bin')))
+        steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Usb2/grande.bin')
+        check('unidad que no está', end[0] == '5')
+        steps, end = inside(f, '/Usb0', 'COPIA', '/Hdd1/Respaldo USB')
+        check('copiar una unidad entera a una carpeta', end.startswith('250') and
+              tree(p('Hdd1', 'Respaldo USB')) == tree(p('Usb0')))
+        steps, end = inside(f, '/Usb0', 'MUEVE', '/Hdd1/Respaldo 2')
+        check('no deja mover una unidad entera', end.startswith('550'))
+        f.sendcmd('SITE COMPROBAR NO')
+        steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Usb1/sin comprobar.bin')
+        check('SITE COMPROBAR NO', end.startswith('250') and 'comprobado' not in end and
+              open(p('Usb1', 'sin comprobar.bin'), 'rb').read() == big)
+        f.sendcmd('SITE COMPROBAR SI')
+        check('rutas con espacios y ñ', os.path.exists(p('Usb0', 'Juego movido', 'Con espacios y ñ.txt')))
+        check('sin nombres provisionales sueltos', temps() == [])
+        f.sendcmd('NOOP')
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
+
+    # Que no quepa, que la copia salga dañada, cancelar con ABOR y cortar la conexión.
+    for name, env in [('no cabe', {'FTP_PRUEBA_LIBRE': '1000000'}), ('dañada', {'FTP_PRUEBA_DANAR': '1'}),
+                      ('lenta', {'FTP_PRUEBA_LENTO': '40'})]:
+        server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, **env))
+        try:
+            wait_port(PORT)
+            f = login()
+            if name == 'no cabe':
+                steps, end = inside(f, '/Hdd1/grande.bin', 'COPIA', '/Usb1/no cabe.bin')
+                check('no cabe: lo dice antes de empezar', end.startswith('552') and 'quedan' in end and
+                      not os.path.exists(p('Usb1', 'no cabe.bin')))
+                steps, end = inside(f, '/Hdd1/Movido', 'MUEVE', '/Hdd1/Renombrado')
+                check('mover en el mismo disco no necesita espacio', end.startswith('250'))
+                inside(f, '/Hdd1/Renombrado', 'MUEVE', '/Hdd1/Movido')
+            elif name == 'dañada':
+                steps, end = inside(f, '/Hdd1/grande.bin', 'MUEVE', '/Usb1/dañada.bin')
+                check('copia dañada: se descarta y el original sigue', end.startswith('451') and 'distinta' in end and
+                      not os.path.exists(p('Usb1', 'dañada.bin')) and os.path.exists(p('Hdd1', 'grande.bin')) and temps() == [])
+            else:
+                f.sendcmd('SITE DE /Hdd1/grande.bin')
+                f.putcmd('SITE COPIA /Usb1/cancelada.bin')
+                first = f.getmultiline()
+                step = f.getmultiline()
+                while not step.startswith('110') or int(step.split()[1]) == 0:
+                    step = f.getmultiline()
+                f.putcmd('ABOR')
+                replies = [f.getmultiline()]
+                while replies[-1].startswith('110'):
+                    replies[-1:] = [f.getmultiline()]
+                replies.append(f.getmultiline())
+                check('avance cada segundo (110 hechos total ...)', first.startswith('150') and
+                      len(step.split()) >= 6 and int(step.split()[2]) == len(big))
+                check('ABOR cancela y borra lo que iba a medias', replies[0].startswith('426') and
+                      replies[1].startswith('226') and not os.path.exists(p('Usb1', 'cancelada.bin')) and temps() == [])
+                f.sendcmd('NOOP')
+                f.sendcmd('SITE DE /Hdd1/grande.bin')
+                f.putcmd('SITE MUEVE /Usb1/cortada.bin')
+                while not f.getmultiline().startswith('110'):
+                    pass
+                f.sock.shutdown(socket.SHUT_RDWR)
+                f.sock.close()
+                time.sleep(1.5)
+                check('cerrar la conexión cancela, borra lo de a medias y no toca el original',
+                      not os.path.exists(p('Usb1', 'cortada.bin')) and temps() == [] and
+                      open(p('Hdd1', 'grande.bin'), 'rb').read() == big)
+                f = login()
+                check('después de cancelar sigue atendiendo', 'Hdd1' in f.nlst('/'))
+            f.quit()
+        finally:
+            server.terminate()
+            server.wait()
+
     shutil.rmtree(root)
     print('%d fallas' % len(failures))
     sys.exit(1 if failures else 0)

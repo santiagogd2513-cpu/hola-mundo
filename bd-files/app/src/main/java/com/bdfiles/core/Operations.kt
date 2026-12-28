@@ -215,7 +215,8 @@ class FileOperations(
         }
 
         emit(action, "", force = true)
-        val what = if (count == 1) "1 archivo" else "$count archivos"
+        val shown = maxOf(count, doneFiles)  // por red las carpetas no se miden antes: se cuenta lo que pasó
+        val what = if (shown == 1) "1 archivo" else "$shown archivos"
         return OpResult(
             title = if (move) "Movido" else "Copiado",
             detail = buildString {
@@ -288,6 +289,11 @@ class FileOperations(
         }
         val targetPath = joinPath(destDir, targetName)
         if (top && before == null) journal?.setTarget(item.path, targetName)
+
+        // Origen y destino en la misma consola (FTP 360 V2.2): la consola copia sola, sin pasar nada por el wifi.
+        if (sameSource && from.isRemote) {
+            insideCopy(from, item, targetPath, targetName, existing, move)?.let { return it }
+        }
 
         if (item.isDir) {
             try {
@@ -416,6 +422,64 @@ class FileOperations(
         doneFiles++
         emit(action, item.name, force = true)
         return ok
+    }
+
+    /**
+     * Le pide al servidor que copie o mueva [item] él solo. null si no sabe (se sigue como siempre); si no, true solo
+     * si pasó todo. El avance de la consola se suma al de la operación entera.
+     */
+    private fun insideCopy(
+        from: FileSource,
+        item: FileItem,
+        targetPath: String,
+        targetName: String,
+        existing: HashMap<String, FileItem>,
+        move: Boolean,
+    ): Boolean? {
+        val label = if (move) "Moviendo en la consola" else "Copiando en la consola"
+        val baseDone = doneBytes
+        val baseFiles = doneFiles
+        // Lo que ya se contaba de este (un archivo a la vista) se cambia por lo que diga la consola.
+        val baseTotal = totalBytes - if (item.isDir) 0 else item.size
+        val baseTotalFiles = totalFiles - if (item.isDir) 0 else 1
+        val result = try {
+            from.copyInside(
+                from = item.path,
+                to = targetPath,
+                move = move,
+                verify = verify,
+                onProgress = { p ->
+                    totalBytes = baseTotal + p.totalBytes
+                    totalFiles = baseTotalFiles + p.totalFiles.toInt()
+                    doneBytes = baseDone + p.doneBytes
+                    doneFiles = baseFiles + p.doneFiles.toInt()
+                    if (p.measuring) emit(label, "Midiendo ${item.name}… ${p.totalFiles} archivos (${formatSize(p.totalBytes)})", force = true, indeterminate = true)
+                    else emit(label, p.name.ifEmpty { item.name }, force = true)
+                },
+                checkCancelled = { checkCancelled() },
+            )
+        } catch (e: CancelledException) {
+            throw e
+        } catch (e: Exception) {
+            doneBytes = baseDone
+            doneFiles = baseFiles
+            stopIfGone(from, from, item)
+            return failed("${item.name}: ${e.message ?: e.javaClass.simpleName}")
+        } ?: return null
+        val bytes = if (item.isDir) result.bytes else maxOf(result.bytes, item.size)
+        val files = if (item.isDir) result.files.toInt() else 1
+        totalBytes = maxOf(totalBytes, baseTotal + bytes)
+        totalFiles = maxOf(totalFiles, baseTotalFiles + files)
+        doneBytes = baseDone + bytes
+        doneFiles = baseFiles + files
+        if (!result.verified && verify && !move) sizeOnlyChecks += files
+        existing[targetName] = FileItem(targetName, targetPath, item.isDir, if (item.isDir) 0 else bytes, sourceId = from.id)
+        if (!item.isDir) journal?.finished(targetPath, bytes)
+        if (result.keptOriginals > 0) {
+            errors.add("${item.name}: se movió, pero ${result.keptOriginals} originales no se dejaron borrar")
+        }
+        emit(label, item.name, force = true)
+        return true
     }
 
     /** Pasa un archivo: con nombre provisional, comprobado, y solo entonces con su nombre. Devuelve true si pasó. */

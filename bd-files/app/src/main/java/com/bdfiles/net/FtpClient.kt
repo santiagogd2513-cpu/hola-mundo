@@ -1,5 +1,7 @@
 package com.bdfiles.net
 
+import com.bdfiles.core.InsideProgress
+import com.bdfiles.core.InsideResult
 import com.bdfiles.core.UserError
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -273,9 +275,14 @@ class FtpClient(
         w.flush()
     }
 
-    private fun readReply(): Reply {
+    private fun readReply(quietProgress: Boolean = false): Reply {
         val r = reader ?: throw UserError("No hay conexión con el servidor FTP")
         val first = r.readLine() ?: throw UserError("El servidor cerró la conexión")
+        if (quietProgress && first.startsWith("110 ")) {
+            // Avance de una copia dentro de la consola: uno por segundo, no se anota (llenaría el registro).
+            lastReply = first
+            return Reply(110, first)
+        }
         val sb = StringBuilder(first)
         val code = first.take(3).toIntOrNull() ?: 0
         // Respuesta de varias líneas: "250-texto" ... "250 fin"
@@ -650,6 +657,70 @@ class FtpClient(
             finishTransfer()
         } finally {
             runCatching { ctl?.soTimeout = oldTimeout }
+        }
+    }
+
+    // ------------------------------------------------------------ copiar dentro de la consola (FTP 360 V2.2)
+
+    /** Lo que el servidor dice que sabe hacer (FEAT), o "" si no contesta a eso. */
+    fun features(): String = runCatching {
+        connect()
+        val r = command("FEAT")
+        if (r.code in 200..299) r.text else ""
+    }.getOrDefault("")
+
+    /**
+     * La consola copia o mueve sola de [from] a [to] (SITE DE + SITE COPIA / SITE MUEVE). Mientras tanto llegan
+     * avances cada segundo; si [checkCancelled] lanza, se le manda ABOR y se cierra la conexión: la consola borra lo
+     * que iba a medias.
+     */
+    fun copyInside(
+        from: String,
+        to: String,
+        move: Boolean,
+        verify: Boolean,
+        onProgress: (InsideProgress) -> Unit,
+        checkCancelled: () -> Unit,
+    ): InsideResult {
+        connect()
+        requireOk("SITE COMPROBAR ${if (verify) "SI" else "NO"}", 200..299)
+        val de = command("SITE DE ${normalize(from)}")
+        if (de.code !in 300..399) throw UserError("La consola no encuentra «${from.substringAfterLast('/')}»:\n${de.text}")
+        val ctl = control ?: throw UserError("No hay conexión con el servidor FTP")
+        val oldTimeout = ctl.soTimeout
+        var last = InsideProgress(0, 0, 0, 0, "")
+        try {
+            // La consola avisa cada segundo: si en 2 minutos no dice nada, algo pasó.
+            runCatching { ctl.soTimeout = 120_000 }
+            sendLine("SITE ${if (move) "MUEVE" else "COPIA"} ${normalize(to)}")
+            var reply = readReply(quietProgress = true)
+            while (reply.code in 100..199) {
+                if (reply.code == 110) {
+                    val parts = reply.text.split(' ', limit = 6)
+                    val n = parts.drop(1).take(4).map { it.toLongOrNull() ?: 0L }
+                    if (n.size == 4) {
+                        last = InsideProgress(n[0], n[1], n[2], n[3], parts.getOrElse(5) { "" })
+                        onProgress(last)
+                    }
+                }
+                try {
+                    checkCancelled()
+                } catch (e: Throwable) {
+                    runCatching { sendLine("ABOR") }
+                    dropControl()
+                    throw e
+                }
+                reply = readReply(quietProgress = true)
+            }
+            if (reply.code !in 200..299) throw UserError(reply.text.drop(4).ifBlank { reply.text })
+            val files = Regex("(\\d+) archivos?").find(reply.text)?.groupValues?.get(1)?.toLongOrNull() ?: last.totalFiles
+            val kept = Regex("(\\d+) originales").find(reply.text)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+            return InsideResult(files, maxOf(last.totalBytes, last.doneBytes), kept, "comprobado" in reply.text)
+        } catch (e: java.io.IOException) {
+            dropControl()
+            throw e
+        } finally {
+            runCatching { control?.soTimeout = oldTimeout }
         }
     }
 

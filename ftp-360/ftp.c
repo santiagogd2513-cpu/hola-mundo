@@ -27,12 +27,12 @@ FtpConfig ftp_config = {"xbox", "xbox", 25565, false};
 
 typedef struct {
     Socket control, passive, data;
-    bool user_given, logged_in, active_mode, has_rename;
+    bool user_given, logged_in, active_mode, has_rename, has_copy, no_check;
     unsigned failed_logins;
     uint32_t active_ip;
     uint16_t active_port;
     uint64_t restart_at;
-    char cwd[PATH_BYTES], rename_from[PATH_BYTES];
+    char cwd[PATH_BYTES], rename_from[PATH_BYTES], copy_from[PATH_BYTES];  /* copy_from: SITE DE (V2.2) */
     char input[LINE_BYTES * 2];
     unsigned input_used;
     uint8_t *buffers[2];
@@ -803,6 +803,406 @@ static void send_sums(Session *s, char *argument)
     reply(s, ok && offset >= end ? "226 Sumas enviadas" : "426 Se cortó al leer o al enviar");
 }
 
+/* ------------------------------------------------------------------ copiar y mover dentro de la consola (V2.2) */
+
+/* SITE DE <origen> y luego SITE COPIA <destino> o SITE MUEVE <destino>: la consola copia o mueve sola, de cualquier
+   unidad a cualquier otra o dentro de la misma, sin pasar nada por la red. <destino> es la ruta completa que va a tener
+   (no la carpeta donde se pone). Si ya existe, un archivo se reemplaza y una carpeta se junta con la nueva.
+   - Cada archivo se escribe con un nombre provisional («~copia360-N.tmp») y solo al final toma el suyo: uno a medias
+     nunca parece bueno, y lo que se reemplaza sigue entero hasta ese momento.
+   - Mover dentro de la misma unidad es renombrar (al instante). Entre unidades se copia y el original de cada archivo
+     se borra solo cuando su copia quedó completa (y comprobada, si está prendido).
+   - Antes de empezar mide todo y revisa que quepa. Si algo falla, para ahí y dice en cuál.
+   - Responde «150», después «110 hechos total archivos_hechos archivos nombre» cada segundo, y al final 250 o el error.
+     ABOR o cerrar la conexión lo cancela: lo que iba a medias se borra.
+   SITE COMPROBAR SI|NO: releer cada copia y compararla con el original (CRC32). Viene prendido. */
+
+enum { MAX_DEPTH = 40, REPORT_EVERY = 10000000 /* 1 s, en unidades de 100 ns */, CLUSTER = 64 * 1024 };
+
+typedef struct {
+    Session *s;
+    bool move, check, same_drive, measuring, aborted, gone;
+    unsigned src_drive, dst_drive, depth, temp_number, kept;
+    uint64_t total, done, needed, freed, biggest_replaced, last_report;
+    uint64_t files, files_done;
+    const char *error;
+    char where[PATH_BYTES];
+    char src[PATH_BYTES], dst[PATH_BYTES], real_src[PATH_BYTES], real_dst[PATH_BYTES], temp[PATH_BYTES];
+} Copy;
+
+static uint32_t crc_update(uint32_t crc, const uint8_t *data, uint32_t bytes)
+{
+    for (uint32_t i = 0; i < bytes; ++i) crc = crc_table[(crc ^ data[i]) & 255] ^ (crc >> 8);
+    return crc;
+}
+
+static bool copy_fail(Copy *c, const char *why)
+{
+    if (!c->error) {
+        c->error = why;
+        copy_text(c->where, c->src, sizeof c->where);
+    }
+    return false;
+}
+
+/* a es b o está dentro de b (sin distinguir mayúsculas, como FATX). */
+static bool same_or_inside(const char *a, const char *b)
+{
+    while (*b && lower(*a) == lower(*b)) ++a, ++b;
+    return !*b && (!*a || *a == '/');
+}
+
+/* ¿Pidieron cancelar? Mira, sin esperar, si llegó ABOR o si se cerró la conexión. Lo demás que llegue se guarda. */
+static bool copy_cancelled(Copy *c)
+{
+    if (c->aborted || c->gone) return true;
+    Session *s = c->s;
+    while (net_readable(s->control, 0)) {
+        if (s->input_used >= sizeof s->input - 1) s->input_used = 0;
+        int got = net_recv(s->control, s->input + s->input_used, (int)(sizeof s->input - 1 - s->input_used));
+        if (got <= 0) {
+            c->gone = true;
+            return true;
+        }
+        s->input_used += (unsigned)got;
+        for (unsigned i = 0; i + 4 <= s->input_used; ++i) {
+            bool line_start = i == 0 || s->input[i - 1] == '\n' || (uint8_t)s->input[i - 1] >= 0x80;  /* Telnet IP */
+            if (line_start && lower(s->input[i]) == 'a' && lower(s->input[i + 1]) == 'b' &&
+                lower(s->input[i + 2]) == 'o' && lower(s->input[i + 3]) == 'r') {
+                s->input_used = 0;
+                c->aborted = true;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void copy_progress(Copy *c, bool force)
+{
+    uint64_t now = clock_now();
+    if (c->gone || (!force && now - c->last_report < REPORT_EVERY)) return;
+    c->last_report = now;
+    char line[PATH_BYTES + 128];
+    Builder b = {line, 0, sizeof line - 2};
+    uint64_t total = c->total > c->done ? c->total : c->done, files = c->files > c->files_done ? c->files : c->files_done;
+    add(&b, "110 ");
+    add_number(&b, c->measuring ? 0 : c->done, 1);
+    add_char(&b, ' ');
+    add_number(&b, total, 1);
+    add_char(&b, ' ');
+    add_number(&b, c->measuring ? 0 : c->files_done, 1);
+    add_char(&b, ' ');
+    add_number(&b, files, 1);
+    add_char(&b, ' ');
+    add(&b, base_name(c->src));
+    line[b.used++] = '\r';
+    line[b.used++] = '\n';
+    if (!send_all(c->s->control, line, b.used)) c->gone = true;
+}
+
+/* Lee el archivo ya escrito y saca su CRC32, para compararlo con el del original. */
+static bool copy_reread(Copy *c, const char *real, uint64_t size, uint32_t *crc_out)
+{
+    Session *s = c->s;
+    uint64_t length = 0, at = 0;
+    File *f = fs_open_read(real, &length);
+    if (!f) return false;
+    uint32_t crc = 0xFFFFFFFFu;
+    bool ok = length == size;
+    while (ok && at < size) {
+        if (!fs_start_read(f, s->buffers[0], s->chunk, at)) { ok = false; break; }
+        int64_t got = fs_finish(f);
+        if (got <= 0) { ok = false; break; }
+        crc = crc_update(crc, s->buffers[0], (uint32_t)got);
+        at += (uint64_t)got;
+        copy_progress(c, false);
+        if (copy_cancelled(c)) ok = false;
+    }
+    fs_close(f);
+    *crc_out = ~crc;
+    return ok && at == size;
+}
+
+/* Copia (o mueve) el archivo c->src a c->dst, con las rutas de la plataforma ya puestas en real_src y real_dst. */
+__attribute__((noinline)) static bool copy_file(Copy *c, uint64_t size)
+{
+    Session *s = c->s;
+    Info there;
+    bool exists = fs_info(c->real_dst, &there);
+    if (exists && there.directory) return copy_fail(c, "En el destino hay una carpeta con ese nombre");
+    if (c->measuring) {
+        c->total += size;
+        ++c->files;
+        if (!(c->move && c->same_drive)) {
+            c->needed += (size + CLUSTER - 1) / CLUSTER * CLUSTER;
+            if (exists) {
+                c->freed += there.size;
+                if (there.size > c->biggest_replaced) c->biggest_replaced = there.size;
+            }
+        }
+        return true;
+    }
+    if (c->move && c->same_drive && fs_rename(c->real_src, c->real_dst)) {
+        c->done += size;
+        ++c->files_done;
+        copy_progress(c, false);
+        return true;
+    }
+
+    /* Nombre provisional, en la misma carpeta del destino. */
+    char temp_ftp[PATH_BYTES];
+    copy_text(temp_ftp, c->dst, sizeof temp_ftp);
+    unsigned cut = 0;
+    for (unsigned i = 0; temp_ftp[i]; ++i)
+        if (temp_ftp[i] == '/') cut = i;
+    bool named = false;
+    for (unsigned tries = 0; tries < 50 && !named; ++tries) {
+        Builder b = {temp_ftp + cut, 0, sizeof temp_ftp - cut};
+        add(&b, "/~copia360-");
+        add_number(&b, (uint64_t)(((uintptr_t)s >> 4) & 0xFFFF) * 1000 + (c->temp_number++ % 1000), 1);
+        add(&b, ".tmp");
+        Info info;
+        named = b.used + 1 < b.capacity && real_path(temp_ftp, c->temp, 0) && !fs_info(c->temp, &info);
+    }
+    if (!named) return copy_fail(c, "No se pudo armar el nombre provisional");
+
+    uint64_t length = 0;
+    File *in = fs_open_read(c->real_src, &length);
+    if (!in) return copy_fail(c, "No se pudo abrir el original");
+    File *out = fs_open_write(c->temp, false);
+    if (!out) {
+        fs_close(in);
+        return copy_fail(c, "No se pudo crear el archivo en el destino");
+    }
+    size = length;
+    const char *why = 0;
+    /* Doble búfer: mientras el destino escribe uno, el origen ya llena el otro. */
+    uint64_t at = 0;
+    uint32_t crc = 0xFFFFFFFFu, writing = 0;
+    unsigned current = 0;
+    bool reading = size > 0 && fs_start_read(in, s->buffers[0], s->chunk, 0);
+    if (size > 0 && !reading) why = "No se pudo leer el original";
+    while (!why && reading) {
+        int64_t got = fs_finish(in);
+        reading = false;
+        if (got <= 0) { why = "No se pudo leer el original"; break; }
+        if (writing) {
+            bool short_write = fs_finish(out) != (int64_t)writing;
+            writing = 0;
+            if (short_write) { why = "No se pudo escribir en el destino (¿se llenó?)"; break; }
+        }
+        if (!fs_start_write(out, s->buffers[current], (uint32_t)got, at)) {
+            why = "No se pudo escribir en el destino (¿se llenó?)";
+            break;
+        }
+        writing = (uint32_t)got;
+        if (c->check) crc = crc_update(crc, s->buffers[current], (uint32_t)got);  /* mientras el disco escribe */
+        at += (uint64_t)got;
+        c->done += (uint64_t)got;
+        if (at < size && !(reading = fs_start_read(in, s->buffers[current ^ 1], s->chunk, at))) {
+            why = "No se pudo leer el original";
+            break;
+        }
+        current ^= 1;
+        copy_progress(c, false);
+        if (copy_cancelled(c)) why = "Cancelado";
+    }
+    if (reading) fs_finish(in);  /* que el disco no escriba en un búfer que ya no se usa */
+    if (writing) {
+        int64_t put = fs_finish(out);
+        if (put != (int64_t)writing && !why) why = "No se pudo escribir en el destino (¿se llenó?)";
+    }
+    fs_close(in);
+    fs_close(out);
+    Info made;
+    if (!why && (at != size || !fs_info(c->temp, &made) || made.size != size)) why = "La copia no quedó del tamaño del original";
+    uint32_t again;
+    if (!why && c->check) {
+        if (!copy_reread(c, c->temp, size, &again)) why = copy_cancelled(c) ? "Cancelado" : "No se pudo releer la copia";
+        else if (again != ~crc) why = "La copia salió distinta al original (se borró)";
+    }
+    if (why) {
+        fs_remove(c->temp, false);
+        return copy_fail(c, why);
+    }
+    if (!fs_rename(c->temp, c->real_dst)) {
+        /* Por si la unidad no reemplaza al renombrar: se borra el viejo justo antes. */
+        if (!exists || !fs_remove(c->real_dst, false) || !fs_rename(c->temp, c->real_dst)) {
+            copy_text(c->where, temp_ftp, sizeof c->where);
+            c->error = "Pasó completo, pero quedó con el nombre provisional";
+            return false;
+        }
+    }
+    if (c->move && !fs_remove(c->real_src, false)) ++c->kept;
+    ++c->files_done;
+    copy_progress(c, false);
+    return true;
+}
+
+/* Copia (o mueve, o mide) c->src en c->dst. info: lo que es c->src. */
+static bool copy_tree(Copy *c, const Info *info)
+{
+    if (!real_path(c->src, c->real_src, 0) || !real_path(c->dst, c->real_dst, 0)) return copy_fail(c, "Ruta muy larga");
+    if (copy_cancelled(c)) return copy_fail(c, "Cancelado");
+    copy_progress(c, false);
+    if (!info->directory) return copy_file(c, info->size);
+    Info there;
+    bool exists = fs_info(c->real_dst, &there);
+    if (exists && !there.directory) return copy_fail(c, "En el destino hay un archivo con ese nombre");
+    if (c->move && c->same_drive && !exists) {
+        if (c->measuring) return true;  /* se va a renombrar de un golpe */
+        if (fs_rename(c->real_src, c->real_dst)) return true;
+    }
+    if (c->depth >= MAX_DEPTH) return copy_fail(c, "Demasiadas carpetas una dentro de otra");
+    if (!c->measuring && !exists && !fs_make_directory(c->real_dst))
+        return copy_fail(c, "No se pudo crear la carpeta en el destino");
+    Directory *d = fs_open_directory(c->real_src);
+    if (!d) return copy_fail(c, "No se pudo leer la carpeta");
+    ++c->depth;
+    unsigned ls = text_length(c->src), ld = text_length(c->dst);
+    bool all = true;
+    Info child;
+    while (all) {
+        if (ls + 3 >= PATH_BYTES) { all = copy_fail(c, "Ruta muy larga"); break; }
+        c->src[ls] = '/';
+        bool more = fs_next(d, c->src + ls + 1, PATH_BYTES - ls - 1, &child);
+        unsigned n = more ? text_length(c->src + ls + 1) : 0;
+        if (more && (ls + n + 3 >= PATH_BYTES || ld + n + 3 >= PATH_BYTES)) all = copy_fail(c, "Ruta muy larga");
+        if (!more || !all) { c->src[ls] = 0; break; }
+        c->dst[ld] = '/';
+        copy_text(c->dst + ld + 1, c->src + ls + 1, PATH_BYTES - ld - 1);
+        all = copy_tree(c, &child);
+        c->src[ls] = 0;
+        c->dst[ld] = 0;
+    }
+    fs_close_directory(d);
+    --c->depth;
+    /* La carpeta original se borra solo si quedó vacía (si algún original no se dejó borrar, se queda). */
+    if (all && c->move && !c->measuring && real_path(c->src, c->real_src, 0) && !fs_remove(c->real_src, true)) ++c->kept;
+    return all;
+}
+
+/* «451 <qué pasó> (<en cuál>)» */
+static void copy_reply(Session *s, const char *code, const char *why, const char *where)
+{
+    char line[PATH_BYTES * 2 + 160];
+    Builder b = {line, 0, sizeof line - 2};
+    add(&b, code);
+    add(&b, why);
+    if (*where) {
+        add(&b, " (");
+        add(&b, where);
+        add(&b, ")");
+    }
+    line[b.used++] = '\r';
+    line[b.used++] = '\n';
+    send_all(s->control, line, b.used);
+}
+
+static void add_size(Builder *b, uint64_t bytes)
+{
+    uint64_t mb = (bytes + (1 << 20) - 1) >> 20;
+    add_number(b, mb, 1);
+    add(b, " MB");
+}
+
+static void copy_inside(Session *s, char *argument, bool move)
+{
+    if (!s->has_copy) { reply(s, "503 Primero SITE DE <origen>"); return; }
+    s->has_copy = false;
+    Copy *c = memory_take(sizeof *c);
+    if (!c) { reply(s, "451 Sin memoria"); return; }
+    for (unsigned i = 0; i < sizeof *c; ++i) ((uint8_t *)c)[i] = 0;
+    c->s = s;
+    c->move = move;
+    c->check = !s->no_check;
+    copy_text(c->src, s->copy_from, sizeof c->src);
+    const char *rest;
+    Info info;
+    char parent[PATH_BYTES], line[256];
+    Builder b = {line, 0, sizeof line};
+    if (!*argument || !resolve(s, argument, c->dst)) { reply(s, "553 Ruta de destino no válida"); goto done; }
+    if (!writable(s, c->dst, c->real_dst)) goto done;
+    split(c->dst, &c->dst_drive, &rest);
+    if (split(c->src, &c->src_drive, &rest) != 1 || !drive_present(c->src_drive)) {
+        reply(s, "550 No existe el origen");
+        goto done;
+    }
+    if (!*rest) {
+        if (move) { reply(s, "550 No se puede mover una unidad entera (cópiala)"); goto done; }
+        info.directory = true;
+        info.size = 0;
+    } else if (!real_path(c->src, c->real_src, 0) || !fs_info(c->real_src, &info)) {
+        reply(s, "550 No existe el origen");
+        goto done;
+    }
+    if (move && (ftp_config.read_only || drive_read_only(c->src_drive))) {
+        reply(s, "550 El origen es de solo lectura: se puede copiar, no mover");
+        goto done;
+    }
+    c->same_drive = c->src_drive == c->dst_drive;
+    if (c->same_drive && (same_or_inside(c->dst, c->src) || same_or_inside(c->src, c->dst))) {
+        reply(s, "553 No se puede copiar ni mover algo adentro de sí mismo");
+        goto done;
+    }
+    copy_text(parent, c->dst, sizeof parent);
+    for (unsigned i = text_length(parent); i > 1; --i)
+        if (parent[i - 1] == '/') { parent[i - 1] = 0; break; }  /* el destino nunca es una unidad: queda «/Hdd1»... */
+    if (!is_folder(parent)) { reply(s, "550 No existe la carpeta de destino"); goto done; }
+    if (!take_buffers(s)) { reply(s, "451 Sin memoria"); goto done; }
+
+    reply(s, move ? "150 Moviendo dentro de la consola (primero se mide)" : "150 Copiando dentro de la consola (primero se mide)");
+    c->last_report = clock_now();
+    c->measuring = true;
+    bool ok = copy_tree(c, &info);
+    c->measuring = false;
+    if (ok) {
+        uint64_t free_bytes, need = c->needed > c->freed ? c->needed - c->freed : 0;
+        need += c->biggest_replaced;  /* el que se reemplaza sigue ahí mientras se copia el nuevo */
+        if (need && fs_free_space(c->dst_drive, &free_bytes) && need > free_bytes) {
+            add(&b, "552 No cabe: hacen falta ");
+            add_size(&b, need);
+            add(&b, " y en ");
+            add(&b, drive_name(c->dst_drive));
+            add(&b, " quedan ");
+            add_size(&b, free_bytes);
+            reply(s, line);
+            goto done;
+        }
+        copy_progress(c, true);
+        ok = copy_tree(c, &info);
+    }
+    b.used = 0;
+    if (c->gone) {
+        add(&b, "Copia dentro de la consola: se cerró la conexión, se canceló");
+        log_line(line);
+        goto done;
+    }
+    if (c->aborted) {
+        reply(s, "426 Cancelado: lo que iba a medias se borró");
+        reply(s, "226 Ok");
+        goto done;
+    }
+    if (!ok) {
+        copy_reply(s, "451 ", c->error ? c->error : "No se pudo", c->where);
+        goto done;
+    }
+    add(&b, move ? "250 Movido: " : "250 Copiado: ");
+    add_number(&b, c->files_done, 1);
+    add(&b, c->files_done == 1 ? " archivo, " : " archivos, ");
+    add_size(&b, c->done);
+    if (c->check && !(move && c->same_drive)) add(&b, ", comprobado");
+    if (c->kept) {
+        add(&b, "; ");
+        add_number(&b, c->kept, 1);
+        add(&b, " originales no se dejaron borrar");
+    }
+    reply(s, line);
+done:
+    memory_give(c, sizeof *c);
+}
+
 /* SITE ESCRIBIR <desde> <ruta>  y  SITE CORTAR <tamaño> <ruta> */
 static void site(Session *s, char *argument)
 {
@@ -830,9 +1230,36 @@ static void site(Session *s, char *argument)
         reply(s, ok ? "200 Tamaño cambiado" : "550 No se pudo cambiar el tamaño");
         return;
     }
+    if (same_text(what, "DE")) {
+        char path[PATH_BYTES], real[PATH_BYTES];
+        const char *inside;
+        unsigned drive;
+        Info info;
+        s->has_copy = false;
+        if (!*rest || !resolve(s, rest, path) || split(path, &drive, &inside) != 1 || !drive_present(drive) ||
+            (*inside && (!real_path(path, real, 0) || !fs_info(real, &info)))) {
+            reply(s, "550 No existe");
+            return;
+        }
+        copy_text(s->copy_from, path, sizeof s->copy_from);
+        s->has_copy = true;
+        reply(s, "350 ¿Y a dónde? (SITE COPIA o SITE MUEVE <destino>)");
+        return;
+    }
+    if (same_text(what, "COPIA")) { copy_inside(s, rest, false); return; }
+    if (same_text(what, "MUEVE")) { copy_inside(s, rest, true); return; }
+    if (same_text(what, "COMPROBAR")) {
+        if (same_text(rest, "SI") || same_text(rest, "SÍ")) s->no_check = false;
+        else if (same_text(rest, "NO")) s->no_check = true;
+        else { reply(s, "501 Uso: SITE COMPROBAR SI|NO"); return; }
+        reply(s, s->no_check ? "200 Las copias no se releen" : "200 Cada copia se relee y se compara");
+        return;
+    }
     if (same_text(what, "HELP") || !*what) {
         reply(s, "214-Órdenes SITE de FTP 360:\r\n SUMAS <trozo> <primero> <cuántos> <ruta>\r\n"
-                 " ESCRIBIR <desde> <ruta>\r\n CORTAR <tamaño> <ruta>\r\n214 Fin");
+                 " ESCRIBIR <desde> <ruta>\r\n CORTAR <tamaño> <ruta>\r\n"
+                 " DE <origen>, y luego COPIA <destino> o MUEVE <destino> (dentro de la consola)\r\n"
+                 " COMPROBAR SI|NO\r\n214 Fin");
         return;
     }
     reply(s, "504 No conozco ese SITE");
@@ -872,7 +1299,7 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "SYST")) { reply(s, "215 UNIX Type: L8"); return; }
     if (same_text(verb, "FEAT")) {
         reply(s, "211-Extras:\r\n UTF8\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n"
-                 " MLST type*;size*;modify*;\r\n SITE SUMAS ESCRIBIR CORTAR\r\n211 Fin");
+                 " MLST type*;size*;modify*;\r\n SITE SUMAS ESCRIBIR CORTAR DE COPIA MUEVE COMPROBAR\r\n211 Fin");
         return;
     }
     if (same_text(verb, "OPTS") || same_text(verb, "CLNT") || same_text(verb, "NOOP")) { reply(s, "200 Ok"); return; }
