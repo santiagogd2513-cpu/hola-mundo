@@ -5,6 +5,9 @@
  * lo que vas echando (el juego le baja la munición al bidón) entra al tanque. Un bidón lleno (4500) = 35 % del tanque.
  * El bidón se gasta: se compra en Ammu-Nation (lo vende el juego) o se rellena en una gasolinera: con el bidón en la
  * mano junto a un surtidor, cruceta derecha (cobra según lo que falte, $50 el bidón entero).
+ *
+ * Quien incluye esto puede definir BIDON_CAR(ped) (a cuál vehículo se le echa) y con eso el bidón sirve para cualquier vehículo con motor
+ * y cualquier combustible, y avisa al acercarse. BIDON_EMPTY: lo que dice cuando está vacío. El plugin no los define: queda como siempre.
  */
 
 #define BIDON_NATIVES(X) \
@@ -27,6 +30,9 @@ static struct {
     uint32_t next_help, next_search, pump;
     unsigned poured;  // dieciseisavos de % echados en este carro (para el aviso)
     uint32_t poured_car;
+#ifdef BIDON_CAR
+    uint32_t near_car, next_car;
+#endif
 } bidon;
 
 static bool bidon_verified;
@@ -57,6 +63,32 @@ static uint32_t bidon_find_pump(uint32_t ped)
     return 0;
 }
 
+#ifdef BIDON_CAR
+static void bidon_offer(uint32_t time, uint32_t car, int32_t ammo)
+{
+    if ((int32_t)(time - bidon.next_help) < 0) return;
+    static char text[100];
+    unsigned factor, n = 0;
+    const enum FuelKind kind = fuel_kind(car, &factor);
+    const uint32_t *level = fuel_slot(car, true);
+    if (ammo <= 0) {
+        job_append(text, &n, sizeof text, BIDON_EMPTY);
+    } else if (*level >= FUEL_FULL) {
+        job_append(text, &n, sizeof text, "Tanque lleno.");
+    } else {
+        job_append(text, &n, sizeof text, kind == FUEL_DIESEL ? "RT: echarle diésel" : kind == FUEL_JET ? "RT: echarle combustible de avión" :
+                                          kind == FUEL_MARINE ? "RT: echarle combustible marino" : "RT: echarle gasolina");
+        job_append(text, &n, sizeof text, "~n~Tanque: ");
+        job_append_number(text, &n, sizeof text, *level / FUEL_PERCENT);
+        job_append(text, &n, sizeof text, " %   Bidón: ");
+        job_append_number(text, &n, sizeof text, (unsigned)ammo * 100u / BIDON_MAX);
+        job_append(text, &n, sizeof text, " %");
+    }
+    job_help(text);
+    bidon.next_help = time + 1000u;
+}
+#endif
+
 static void bidon_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t pressed, bool active)
 {
     if (!bidon_verified || !active || !ped || car || CALL(CN_PED_DEAD, ped, 1) ||
@@ -75,10 +107,20 @@ static void bidon_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t press
     bidon.ammo = ammo;
 
     // Echándole al carro.
+#ifdef BIDON_CAR
+    if ((int32_t)(time - bidon.next_car) >= 0) {
+        bidon.near_car = BIDON_CAR(ped);
+        bidon.next_car = time + 250u;
+    }
+    const uint32_t last = bidon.near_car;
+    unsigned factor;
+    const bool good_car = last && CALL(CN_EXISTS, last) && fuel_kind(last, &factor) != FUEL_NONE;
+#else
     const uint32_t last = CALL(CN_VEHICLE_IN, ped, 1);
     unsigned factor;
     const bool good_car = last && CALL(CN_EXISTS, last) && fuel_near(ped, last, BIDON_CAR_M) &&
                           (fuel_kind(last, &factor) == FUEL_PETROL || fuel_kind(last, &factor) == FUEL_DIESEL);
+#endif
     if (spent > 0 && spent < BIDON_MAX && good_car) {
         uint32_t *level = fuel_slot(last, true);
         if (level) {
@@ -106,6 +148,9 @@ static void bidon_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t press
         bidon.pump = bidon_find_pump(ped);
         bidon.next_search = time + 300u;
     }
+#ifdef BIDON_CAR
+    if (good_car && (!bidon.pump || ammo >= BIDON_MAX)) { bidon_offer(time, last, ammo); return; }
+#endif
     if (!bidon.pump) return;
     const unsigned missing = ammo >= BIDON_MAX ? 0u : (unsigned)(BIDON_MAX - (ammo < 0 ? 0 : ammo));
     const unsigned price = (missing * BIDON_PRICE + BIDON_MAX - 1u) / BIDON_MAX;

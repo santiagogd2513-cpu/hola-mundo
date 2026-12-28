@@ -444,26 +444,10 @@ static void mul_driving_checks(uint32_t time, uint32_t ped, uint32_t car, const 
 
 /* ---------------------------------------------------------------- pagar en Mission Row */
 
-static void mul_station_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons, bool active)
+static void mul_pay(uint32_t time, uint32_t ped)
 {
-    if (!mul.debt || car || mech.near_car || mech.menu) { mul.hold_since = 0; return; }  // junto a tu carro: el taller
-    int32_t p[3];
-    pas_position(ped, p);
-    if (job_meters(p[0], p[1], mul_station[0], mul_station[1]) > MUL_STATION_M) { mul.hold_since = 0; return; }
-    if (!active) return;
     static char line[120];
-    unsigned n = 0;
-    job_append(line, &n, sizeof line, "Debes ");
-    mul_money(line, &n, sizeof line, mul.debt);
-    job_append(line, &n, sizeof line, " en multas.~n~Cruceta izquierda sostenida: pagar");
-    if (!(buttons & INPUT_GAMEPAD_DPAD_LEFT)) {
-        mul.hold_since = 0;
-        pas_help(line, false);
-        return;
-    }
-    if (!mul.hold_since) mul.hold_since = time ? time : 1;
-    if (mul.hold_since == 1u || time - mul.hold_since < MUL_PAY_HOLD_MS) return;
-    mul.hold_since = 1;  // hasta que suelte
+    unsigned n;
     const uint32_t stat = fuel_cash_stat(ped);
     const int32_t cash = fuel_read_cash(stat);
     uint32_t paid = mul.debt;
@@ -486,6 +470,29 @@ static void mul_station_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t
     if (mul.debt <= MUL_SUSPEND_DEBT && mul.debt + paid > MUL_SUSPEND_DEBT) job_append(line, &n, sizeof line, " Te devolvieron el pase.");
     job_notice(time, line);
     mul_blip_update();
+}
+
+static void mul_station_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons, bool active)
+{
+    if (!mul.debt || car || mech.near_car || mech.menu) { mul.hold_since = 0; return; }  // junto a tu carro: el taller
+    int32_t p[3];
+    pas_position(ped, p);
+    if (job_meters(p[0], p[1], mul_station[0], mul_station[1]) > MUL_STATION_M) { mul.hold_since = 0; return; }
+    if (!active) return;
+    static char line[120];
+    unsigned n = 0;
+    job_append(line, &n, sizeof line, "Debes ");
+    mul_money(line, &n, sizeof line, mul.debt);
+    job_append(line, &n, sizeof line, " en multas.~n~Cruceta izquierda sostenida: pagar");
+    if (!(buttons & INPUT_GAMEPAD_DPAD_LEFT)) {
+        mul.hold_since = 0;
+        pas_help(line, false);
+        return;
+    }
+    if (!mul.hold_since) mul.hold_since = time ? time : 1;
+    if (mul.hold_since == 1u || time - mul.hold_since < MUL_PAY_HOLD_MS) return;
+    mul.hold_since = 1;  // hasta que suelte
+    mul_pay(time, ped);
 }
 
 /* ---------------------------------------------------------------- cada fotograma */

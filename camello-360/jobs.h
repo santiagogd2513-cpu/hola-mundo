@@ -379,6 +379,9 @@ static void job_pay(uint32_t ped, uint32_t amount)
     const uint32_t stat = fuel_cash_stat(ped);
     const int32_t cash = fuel_read_cash(stat);
     if (stat && cash >= 0) CALL(CN_STAT_SET, stat, (uint32_t)(cash + (int32_t)amount), 1);
+#ifdef JOB_PAID
+    JOB_PAID(amount);
+#endif
 }
 
 static void job_release_trailer(void)
