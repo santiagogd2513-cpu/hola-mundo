@@ -28,6 +28,15 @@
 #define FUEL_LOG(...) ((void)0)
 #endif
 #define FUEL_FN static __attribute__((unused))
+#ifndef FUEL_CONTEXT_CONTROL  // INPUT_CONTEXT: el número cambia según la versión del juego
+#define FUEL_CONTEXT_CONTROL 51
+#endif
+#ifndef FUEL_BLIP_SPRITE      // icono de las gasolineras en el mapa
+#define FUEL_BLIP_SPRITE 361
+#endif
+#ifndef FUEL_BLIP_NAME        // opcional: ponerle nombre al punto
+#define FUEL_BLIP_NAME(blip) ((void)0)
+#endif
 #ifndef FUEL_PTR
 #define FUEL_PTR(pointer) ((uint32_t)(uintptr_t)(pointer))  // en la consola los punteros son de 32 bits
 #endif
@@ -349,8 +358,9 @@ FUEL_FN void fuel_update_blips(void)
         uint32_t blip = CALL(FN_ADD_BLIP, fuel_int_f(fuel_stations[i][0]), fuel_int_f(fuel_stations[i][1]),
                              fuel_int_f(fuel_stations[i][2]));
         if (blip) {
-            CALL(FN_BLIP_SPRITE, blip, 361);  // icono de gasolinera
+            CALL(FN_BLIP_SPRITE, blip, FUEL_BLIP_SPRITE);  // icono de gasolinera
             CALL(FN_BLIP_SHORT, blip, 1);     // solo se ve en el radar cuando estás cerca (en el mapa, siempre)
+            FUEL_BLIP_NAME(blip);
         }
         fuel.blip[i] = blip;
     }
@@ -545,7 +555,7 @@ FUEL_FN void fuel_refuel_step(uint32_t time, bool press)
         fuel_finish("Carga interrumpida.");
         return;
     }
-    CALL(FN_DISABLE_CONTROL, 0, 51, 1);
+    CALL(FN_DISABLE_CONTROL, 0, FUEL_CONTEXT_CONTROL, 1);
     CALL(FN_ENGINE_ON, car, 0, 1);
     if (fuel.stage == FUEL_LOADING) {
         fuel_start_motion(time);
@@ -606,7 +616,7 @@ FUEL_FN void fuel_station_tick(uint32_t time, uint32_t ped, uint16_t buttons, bo
     if (!fuel.near_car || !fuel.near_pump) return;
     if (!CALL(FN_EXISTS, fuel.near_car)) { fuel.near_car = 0; return; }
     fuel.prompting = true;
-    CALL(FN_DISABLE_CONTROL, 0, 51, 1);
+    CALL(FN_DISABLE_CONTROL, 0, FUEL_CONTEXT_CONTROL, 1);
     uint32_t *level = fuel_slot(fuel.near_car, true);
     if (press) {
         if (*level >= FUEL_FULL - FUEL_PERCENT) fuel_help("El tanque ya está lleno.", true);

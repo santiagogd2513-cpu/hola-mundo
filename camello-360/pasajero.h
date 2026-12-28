@@ -30,6 +30,9 @@
 PAS_NATIVES(PAS_ADDRESS)
 #undef PAS_ADDRESS
 
+#ifndef PAS_BOARD_TAP                         // opcional: botones con los que un toque junto al bus basta para subirse
+#define PAS_BOARD_TAP 0
+#endif
 #ifndef PAS_BUS_MODEL
 #define PAS_BUS_MODEL UINT32_C(0x4C80EB0E)     // airbus: el que tu mod cambia por el SITP
 #endif
@@ -439,9 +442,10 @@ static void pas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
             pas_help("Mantén Y: subirte al SITP ($25)", false);
             pas.help_at = time + 4000u;
         }
-        if (!(buttons & INPUT_GAMEPAD_Y)) { pas.y_since = 0; break; }
+        const bool tap = (pressed & PAS_BOARD_TAP) != 0;
+        if (!(buttons & INPUT_GAMEPAD_Y) && !tap) { pas.y_since = 0; break; }
         if (pressed & INPUT_GAMEPAD_Y) pas.y_since = time ? time : 1;
-        if (pas.y_since && time - pas.y_since >= PAS_BOARD_MS) {
+        if (tap || (pas.y_since && time - pas.y_since >= PAS_BOARD_MS)) {
             pas.y_since = 0;
             if (!pas.paid_at && !pas_charge(ped)) { job_notice(time, "No te alcanza para el pasaje ($25)."); break; }
             pas.paid_at = time;
