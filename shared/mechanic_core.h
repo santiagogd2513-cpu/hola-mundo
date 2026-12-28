@@ -29,6 +29,9 @@
  *   MECH_AT_REFUGE(ped)       true si está en un refugio (para el trasplante)
  *   MECH_TANK_EMPTY(car)      el tanque nuevo llega vacío (sistema de gasolina)
  */
+#ifndef MECH_OPEN_TEXT
+#define MECH_OPEN_TEXT "Cruceta izquierda: taller"     /* lo que sale frente al capó */
+#endif
 #ifndef SHARED_MECHANIC_CORE_H
 #define SHARED_MECHANIC_CORE_H
 
@@ -1147,7 +1150,7 @@ MECH_FN void mech_frame(uint32_t time, uint32_t ped, const MechPad *pad, bool ca
             mech_menu_draw(mech.menu_car);
         }
     } else if (mech.near_car) {
-        mech_text(420, 905, 320, "Cruceta izquierda: taller", 255, 255, 255);
+        mech_text(420, 905, 320, MECH_OPEN_TEXT, 255, 255, 255);
         CALL(DN_DISABLE_CONTROL, 0, 19, 1);
         if (mech_rising(pad, MECH_DPAD_LEFT)) {
             mech.menu = true;

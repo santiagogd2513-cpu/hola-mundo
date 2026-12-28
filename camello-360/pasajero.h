@@ -33,6 +33,9 @@ PAS_NATIVES(PAS_ADDRESS)
 #ifndef PAS_BOARD_TAP                         // opcional: botones con los que un toque junto al bus basta para subirse
 #define PAS_BOARD_TAP 0
 #endif
+#ifndef PAS_BOARD_HOLD_MS                     // cuánto sostener Y junto al bus para subirse
+#define PAS_BOARD_HOLD_MS 500
+#endif
 #ifndef PAS_BUS_MODEL
 #define PAS_BUS_MODEL UINT32_C(0x4C80EB0E)     // airbus: el que tu mod cambia por el SITP
 #endif
@@ -43,7 +46,7 @@ enum {
     PAS_STOP_M = 35,          // a menos de esto del sitio del paradero
     PAS_CLEAR_M = 8,          // sin carros a menos de esto (si no, Y es para subirse a ese carro)
     PAS_CALL_MS = 1000,       // Y sostenida para llamar
-    PAS_BOARD_MS = 500,       // Y sostenida junto al bus para subirse
+    PAS_BOARD_MS = PAS_BOARD_HOLD_MS,  // Y sostenida junto al bus para subirse
     PAS_BOARD_NEAR_M = 9,     // junto al bus
     PAS_GUARD_M = 15,         // a menos de esto del bus, el Y del juego queda apagado (no saca al conductor)
     PAS_SPAWN_M = 250,        // cuántos metros atrás sale el bus

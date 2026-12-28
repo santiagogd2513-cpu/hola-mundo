@@ -9,6 +9,9 @@
  *  - Radiador en 0: deshecho o sin radiador; ahí solo el mecánico.
  * Cuesta $30 si la gasolina se cobra (como el bidón).
  */
+#ifndef RAD_PROMPT_TEXT
+#define RAD_PROMPT_TEXT "Cruceta izquierda: rellenar el radiador"
+#endif
 
 enum { RAD_PRICE = 30, RAD_OK = 750, RAD_BROKEN_TOP = 450, RAD_LEAK_MS = 180000 };
 
@@ -39,7 +42,7 @@ static const char *rad_prompt_line(uint32_t car, uint32_t ped)
     const int h = rad_health(car, 0);
     if (h < 0 || h >= RAD_OK || mech.near_car) return 0;
     unsigned n = 0;
-    job_append(rad.line, &n, sizeof rad.line, "Cruceta izquierda: rellenar el radiador");
+    job_append(rad.line, &n, sizeof rad.line, RAD_PROMPT_TEXT);
     if (fuel.paid && fuel_cash_stat(ped)) {
         job_append(rad.line, &n, sizeof rad.line, " ($");
         job_append_number(rad.line, &n, sizeof rad.line, RAD_PRICE);
