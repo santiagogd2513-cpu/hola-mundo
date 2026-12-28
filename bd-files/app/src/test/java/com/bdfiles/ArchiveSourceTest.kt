@@ -167,4 +167,33 @@ class ArchiveSourceTest {
         val s = ArchiveSource(makeZip(tmpDir()), "local")
         try { s.list("/nada"); fail() } catch (e: UserError) { assertNotNull(e.message) }
     }
+
+    /** Lo que dejaba la TU de pisapapeles: se metía el pedazo que alcanzó a llegar y «Comprobar» lo daba por sano. */
+    private fun corta(size: Long, enElPaso: Int, como: () -> Exception) {
+        val pkg = makePackage(tmpDir())
+        val antes = pkg.readBytes()
+        val nuevo = data(3_000_000, 9)
+        var n = 0
+        val r = runCatching {
+            ArchiveSource(pkg, "local").writePart("/disc001/update.rpf", nuevo.inputStream(), size, 0, {},
+                { if (++n >= enElPaso) throw como() }, {})
+        }
+        assertTrue(r.isFailure)
+        assertArrayEquals(antes, pkg.readBytes())
+        assertEquals(listOf(pkg.name), pkg.parentFile!!.list()!!.toList())
+    }
+
+    @org.junit.Test fun siSeCancelaElPaqueteNoSeToca() = corta(3_000_000, 6) { com.bdfiles.core.CancelledException() }
+    @org.junit.Test fun siSeCancelaArmandoloTampoco() = corta(3_000_000, 200) { com.bdfiles.core.CancelledException() }
+    @org.junit.Test fun siFallaElPaqueteNoSeToca() = corta(3_000_000, 6) { java.io.IOException("se cortó") }
+    @org.junit.Test fun siElArchivoTodaviaSeEstabaExtrayendoTampoco() = corta(5_000_000, 100_000) { java.io.IOException() }
+
+    @org.junit.Test fun escribirSinTerminarTampoco() {
+        val pkg = makePackage(tmpDir())
+        val antes = pkg.readBytes()
+        val out = ArchiveSource(pkg, "local").openWrite("/disc001/update.rpf", 100_000)
+        out.write(ByteArray(40_000))
+        assertTrue(runCatching { out.close() }.isFailure)
+        assertArrayEquals(antes, pkg.readBytes())
+    }
 }

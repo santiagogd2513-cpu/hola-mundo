@@ -1343,7 +1343,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var detail = copied.detail
             // Si se cambió un paquete de Xbox 360, se dice dónde quedó el de antes.
             val backup = com.bdfiles.core.Backups.last?.takeIf { (to as? ArchiveSource)?.isXboxPackage == true }
-            if (backup != null) detail += "\nEl paquete anterior quedó guardado en “${com.bdfiles.core.Backups.shortPath(backup)}”."
+            if (backup != null) detail += "\nLo de adentro se comparó con tu archivo y es idéntico.\nEl paquete anterior quedó guardado ${com.bdfiles.core.Backups.describe(backup)}."
             if (copied.unfinished) {
                 detail += "\n\nFaltó algo por pasar. En la lista de tareas, en «A medias», puedes seguir solo con lo que falta."
                 task.failedParts = true
@@ -1563,6 +1563,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun pasteClip(clip: Clipboard) {
         val tab = activeTab ?: return
         val dest = tab.path
+        // Una copia guardada («….copia2») se pega con su nombre de siempre: la consola cargaría las dos.
+        val items = if ("/${com.bdfiles.core.Backups.FOLDER}/" in "$dest/") clip.items
+        else clip.items.map { if (it.isDir) it else it.copy(name = com.bdfiles.core.Backups.cleanName(it.path)) }
         if (clip.isMove && clip.running) {
             message = "Eso ya se está moviendo. Mira cómo va en la lista de tareas."
             return
@@ -1575,7 +1578,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // reemplazar manda solo los trozos que cambiaron.
         val target = source(tab.sourceId)
         val here = tab.items.filter { !it.isDir }.map { it.name }.toSet()
-        val clash = clip.items.filter { !it.isDir && it.name in here }
+        val clash = items.filter { !it.isDir && it.name in here }
         if (target.isRemote && !source(clip.sourceId).isRemote && clash.isNotEmpty()) {
             val names = clash.take(3).joinToString("\n") { "• ${it.name}" } + if (clash.size > 3) "\n…y ${clash.size - 3} más" else ""
             confirm = ConfirmRequest(
@@ -1584,18 +1587,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     "mandan los trozos que cambiaron y luego se comprueban con la consola; si no, se suben enteros.\n\n" +
                     "Hazlo con el juego cerrado (desde Aurora). Si cancelas, no se toca nada.",
                 confirmLabel = "Reemplazar",
-                onConfirm = { pasteWith(clip, tab, dest, Conflict.OVERWRITE) },
+                onConfirm = { pasteWith(clip, items, tab, dest, Conflict.OVERWRITE) },
             )
             return
         }
-        pasteWith(clip, tab, dest, if (target is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH)
+        val versions = clash.filter { com.bdfiles.core.Backups.versionOf(File(it.path)) != null }
+        if (versions.isNotEmpty() && items.size == versions.size && target !is ArchiveSource && isLocalFile(tab.items.first { it.name == versions[0].name })) {
+            confirm = ConfirmRequest(
+                title = "¿Volver a esta versión?",
+                text = versions.joinToString("\n") { "• ${it.name}, versión ${com.bdfiles.core.Backups.versionOf(File(it.path))}" } +
+                    "\n\nEl que está ahora aquí se guarda también como una copia más, así que puedes devolverte.",
+                confirmLabel = "Usar esta versión",
+                onConfirm = {
+                    viewModelScope.launch {
+                        val ok = withContext(Dispatchers.IO) {
+                            versions.all { v -> val now = File(dest, v.name); com.bdfiles.core.Backups.store(now)?.let { it.moved || now.delete() } ?: false }
+                        }
+                        if (ok) pasteWith(clip, items, tab, dest, Conflict.KEEP_BOTH)
+                        else message = "No se pudo guardar una copia del que está ahora, así que no se cambió nada."
+                    }
+                },
+            )
+            return
+        }
+        pasteWith(clip, items, tab, dest, if (target is ArchiveSource) Conflict.OVERWRITE else Conflict.KEEP_BOTH)
     }
 
-    private fun pasteWith(clip: Clipboard, tab: Tab, dest: String, conflict: Conflict) {
+    private fun pasteWith(clip: Clipboard, items: List<FileItem>, tab: Tab, dest: String, conflict: Conflict) {
         val what = if (clip.items.size == 1) "“${clip.items[0].name}”" else "${clip.items.size} elementos"
         val title = "${if (clip.isMove) "Mover" else "Copiar"} $what a «${nameOf(dest)}»"
         clip.running = true
-        val job = CopyJournal.Job(title, clip.sourceId, tab.sourceId, dest, clip.isMove, conflict == Conflict.OVERWRITE, clip.items)
+        val job = CopyJournal.Job(title, clip.sourceId, tab.sourceId, dest, clip.isMove, conflict == Conflict.OVERWRITE, items)
         val journal = try {
             CopyJournal.create(TaskHub.newJournalFile(ctx), job)
         } catch (e: Exception) {

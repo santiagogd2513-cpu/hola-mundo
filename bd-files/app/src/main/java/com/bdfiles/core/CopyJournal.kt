@@ -62,25 +62,31 @@ class CopyJournal private constructor(val file: File) {
         if (sync) runCatching { o.fd.sync() }
     }
 
+    @Synchronized
     fun setTotal(bytes: Long) { totalBytes = bytes; line("B", bytes) }
 
+    @Synchronized
     fun setTarget(itemPath: String, name: String) { targets[itemPath] = name; line("T", itemPath, name) }
 
+    @Synchronized
     fun start(target: String, written: String, size: Long, modified: Long) {
         current = Started(target, written, size, modified).also { halves[target] = it }
         line("P", target, written, size, modified)
     }
 
-    /** Lo escrito hasta [offset] ya está a salvo en el destino. */
+    /** Hasta [offset] ya se escribió. */
+    @Synchronized
     fun point(offset: Long, crc: Long) {
         current?.points?.add(Point(offset, crc))
         line("S", offset, crc, sync = true)
     }
 
+    /** Este ya quedó guardado en el disco. Puede llegar cuando ya va por la mitad del siguiente. */
+    @Synchronized
     fun finished(target: String, size: Long) {
         done[target] = size
         halves.remove(target)
-        current = null
+        if (current?.target == target) current = null
         line("D", target, size)
     }
 
@@ -127,7 +133,7 @@ class CopyJournal private constructor(val file: File) {
                 "T" -> j.targets[r[1]] = r[2]
                 "P" -> j.current = Started(r[1], r[2], r[3].toLong(), r[4].toLong()).also { j.halves[r[1]] = it }
                 "S" -> j.current?.points?.add(Point(r[1].toLong(), r[2].toLong()))
-                "D" -> { j.done[r[1]] = r[2].toLong(); j.halves.remove(r[1]); j.current = null }
+                "D" -> { j.done[r[1]] = r[2].toLong(); j.halves.remove(r[1]); if (j.current?.target == r[1]) j.current = null }
             }
             if (!complete || items.isEmpty()) return null
             j.job = Job(h[1], h[2], h[3], h[4], h[5].toBoolean(), h[6].toBoolean(), items)

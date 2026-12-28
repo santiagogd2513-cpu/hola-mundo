@@ -172,7 +172,56 @@ class ArchiveSource(
             "se puede mirar y extraer, pero no cambiar.",
     )
 
-    /** Guarda en un temporal con el nombre del archivo y, al cerrar, lo mete en el comprimido. */
+    /** Para contar los pasos que siguen a la copia (armar el paquete y comprobarlo), que tardan lo suyo. */
+    @Volatile var onStep: ((OpProgress) -> Unit)? = null
+
+    /** Lo que tuvo de malo el último cambio aunque saliera adelante (el paquete de base ya venía dañado, por ejemplo). */
+    @Volatile var lastWarnings: List<String> = emptyList()
+        private set
+
+    /**
+     * Meter un archivo: se copia aparte y solo cuando llegó entero se toca el comprimido. Si se corta o se cancela, el
+     * comprimido queda como estaba.
+     */
+    override fun writeFrom(
+        path: String,
+        input: InputStream,
+        size: Long,
+        onProgress: (Long) -> Unit,
+        checkCancelled: () -> Unit,
+    ) {
+        if (!canWrite) readOnly()
+        val p = normal(path)
+        val dir = File.createTempFile("arcw", "").let { f -> f.delete(); f.mkdirs(); f }
+        val tmp = File(dir, nameOf(p))
+        try {
+            var total = 0L
+            tmp.outputStream().use { out ->
+                val buf = ByteArray(256 * 1024)
+                while (true) {
+                    checkCancelled()
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                    onProgress(total)
+                }
+            }
+            if (size > 0 && total != size) {
+                throw UserError(
+                    "“${nameOf(p)}” pesa ${formatSize(size)} y se leyeron ${formatSize(total)}: se cortó, o todavía se estaba " +
+                        "descargando o extrayendo. No se metió nada y “$title” sigue como estaba.",
+                )
+            }
+            if (tmp.length() != total) throw UserError("No hubo espacio para copiar “${nameOf(p)}”. “$title” sigue como estaba.")
+            commit(p, tmp, { onStep?.invoke(it) }) { runCatching { checkCancelled() }.isFailure }
+        } finally {
+            tmp.delete()
+            dir.delete()
+        }
+    }
+
+    /** Guarda en un temporal con el nombre del archivo y, al cerrar, lo mete en el comprimido (si se escribió todo). */
     override fun openWrite(path: String, size: Long): OutputStream {
         if (!canWrite) readOnly()
         val p = normal(path)
@@ -184,9 +233,12 @@ class ArchiveSource(
                 if (closed) return
                 closed = true
                 try {
-                    runCatching { super.flush() }
-                    out.close()
-                    commit(p, tmp)
+                    try { super.flush() } finally { out.close() }
+                    if (broken) throw UserError("No se pudo copiar “${nameOf(p)}” entero. “$title” sigue como estaba.")
+                    if (size >= 0 && tmp.length() != size) {
+                        throw UserError("“${nameOf(p)}” llegó incompleto (${formatSize(tmp.length())} de ${formatSize(size)}). “$title” sigue como estaba.")
+                    }
+                    commit(p, tmp, {}, { false })
                 } finally {
                     tmp.delete()
                     dir.delete()
@@ -195,7 +247,8 @@ class ArchiveSource(
         }
     }
 
-    private fun commit(path: String, tmp: File) {
+    private fun commit(path: String, tmp: File, report: (OpProgress) -> Unit, isCancelled: () -> Boolean) {
+        lastWarnings = emptyList()
         val entryPath = clean(path)
         if (isPackage) {
             if (index().nodes[normal(path)] == null) {
@@ -206,10 +259,10 @@ class ArchiveSource(
                         "o disc002) y pega ahí.",
                 )
             }
-            StfsOps.replace(archiveFile, entryPath, tmp, {}, { false }, backupOnce = true)
+            lastWarnings = StfsOps.replace(archiveFile, entryPath, tmp, report, isCancelled, backupOnce = true).errors
         } else {
             val inside = entryPath.substringBeforeLast('/', "")
-            Archives.addToZip(archiveFile, listOf(tmp), inside, {}, { false })
+            Archives.addToZip(archiveFile, listOf(tmp), inside, report, isCancelled)
         }
         invalidate()
     }
@@ -271,7 +324,10 @@ class ArchiveSource(
 /** Un OutputStream que reenvía a otro, con un aviso de cerrado para no cerrar dos veces. */
 private open class FilterOutputStreamCompat(private val target: OutputStream) : OutputStream() {
     @Volatile protected var closed = false
-    override fun write(b: Int) = target.write(b)
-    override fun write(b: ByteArray, off: Int, len: Int) = target.write(b, off, len)
+    /** Si algo no se pudo escribir, lo que hay no sirve aunque después se cierre sin quejarse. */
+    @Volatile protected var broken = false
+    override fun write(b: Int) = watch { target.write(b) }
+    override fun write(b: ByteArray, off: Int, len: Int) = watch { target.write(b, off, len) }
+    private inline fun watch(block: () -> Unit) = try { block() } catch (e: Exception) { broken = true; throw e }
     override fun flush() = target.flush()
 }

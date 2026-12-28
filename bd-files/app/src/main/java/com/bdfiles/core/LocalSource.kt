@@ -6,6 +6,7 @@ import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
+import java.util.concurrent.TimeUnit
 
 /** Almacenamiento normal del móvil (y tarjetas montadas a las que se pueda llegar por ruta). */
 open class LocalSource(
@@ -90,19 +91,27 @@ open class LocalSource(
                 out.write(buf, 0, n)
                 total += n
                 onProgress(total)
-                if (total - safe >= SAFE_STEP) {
-                    out.fd.sync()
+                // Solo se anota por dónde va, sin parar a esperar al disco: si al seguir resulta que no alcanzó a
+                // guardarse, se nota al releerlo. De que quede guardado se encarga [settle] mientras pasa el siguiente.
+                if (total - safe >= NOTE_STEP) {
                     onSafe(total)
                     safe = total
                 }
             }
-            // En los pequeños no vale la pena esperar al disco uno por uno.
-            if (total >= SETTLE_FROM) out.fd.sync()
         }
     }
 
     override fun settle(path: String) {
         RandomAccessFile(f(path), "rw").use { it.fd.sync() }
+    }
+
+    override val waitsForDisk: Boolean get() = true
+
+    override fun settleRest() {
+        runCatching {
+            val p = ProcessBuilder("sync").redirectErrorStream(true).start()
+            if (!p.waitFor(REST_SECONDS, TimeUnit.SECONDS)) p.destroy()
+        }
     }
 
     override fun mkdirs(path: String) {
@@ -149,8 +158,8 @@ open class LocalSource(
     override fun totalSpace(): Long = runCatching { File(rootPath).totalSpace }.getOrDefault(-1)
 
     private companion object {
-        /** Cada cuánto se guarda de verdad en el disco y se anota por dónde va. */
-        const val SAFE_STEP = 64L shl 20
-        const val SETTLE_FROM = 8L shl 20
+        /** Cada cuánto se anota por dónde va. */
+        const val NOTE_STEP = 64L shl 20
+        const val REST_SECONDS = 120L
     }
 }

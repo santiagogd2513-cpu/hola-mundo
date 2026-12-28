@@ -1,5 +1,10 @@
 package com.bdfiles.core
 
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
@@ -71,6 +76,7 @@ class FileOperations(
     private val errors = ArrayList<String>()
     private var unfinished = false
     private var journal: CopyJournal? = null
+    private var settler: Settler? = null
 
     private fun checkCancelled() {
         if (isCancelled()) throw CancelledException()
@@ -190,9 +196,22 @@ class FileOperations(
         if (journal != null && !resumed) journal.setTotal(totalBytes)
         val sameSource = from.id == to.id
         val here = namesIn(to, destDir)
-        for (item in left) {
-            checkCancelled()
-            copyEntry(from, item, to, destDir, here, move, sameSource, conflict, action, top = true)
+        // Al mover, cada archivo se guarda antes de borrar el original; al copiar, por detrás y sin parar.
+        val settler = if (to.waitsForDisk && !move) Settler(to, journal) else null
+        this.settler = settler
+        (to as? ArchiveSource)?.onStep = { p -> report(p.copy(doneFiles = doneFiles, totalFiles = totalFiles)) }
+        var saved = ""
+        try {
+            for (item in left) {
+                checkCancelled()
+                copyEntry(from, item, to, destDir, here, move, sameSource, conflict, action, top = true)
+            }
+            emit(action, "", force = true)
+            if (settler != null) saved = settler.finish()
+        } finally {
+            settler?.stop()
+            this.settler = null
+            (to as? ArchiveSource)?.onStep = null
         }
 
         emit(action, "", force = true)
@@ -209,6 +228,7 @@ class FileOperations(
                     else -> append(", verificado")
                 }
                 append('.')
+                append(saved)
                 if (changeOnly.isNotEmpty()) {
                     append("\n\nSolo lo que cambió:\n")
                     append(changeOnly.joinToString("\n") { "• $it" })
@@ -305,7 +325,9 @@ class FileOperations(
 
         val there = existing[targetName]
         if (resumed && there != null && !there.isDir &&
-            (journal!!.isDone(targetPath) || (conflict != Conflict.OVERWRITE && there.size == item.size))
+            (journal!!.isDone(targetPath) || (conflict != Conflict.OVERWRITE && there.size == item.size &&
+                // Pasó entero, pero no se alcanzó a saber si el disco lo guardó: se mira que sea igual.
+                (!to.waitsForDisk || targetPath !in journal.halves || sameFile(from, item, to, targetPath, action))))
         ) {
             // Este ya había pasado. El nombre bueno solo se pone al terminar, así que está completo.
             skippedBytes += item.size
@@ -427,7 +449,9 @@ class FileOperations(
             // la consola recibió justo antes de cortarse pudo no alcanzar a llegar a su disco.
             val margin = if (to.isRemote) 8L shl 20 else 0L
             val have = (to.stat(written)?.size ?: 0L) - margin
-            old.points.lastOrNull { it.offset <= have }?.let { from0 = it.offset; crc0 = it.crc }
+            val points = old.points.filter { it.offset <= have }
+            val good = if (to.waitsForDisk) lastGoodPoint(to, written, points, item.name) else points.lastOrNull()
+            good?.let { from0 = it.offset; crc0 = it.crc }
         }
         journal?.start(target, written, item.size, item.lastModified)
         if (from0 > 0) journal?.point(from0, crc0)
@@ -454,7 +478,8 @@ class FileOperations(
                 }
             }
             existing[targetName] = FileItem(targetName, target, false, length, sourceId = to.id)
-            journal?.finished(target, length)
+            (to as? ArchiveSource)?.lastWarnings?.forEach { errors.add(it) }
+            settler?.add(target, item.name, length) ?: journal?.finished(target, length)
             if (move) {
                 // El original solo se borra con la comprobación hecha.
                 runCatching { from.delete(item.path) }
@@ -518,6 +543,99 @@ class FileOperations(
             stream.count to whole()
         }
         return (offset + counted.first) to counted.second
+    }
+
+    /** Al seguir: de lo anotado, el último punto hasta el que lo del destino es de verdad lo que se escribió. */
+    private fun lastGoodPoint(to: FileSource, path: String, points: List<CopyJournal.Point>, name: String): CopyJournal.Point? {
+        if (points.isEmpty()) return null
+        emit("Mirando por dónde iba", name, force = true, indeterminate = true)
+        val crc = CRC32()
+        var good: CopyJournal.Point? = null
+        runCatching {
+            to.openRead(path).use { input ->
+                val buf = ByteArray(256 * 1024)
+                var at = 0L
+                for (p in points) {
+                    while (at < p.offset) {
+                        checkCancelled()
+                        val n = input.read(buf, 0, minOf(buf.size.toLong(), p.offset - at).toInt())
+                        if (n < 0) return@use
+                        crc.update(buf, 0, n)
+                        at += n
+                    }
+                    if (crc.value != p.crc) return@use
+                    good = p
+                }
+            }
+        }.onFailure { if (it is CancelledException) throw it }
+        return good
+    }
+
+    private fun sameFile(from: FileSource, item: FileItem, to: FileSource, path: String, action: String): Boolean {
+        emit(action, "Mirando si “${item.name}” quedó bien…", force = true, indeterminate = true)
+        checkCancelled()
+        return runCatching { from.openRead(item.path).use { a -> to.openRead(path).use { b -> sameStreams(a, b) } } }.getOrDefault(false)
+    }
+
+    /**
+     * Va guardando de verdad en el disco los archivos que ya pasaron, mientras se copia el siguiente. Así no hay pausas
+     * en medio de la copia, y al final solo se espera lo que falte. Hasta entonces la libreta no los da por hechos.
+     */
+    private inner class Settler(private val to: FileSource, private val journal: CopyJournal?) {
+        private inner class Entry(val path: String, val name: String, val size: Long)
+
+        private val thread = Executors.newSingleThreadExecutor { r -> Thread(r, "guardar-en-disco").apply { isDaemon = true } }
+        private val waiting = AtomicLong()
+        private val small = ArrayList<Entry>()
+        private val broken = Collections.synchronizedList(ArrayList<String>())
+        private var count = 0
+
+        fun add(path: String, name: String, size: Long) {
+            count++
+            val e = Entry(path, name, size)
+            if (size < SETTLE_FROM) { small.add(e); return }
+            waiting.addAndGet(size)
+            thread.execute {
+                runCatching { to.settle(path) }
+                    .onSuccess { journal?.finished(path, size) }
+                    .onFailure { broken.add("$name: el disco no lo terminó de guardar (${it.message ?: it.javaClass.simpleName})") }
+                waiting.addAndGet(-size)
+            }
+        }
+
+        /** Espera lo que falte y dice cómo quedó. Si se cancela aquí, lo copiado se queda: solo se deja de esperar. */
+        fun finish(): String {
+            if (count == 0) return ""
+            val rest = thread.submit { if (broken.isEmpty()) to.settleRest() }
+            val start = System.currentTimeMillis()
+            while (true) {
+                try { rest.get(200, TimeUnit.MILLISECONDS); break } catch (_: TimeoutException) { }
+                if (isCancelled()) return "\n\nNo se esperó a que el disco terminara de guardar: no lo desconectes todavía."
+                val left = waiting.get()
+                report(
+                    OpProgress(
+                        action = "Guardando en el disco",
+                        currentName = "Ya pasó todo. Falta que el disco termine" + if (left > 0) ": ${formatSize(left)}" else "",
+                        doneBytes = (totalBytes - left).coerceAtLeast(0),
+                        totalBytes = totalBytes,
+                        doneFiles = doneFiles,
+                        totalFiles = totalFiles,
+                        elapsedSeconds = (System.currentTimeMillis() - start) / 1000,
+                        fraction = if (left > 0 && totalBytes > 0) ((totalBytes - left).toFloat() / totalBytes).coerceIn(0f, 1f) else null,
+                        indeterminate = left <= 0,
+                    ),
+                )
+            }
+            if (broken.isNotEmpty()) {
+                errors.addAll(broken)
+                unfinished = true
+                return ""
+            }
+            for (e in small) journal?.finished(e.path, e.size)
+            return "\n\nYa quedó guardado en el disco."
+        }
+
+        fun stop() { thread.shutdownNow() }
     }
 
     /** Aunque la verificación esté apagada: ¿se leyó el original hasta el final, y llegó todo? */
@@ -607,6 +725,9 @@ class FileOperations(
         return OpResult("En la papelera", result.detail + "\nPuedes recuperarlo desde la papelera.", result.errors)
     }
 }
+
+/** Desde este tamaño se espera al disco archivo por archivo; los más pequeños, todos juntos al final. */
+private const val SETTLE_FROM = 1L shl 20
 
 /** Las fotos de la pantalla que FTP 360 toma en el momento de bajarlas. */
 private val CAPTURE = Regex("/captura(-lineal)?\\.(bmp|jpg)", RegexOption.IGNORE_CASE)

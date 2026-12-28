@@ -165,6 +165,10 @@ class FallbackSource(
 
     override fun settle(path: String) { if (!usesShizuku(path)) primary.settle(path) }
 
+    override val waitsForDisk: Boolean get() = primary.waitsForDisk
+
+    override fun settleRest() = primary.settleRest()
+
     override fun mkdirs(path: String) = withFallback(path) { it.mkdirs(path) }
 
     override fun createFile(path: String) = withFallback(path) { it.createFile(path) }

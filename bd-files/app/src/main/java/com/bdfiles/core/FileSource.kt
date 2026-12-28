@@ -114,6 +114,12 @@ interface FileSource : Closeable {
     /** Se asegura de que [path] quedó guardado de verdad, y no en la memoria del celular esperando turno. */
     fun settle(path: String) {}
 
+    /** true si lo escrito se queda un rato en la memoria del celular antes de llegar al disco: hay que usar [settle]. */
+    val waitsForDisk: Boolean get() = false
+
+    /** Lo mismo que [settle] para todo lo demás de una vez: los archivos pequeños y los nombres. */
+    fun settleRest() {}
+
     /**
      * Reemplaza [path], que ya existe, mandando solo los trozos que cambiaron. [open] abre el archivo nuevo (se lee
      * dos veces). Devuelve null si este destino no sabe hacerlo: entonces se copia entero como siempre.

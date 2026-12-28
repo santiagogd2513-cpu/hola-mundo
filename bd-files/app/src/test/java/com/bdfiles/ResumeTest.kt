@@ -348,4 +348,85 @@ class ResumeTest {
         assertTrue(r.errors.toString(), r.ok)
         assertArrayEquals(foto, File(dst, "captura.jpg").readBytes())
     }
+
+    /** Un disco que guarda despacio: anota qué se guardó y cuánto se llevaba copiado en ese momento. */
+    private class SlowDisk(root: File, val pause: Long, val breaks: Boolean = false) : LocalSource("lento", "Disco", root.absolutePath) {
+        val settled = java.util.Collections.synchronizedList(ArrayList<String>())
+        @Volatile var rest = 0
+        override fun settle(path: String) {
+            Thread.sleep(pause)
+            if (breaks) throw java.io.IOException("se soltó el cable")
+            settled.add(nameOfPath(path))
+        }
+        override fun settleRest() { rest++ }
+        private fun nameOfPath(p: String) = p.substringAfterLast('/')
+    }
+
+    private fun bigGame() = (0 until 6).map { i -> File(src, "Data000$i").apply { writeBytes(Random(i).nextBytes(1_500_000)) } } +
+        File(src, "chiquito.txt").apply { writeText("hola") }
+
+    @Test
+    fun copiaSinPausasYEsperaAlFinal() {
+        val files = bigGame()
+        val to = SlowDisk(dst, 300)
+        val seen = java.util.Collections.synchronizedList(ArrayList<Pair<String, Long>>())
+        val t0 = System.currentTimeMillis()
+        val j = begin(files.map(::item), dst.path, false)
+        val r = FileOperations({ seen.add(it.action to System.currentTimeMillis() - t0) }, { false }, false)
+            .copy(local(src), j.job.items, to, dst.path, false, Conflict.KEEP_BOTH, j)
+        assertTrue(r.errors.toString(), r.ok)
+        assertTrue(r.detail, "Ya quedó guardado en el disco" in r.detail)
+        val firstWait = seen.first { it.first == "Guardando en el disco" }.second
+        assertTrue("la copia no espera al disco: $firstWait ms", firstWait < 1200)            // guardar los 6 toma 1800 ms
+        assertTrue("al final sí espera", System.currentTimeMillis() - t0 >= 1800)
+        assertEquals(files.take(6).map { it.name }, to.settled.toList())
+        assertEquals(1, to.rest)
+        for (f in files) { assertArrayEquals(f.readBytes(), File(dst, f.name).readBytes()); assertTrue(j.isDone("${dst.path}/${f.name}")) }
+        assertTrue(j.halves.isEmpty())
+    }
+
+    @Test
+    fun siElDiscoFallaGuardandoNoDiceQueQuedoBien() {
+        val files = bigGame()
+        val j = begin(files.map(::item), dst.path, false)
+        val r = run(local(src), SlowDisk(dst, 0, breaks = true), j, false)
+        assertTrue(r.unfinished && r.errors.size == 6 && "Ya quedó" !in r.detail)
+        assertFalse(j.isDone("${dst.path}/Data0000"))
+    }
+
+    @Test
+    fun cancelarLaEsperaDejaLoCopiado() {
+        val files = bigGame()
+        var stop = false
+        val j = begin(files.map(::item), dst.path, false)
+        val r = FileOperations({ if (it.action == "Guardando en el disco") stop = true }, { stop }, false)
+            .copy(local(src), j.job.items, SlowDisk(dst, 500), dst.path, false, Conflict.KEEP_BOTH, j)
+        assertTrue(r.detail, "no lo desconectes todavía" in r.detail)
+        for (f in files) assertArrayEquals(f.readBytes(), File(dst, f.name).readBytes())
+    }
+
+    @Test
+    fun loQueElDiscoNoAlcanzoAGuardarSeNotaAlSeguir() {
+        // Uno pasó entero y otro iba por la mitad cuando se fue la luz: los dos quedaron del tamaño bueno, pero con ceros.
+        val a = File(src, "a.bin").apply { writeBytes(Random(1).nextBytes(200_000)) }
+        val b = File(src, "b.bin").apply { writeBytes(Random(2).nextBytes(200_000)) }
+        val c = File(src, "c.bin").apply { writeBytes(Random(3).nextBytes(200_000)) }
+        fun crc(d: ByteArray, n: Int) = CRC32().apply { update(d, 0, n) }.value
+        val j = begin(listOf(a, b, c).map(::item), dst.path, false)
+        for (f in listOf(a, b, c)) j.setTarget(f.path, f.name)
+        for (f in listOf(a, c)) j.start("${dst.path}/${f.name}", "${dst.path}/${f.name}$PARTIAL_SUFFIX", f.length(), f.lastModified())
+        File(dst, "a.bin").writeBytes(a.readBytes().also { it.fill(0, 150_000, 160_000) })
+        File(dst, "c.bin").writeBytes(c.readBytes())
+        val d = b.readBytes()
+        j.start("${dst.path}/b.bin", "${dst.path}/b.bin$PARTIAL_SUFFIX", b.length(), b.lastModified())
+        j.point(50_000, crc(d, 50_000)); j.point(100_000, crc(d, 100_000)); j.point(150_000, crc(d, 150_000))
+        File(dst, "b.bin$PARTIAL_SUFFIX").writeBytes(d.copyOf(150_000).also { it.fill(0, 120_000, 130_000) })
+        j.close()
+        val to = Frail(dst, -1)
+        val r = run(local(src), to, CopyJournal.open(log)!!, false)
+        assertTrue(r.errors.toString(), r.ok)
+        for (f in listOf(a, b, c)) assertArrayEquals(f.name, f.readBytes(), File(dst, f.name).readBytes())
+        assertEquals(setOf("a.bin", "b.bin", "c.bin"), dst.list()!!.toSet())
+        assertEquals("el bueno no se repite y b sigue desde 100.000", 200_000L + 100_000L, to.written)
+    }
 }

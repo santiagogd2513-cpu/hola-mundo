@@ -40,6 +40,13 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
   llama `nombre.bdparte` y solo recibe su nombre al estar completo. Si se corta (se apaga el celular, se suelta la
   memoria, se cae la consola), en la lista de tareas queda «A medias» y se sigue solo con lo que falta. «Mover» nunca
   borra un original sin comprobar que llegó completo, ni con la verificación apagada.
+- **Sin pausas para guardar**: copiar ya no se detiene cada 64 MB. Cada archivo que pasa se guarda en el disco por detrás,
+  mientras va el siguiente, y al final solo se espera lo que falte («Guardando en el disco»). Al mover sí se espera cada
+  archivo, porque después se borra el original.
+- **Paquetes de Xbox 360 sin sorpresas**: si la copia del archivo que se mete se corta, el paquete no se toca. Antes de armarlo
+  revisa si el de base ya venía dañado y avisa, y al terminar compara lo de adentro con el archivo original.
+- **Copias por versión, sin límite**: en «BD Files/Copias», `….copia0` es el original, `….copia1` el siguiente, y así. Al pegar
+  una en otra carpeta recupera su nombre.
 - Barra de progreso en el centro de la pantalla, con el fondo oscurecido: qué se está
   haciendo, velocidad, tiempo transcurrido y tiempo que falta.
 - Al borrar: cancelar / papelera / borrar definitivamente.

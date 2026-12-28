@@ -293,6 +293,26 @@ class StfsPackage private constructor(
         return errors
     }
 
+    /**
+     * Archivos de adentro que ya vienen dañados. Al volver a montar el paquete se calculan huellas nuevas, así que un
+     * daño de antes quedaría tapado y [verify] lo daría por sano para siempre: hay que mirarlo antes.
+     */
+    fun damagedEntries(report: (done: Int, total: Int) -> Unit = { _, _ -> }, isCancelled: () -> Boolean = { false }): List<StfsEntry> {
+        val sha = MessageDigest.getInstance("SHA-1")
+        var seen = 0
+        return entries.filter { e ->
+            !e.isDir && runCatching {
+                val blocks = blocksOf(e).toList()
+                blocks.size < (e.size + BLOCK - 1) / BLOCK || blocks.count { n ->
+                    if (isCancelled()) throw CancelledException()
+                    if (seen++ % 256 == 0) report(seen, totalBlocks)
+                    val t = l0Table(n / 170)
+                    !sha.digest(readBlock(n)).contentEquals(t.copyOfRange((n % 170) * 24, (n % 170) * 24 + 20))
+                } > 0
+            }.getOrElse { if (it is CancelledException) throw it else true }
+        }
+    }
+
     /** true si se puede volver a escribir este paquete (hasta unos 19 GB). */
     val canRewrite: Boolean get() = totalBlocks <= StfsLayout.MAX_BLOCKS
 
@@ -766,26 +786,54 @@ object StfsOps {
     private fun swapIn(
         file: File,
         backupOnce: Boolean,
+        report: (OpProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+        replaced: Map<String, File> = emptyMap(),
         change: (StfsPackage, File) -> OpResult,
     ): Pair<OpResult, File?> {
         val newFile = File(file.parentFile, file.name + ".nuevo")
-        val result = StfsPackage.open(file).use { pkg ->
-            if (!pkg.canRewrite) throw UserError("Este paquete es demasiado grande para volver a escribirlo (más de 19 GB).")
-            change(pkg, newFile)
+        fun step(action: String): (Int, Int) -> Unit = { done, total ->
+            report(OpProgress(action = action, currentName = file.name, doneBytes = done.toLong() * StfsPackage.BLOCK,
+                totalBytes = total.toLong() * StfsPackage.BLOCK, fraction = (done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)))
         }
-        val problems = StfsPackage.open(newFile).use { it.verify() }
-        if (problems.isNotEmpty()) {
+        val damaged: List<String>
+        val result = try {
+            val r = StfsPackage.open(file).use { pkg ->
+                if (!pkg.canRewrite) throw UserError("Este paquete es demasiado grande para volver a escribirlo (más de 19 GB).")
+                damaged = pkg.damagedEntries(step("Revisando el paquete de antes"), isCancelled).map { it.path }.filter { it !in replaced }
+                change(pkg, newFile)
+            }
+            StfsPackage.open(newFile).use { pkg ->
+                pkg.verify(step("Comprobando el paquete nuevo"), isCancelled).firstOrNull()
+                    ?.let { throw UserError("El paquete nuevo salió mal y se descartó: $it") }
+                // Las huellas solo dicen que lo guardado no se dañó, no que sea lo que se quería meter: se lee y se compara.
+                for ((path, content) in replaced) {
+                    val e = pkg.entries.firstOrNull { it.path == path && !it.isDir }
+                    val same = e != null && e.size == content.length() &&
+                        pkg.openRead(e).use { a -> content.inputStream().use { b -> sameStreams(a, b) } }
+                    if (!same) throw UserError("“${path.substringAfterLast('/')}” no quedó igual dentro del paquete, así que se descartó. El paquete sigue como estaba.")
+                }
+            }
+            // Que quede en la memoria de verdad antes de quitar el de antes.
+            java.io.RandomAccessFile(newFile, "rw").use { runCatching { it.fd.sync() } }
+            r
+        } catch (e: Throwable) {
             newFile.delete()
-            throw UserError("El paquete nuevo salió mal y se descartó: ${problems.first()}")
+            throw e
         }
+        val out = if (damaged.isEmpty()) result else OpResult(
+            result.title, result.detail,
+            result.errors + ("OJO: el paquete que usaste de base ya venía dañado en ${damaged.joinToString { "“$it”" }}. Lo tuyo quedó " +
+                "bien metido, pero con ese daño la consola puede dar pantalla negra. Repítelo sobre una copia de la TU original."),
+        )
         Backups.last = null
         val stored = Backups.store(file)
         if (stored != null) {
-            if (!newFile.renameTo(file)) {
-                stored.renameTo(file)
+            if (!newFile.renameTo(file) && !(!stored.moved && file.delete() && newFile.renameTo(file))) {
+                if (stored.moved) stored.file.renameTo(file)
                 throw UserError("No se pudo poner el paquete nuevo en su sitio. El original sigue como estaba.")
             }
-            return result to stored
+            return out to stored.file
         }
         val existingBackup = File(file.parentFile, file.name + ".copia")
         if (backupOnce && existingBackup.exists()) {
@@ -793,7 +841,7 @@ object StfsOps {
                 newFile.delete()
                 throw UserError("No se pudo guardar el paquete nuevo")
             }
-            return result to existingBackup
+            return out to existingBackup
         }
         val backup = uniqueSibling(file, ".copia")
         if (!file.renameTo(backup)) {
@@ -804,7 +852,7 @@ object StfsOps {
             backup.renameTo(file)
             throw UserError("No se pudo poner el paquete nuevo en su sitio. El original sigue como estaba.")
         }
-        return result to backup
+        return out to backup
     }
 
     /**
@@ -820,7 +868,7 @@ object StfsOps {
         backupOnce: Boolean = false,
     ): OpResult {
         val clean = entryPath.trim('/')
-        val (result, backup) = swapIn(file, backupOnce) { pkg, newFile ->
+        val (result, backup) = swapIn(file, backupOnce, report, isCancelled, mapOf(clean to replacement)) { pkg, newFile ->
             val target = pkg.entries.firstOrNull { it.path == clean && !it.isDir }
                 ?: throw UserError("En un paquete solo se pueden reemplazar archivos que ya existen. No está “$clean”.")
             StfsWriter.rebuild(pkg, mapOf(target.index to replacement), newFile, report, isCancelled)
@@ -828,7 +876,8 @@ object StfsOps {
         return OpResult(
             "Archivo reemplazado",
             "“${clean.substringAfterLast('/')}” se cambió dentro de “${file.name}”.\n" +
-                "El paquete anterior quedó guardado en “${backup?.let { Backups.shortPath(it) }}”.",
+                "Lo de adentro se comparó con tu archivo y es idéntico (${formatSize(replacement.length())}).\n" +
+                "El paquete anterior quedó guardado ${backup?.let { Backups.describe(it) }}.",
             result.errors,
         )
     }
@@ -836,7 +885,7 @@ object StfsOps {
     /** Quita un archivo o carpeta del paquete. */
     fun delete(file: File, entryPath: String, report: (OpProgress) -> Unit = {}, isCancelled: () -> Boolean = { false }, backupOnce: Boolean = true) {
         val clean = entryPath.trim('/')
-        swapIn(file, backupOnce) { pkg, newFile ->
+        swapIn(file, backupOnce, report, isCancelled) { pkg, newFile ->
             val target = pkg.entries.firstOrNull { it.path == clean } ?: throw UserError("No está “$clean” dentro del paquete")
             StfsWriter.rebuild(pkg, emptyMap(), newFile, report, isCancelled, drop = setOf(target.index))
         }
@@ -845,7 +894,7 @@ object StfsOps {
     /** Cambia el nombre de un archivo o carpeta del paquete. */
     fun rename(file: File, entryPath: String, newName: String, report: (OpProgress) -> Unit = {}, isCancelled: () -> Boolean = { false }, backupOnce: Boolean = true) {
         val clean = entryPath.trim('/')
-        swapIn(file, backupOnce) { pkg, newFile ->
+        swapIn(file, backupOnce, report, isCancelled) { pkg, newFile ->
             val target = pkg.entries.firstOrNull { it.path == clean } ?: throw UserError("No está “$clean” dentro del paquete")
             StfsWriter.rebuild(pkg, emptyMap(), newFile, report, isCancelled, rename = mapOf(target.index to newName))
         }
