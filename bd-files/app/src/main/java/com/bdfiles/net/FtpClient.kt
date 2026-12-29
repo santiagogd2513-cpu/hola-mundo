@@ -437,7 +437,7 @@ class FtpClient(
         if (reply.code !in 100..299) {
             runCatching { socket.close() }
             runCatching { server?.close() }
-            throw UserError("El servidor rechazó la orden:\n${reply.text}")
+            throw Refused(reply.text)
         }
         // En modo activo, el servidor se conecta a nosotros después de la orden.
         if (server != null) {
@@ -522,10 +522,45 @@ class FtpClient(
         return ok
     }
 
+    /** El servidor contestó que no a una transferencia, pero la conexión sigue bien. */
+    private class Refused(val reply: String) : UserError("El servidor rechazó la orden:\n$reply")
+
+    /** true si este servidor solo suelta los archivos entrando antes a su carpeta. */
+    private var byName = false
+
+    /**
+     * Pide un archivo para leerlo. Lo normal es dar la ruta entera; hay servidores de consola que así lo rechazan y
+     * solo lo sueltan entrando a la carpeta y pidiéndolo por el nombre. Se recuerda la forma que sirvió.
+     */
+    private fun openFile(path: String, offset: Long = 0): Pair<Socket, ServerSocket?> {
+        val full = normalize(path)
+        fun whole() = openData("RETR $full", offset)
+        fun named(): Pair<Socket, ServerSocket?> {
+            val r = command("CWD ${full.substringBeforeLast('/').ifEmpty { "/" }}")
+            if (r.code !in 200..299) throw Refused(r.text)
+            return openData("RETR ${full.substringAfterLast('/')}", offset)
+        }
+        val first = byName
+        val no = try {
+            return if (first) named() else whole()
+        } catch (e: Refused) {
+            e
+        }
+        try {
+            val opened = if (first) whole() else named()
+            byName = !first
+            note("✓ Este archivo solo lo dio ${if (byName) "por su nombre" else "con la ruta entera"}")
+            return opened
+        } catch (e: Refused) {
+            val (a, b) = if (first) e.reply to no.reply else no.reply to e.reply
+            throw UserError("El servidor no quiso dar el archivo.\nCon la ruta entera: $a\nPor su nombre: $b")
+        }
+    }
+
     /** Descarga un archivo. [onProgress] recibe los bytes que lleva. */
     fun download(path: String, out: OutputStream, onProgress: (Long) -> Unit = {}) {
         connect()
-        val (socket, server) = openData("RETR ${normalize(path)}")
+        val (socket, server) = openFile(path)
         try {
             val input = BufferedInputStream(socket.getInputStream(), BUFFER)
             val buf = ByteArray(BUFFER)
@@ -886,7 +921,7 @@ class FtpClient(
     /** Flujo de lectura que mantiene abierta la conexión de datos mientras se lee. */
     fun openReadStream(path: String, offset: Long = 0): InputStream {
         connect()
-        val (socket, server) = openData("RETR ${normalize(path)}", offset)
+        val (socket, server) = openFile(path, offset)
         val raw = socket.getInputStream()
         return object : InputStream() {
             private var closed = false

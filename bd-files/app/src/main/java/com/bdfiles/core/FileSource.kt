@@ -6,7 +6,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /** Error pensado para enseñárselo al usuario tal cual. */
-class UserError(message: String) : IOException(message)
+open class UserError(message: String) : IOException(message)
 
 /** Este destino no sabe seguir un archivo desde la mitad: hay que mandarlo desde el principio. */
 class CannotContinue(message: String) : IOException(message)

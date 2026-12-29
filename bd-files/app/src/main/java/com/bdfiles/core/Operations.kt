@@ -66,6 +66,9 @@ class FileOperations(
     private var skippedBytes = 0L
     private var totalFiles = 0
     private var doneFiles = 0
+    /** De lo ya intentado, lo que no pasó: mueve la barra, pero ni es velocidad ni se cuenta como copiado. */
+    private var lostBytes = 0L
+    private var lostFiles = 0
     private var lastReport = 0L
     private var lastReportBytes = 0L
     private var sizeOnlyChecks = 0
@@ -189,6 +192,8 @@ class FileOperations(
         doneBytes = 0
         doneFiles = 0
         skippedBytes = 0
+        lostBytes = 0
+        lostFiles = 0
 
         if (from.isRemote) {
             totalBytes = left.filter { !it.isDir }.sumOf { it.size }
@@ -216,13 +221,26 @@ class FileOperations(
 
         emit(action, "", force = true)
         val shown = maxOf(count, doneFiles)  // por red las carpetas no se miden antes: se cuenta lo que pasó
-        val what = if (shown == 1) "1 archivo" else "$shown archivos"
+        val passed = doneFiles - lostFiles
+        val word = if (shown == 1) "1 archivo" else "$shown archivos"
+        val what = when {
+            errors.isEmpty() || passed >= shown -> word
+            passed == 0 -> "No pasó ninguno de $word"
+            passed == 1 -> "Pasó 1 de $word"
+            else -> "Pasaron $passed de $word"
+        }
+        val done = if (move) "Movido" else "Copiado"
         return OpResult(
-            title = if (move) "Movido" else "Copiado",
+            title = when {
+                !unfinished -> done
+                passed == 0 -> if (move) "No se movió nada" else "No se copió nada"
+                else -> "$done a medias"
+            },
             detail = buildString {
-                append("$what (${formatSize(doneBytes)})")
+                append(what)
+                if (passed > 0) append(" (${formatSize(doneBytes - lostBytes)})")
                 when {
-                    !verify -> Unit
+                    !verify || passed == 0 -> Unit
                     sizeOnlyChecks > 0 && sizeOnlyChecks == count ->
                         append(", comprobado por tamaño (en red no se vuelve a descargar)")
                     sizeOnlyChecks > 0 -> append(", verificado (parte solo por tamaño)")
@@ -252,6 +270,15 @@ class FileOperations(
         val map = HashMap<String, FileItem>()
         runCatching { to.list(dir) }.getOrDefault(emptyList()).forEach { map[it.name] = it }
         return map
+    }
+
+    /** Un archivo que se intentó y no pasó: la barra sigue, pero no cuenta para la velocidad ni para el resumen. */
+    private fun lost(item: FileItem) {
+        doneBytes += item.size
+        skippedBytes += item.size
+        lostBytes += item.size
+        doneFiles++
+        lostFiles++
     }
 
     private fun failed(text: String): Boolean {
@@ -398,8 +425,7 @@ class FileOperations(
                 // No se borra nada: lo que haya quedado a medias se arregla repitiendo, que solo manda lo que falte.
                 stopIfGone(from, to, item)
                 failed("${item.name}: ${e.message ?: e.javaClass.simpleName}")
-                doneBytes += item.size
-                doneFiles++
+                lost(item)
                 return false
             }
             if (stats != null) {
@@ -418,9 +444,15 @@ class FileOperations(
             }
         }
 
+        val skippedBefore = skippedBytes
         val ok = copyFile(from, item, to, destDir, targetName, existing, move, action)
-        doneBytes += item.size
-        doneFiles++
+        if (ok) {
+            doneBytes += item.size
+            doneFiles++
+        } else {
+            skippedBytes = skippedBefore
+            lost(item)
+        }
         emit(action, item.name, force = true)
         return ok
     }

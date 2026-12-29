@@ -32,7 +32,12 @@ class FakeFtpServer(
     private val noRest: Boolean = false,
     /** Simula un servidor que no sabe cambiar nombres. */
     private val noRename: Boolean = false,
+    /** Simula un servidor que solo da los archivos por su nombre, entrando antes a la carpeta. */
+    private val namesOnly: Boolean = false,
 ) {
+    /** Los archivos (por nombre) que el servidor se niega a dar de cualquier forma. */
+    val refused: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
     /** Tras mandar o recibir estos bytes de datos se corta todo, como si apagaran la consola (-1 = nunca). */
     @Volatile var dieAfter = -1L
     /** Igual, pero el servidor alcanza a avisar con un 426. */
@@ -165,6 +170,7 @@ class FakeFtpServer(
                     "RETR" -> {
                         val f = resolve(arg)
                         if (!f.isFile) { reply("550 No existe"); continue }
+                        if ((namesOnly && '/' in arg) || f.name in refused) { rest = 0; reply("550 Invalid argument"); continue }
                         val at = rest
                         rest = 0
                         reply("150 Enviando archivo")
