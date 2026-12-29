@@ -892,17 +892,47 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 
 /* ------------------------------------------------------------------ memoria, hilos, reloj */
 
-/* Memoria física, como la toma el módulo exFAT de xsdk desde su plugin: no depende del juego que esté corriendo. */
+/* Memoria del sistema (V2.4): el 2 es el tipo con que xam pide y suelta la suya. Hasta la V2.3 se pedía con 0, sin
+   decir de quién, y podía salir de la del juego. La del sistema es poca: los bloques grandes, entre todos, no pasan de
+   MEMORY_LIMIT, y cuando no hay más, ftp.c y capture.c ya saben trabajar con búferes más chicos. Lo de 32 KB o
+   menos (sesiones, archivos abiertos, el búfer más chico) no se cuenta: así ocho a la vez siempre pueden trabajar. */
+enum { MEMORY_SYSTEM = 2, MEMORY_SMALL = 32 * 1024, MEMORY_LIMIT = 2 * 1024 * 1024 };
+static uint32_t memory_used;
+static bool memory_warned;
+
+static unsigned system_free_kb(void)
+{
+    static MM_QUERY_STATISTICS_RESULT statistics;  /* fija: sin memset, que un plugin no tiene */
+    statistics.size = sizeof statistics;
+    return NT_SUCCESS(MmQueryStatistics(&statistics)) ? (unsigned)(statistics.system.available_pages * 4) : 0;
+}
+
 void *memory_take(uint32_t bytes)
 {
-    return MmAllocatePhysicalMemoryEx(0, (bytes + PAGE - 1) & ~(uint32_t)(PAGE - 1), PAGE_READWRITE, 0, 0xFFFFFFFF,
-        PAGE);
+    const uint32_t size = (bytes + PAGE - 1) & ~(uint32_t)(PAGE - 1);
+    const bool big = size > MEMORY_SMALL;
+    if (big && __sync_add_and_fetch(&memory_used, size) > MEMORY_LIMIT) {
+        __sync_sub_and_fetch(&memory_used, size);
+        return 0;
+    }
+    void *block = MmAllocatePhysicalMemoryEx(MEMORY_SYSTEM, size, PAGE_READWRITE, 0, 0xFFFFFFFF, PAGE);
+    if (!block) {
+        if (big) __sync_sub_and_fetch(&memory_used, size);
+        if (!memory_warned) {
+            memory_warned = true;
+            xsdk_plugin_log("El sistema no prestó %u KB; le quedan %u KB libres", (unsigned)(size / 1024),
+                system_free_kb());
+        }
+    }
+    return block;
 }
 
 void memory_give(void *block, uint32_t bytes)
 {
-    (void)bytes;
-    if (block) MmFreePhysicalMemory(0, block);
+    if (!block) return;
+    const uint32_t size = (bytes + PAGE - 1) & ~(uint32_t)(PAGE - 1);
+    MmFreePhysicalMemory(MEMORY_SYSTEM, block);
+    if (size > MEMORY_SMALL) __sync_sub_and_fetch(&memory_used, size);
 }
 
 typedef struct {
@@ -953,10 +983,13 @@ struct Lock {
     RTL_CRITICAL_SECTION section;
 };
 
+/* Los dos candados (sesiones y capturas) viven en el plugin: así nunca faltan. */
 Lock *lock_new(void)
 {
-    Lock *lock = memory_take(sizeof *lock);
-    if (lock) RtlInitializeCriticalSection(&lock->section);
+    static Lock locks[2];
+    static unsigned used;
+    Lock *lock = &locks[used++];
+    RtlInitializeCriticalSection(&lock->section);
     return lock;
 }
 
@@ -1042,7 +1075,9 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V2.3: configuracion de %s" : "FTP 360 V2.3: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V2.4: configuracion de %s" : "FTP 360 V2.4: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
+    xsdk_plugin_log("Memoria del sistema libre: %u KB; el FTP usa máximo %u KB", system_free_kb(),
+        (unsigned)(MEMORY_LIMIT / 1024));
     ftp_serve();
 }

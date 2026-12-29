@@ -284,6 +284,8 @@ bool fs_free_space(unsigned d, uint64_t *bytes)
 /* FTP_MEMORIA_MAX=bytes: niega los bloques más grandes, como una consola con un juego pesado (pruebas de V1.6). */
 /* Pruebas: FTP_MEMORIA_MAX es el bloque más grande que se presta; FTP_MEMORIA_TOTAL, cuánto puede haber prestado
    a la vez (como una consola con un juego pesado). */
+/* FTP_PRUEBA_TOPE=1: como la consola desde la V2.4, lo de 32 KB o menos no cuenta para FTP_MEMORIA_TOTAL. */
+static uint32_t spared(void) { return getenv("FTP_PRUEBA_TOPE") ? 32 * 1024 : 0; }
 static uint64_t lent;
 static pthread_mutex_t lent_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -291,9 +293,10 @@ void *memory_take(uint32_t n)
 {
     const char *limit = getenv("FTP_MEMORIA_MAX"), *total = getenv("FTP_MEMORIA_TOTAL");
     if (limit && n > strtoul(limit, 0, 10)) return 0;
+    if (n <= spared()) total = 0;
     pthread_mutex_lock(&lent_lock);
     bool room = !total || lent + n <= strtoull(total, 0, 10);
-    if (room) lent += n;
+    if (room && n > spared()) lent += n;
     pthread_mutex_unlock(&lent_lock);
     return room ? malloc(n) : 0;
 }
@@ -301,7 +304,7 @@ void *memory_take(uint32_t n)
 void memory_give(void *b, uint32_t n)
 {
     pthread_mutex_lock(&lent_lock);
-    lent -= n;
+    if (n > spared()) lent -= n;
     pthread_mutex_unlock(&lent_lock);
     free(b);
 }

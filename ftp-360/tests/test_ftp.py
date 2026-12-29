@@ -285,6 +285,41 @@ def main():
         server.terminate()
         server.wait()
 
+    # V2.4: en la consola los bloques grandes no pasan de 2 MB entre todos. Ocho a la vez (el máximo) deben poder bajar.
+    server = subprocess.Popen([SERVER, root, ini],
+                              env=dict(os.environ, FTP_PRUEBA_TOPE='1', FTP_MEMORIA_TOTAL=str(2 << 20)))
+    try:
+        wait_port(PORT)
+        gate, eight = threading.Barrier(8), []
+
+        def together():
+            g = login()
+            conn = None
+            try:
+                gate.wait(20)
+                conn = g.transfercmd('RETR /Hdd1/grande.bin')
+                gate.wait(20)   # las ocho bajadas abiertas al mismo tiempo, con sus búferes tomados
+                got = hashlib.md5()
+                while piece := conn.recv(1 << 20):
+                    got.update(piece)
+                eight.append(got.hexdigest() == digest)
+            except Exception as error:
+                gate.abort()
+                eight.append(str(error))
+            finally:
+                if conn:
+                    conn.close()
+
+        threads = [threading.Thread(target=together) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        check('8 a la vez con el tope de memoria de la consola', eight == [True] * 8)
+    finally:
+        server.terminate()
+        server.wait()
+
     # V1.6: la consola sin memoria para bloques grandes (juego pesado): el JPG se arma por franjas y tiene que salir.
     server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, FTP_MEMORIA_MAX=str(256 * 1024)))
     try:

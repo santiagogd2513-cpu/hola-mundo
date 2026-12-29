@@ -5,9 +5,9 @@ los juegos.
 
 ## Instalar
 
-1. Copia `FTP360-V2.3.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
+1. Copia `FTP360-V2.4.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
 2. Edita `ftp.ini`: pon tu usuario y contraseña.
-3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.3.xex`.
+3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.4.xex`.
 4. Reinicia la consola. Conéctate con tu cliente FTP a la IP de la consola, puerto 25565, modo pasivo.
 
 **No abras el puerto 25565 en el router**: es solo para tu red de la casa.
@@ -23,6 +23,14 @@ flash no se muestra.
 Órdenes: USER, PASS, LIST (acepta `-la`), NLST, MLSD, MLST, SIZE, MDTM, RETR, STOR, APPE, REST (reanudar en ambos
 sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0, V2.2 y V2.3).
 Hasta 8 conexiones a la vez.
+
+## V2.4: memoria del sistema
+
+El plugin pedía su memoria con el tipo 0 de `MmAllocatePhysicalMemoryEx`, sin decir de quién era: podía salir de la
+del juego. Ahora la pide y la suelta con el tipo 2, el que usa `xam` para la suya. Como la del sistema es poca, los
+bloques de más de 32 KB no pasan de 2 MB entre todas las conexiones; de ahí en adelante se trabaja con búferes de
+32 KB. Las capturas guardan en memoria las franjas que quepan y leen el resto de la tele con el juego detenido. Al
+arrancar, `ftp.log` dice cuánta memoria del sistema quedaba libre. Falta probarlo en la consola.
 
 ## V2.3: subir por varios carriles
 
