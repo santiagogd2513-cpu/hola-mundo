@@ -40,6 +40,21 @@ internal object StfsLayout {
         return p
     }
 
+    // Las partidas y los perfiles llevan cada tabla dos veces seguidas: la consola escribe en una y deja la otra como
+    // estaba, y un bit de la tabla de arriba (o de la cabecera) dice cuál vale. Comprobado con una partida de GTA V de
+    // 69 bloques; de ahí para arriba es el mismo reparto con un hueco de dos por tabla.
+
+    fun blockPosDouble(n: Int): Long {
+        var p = n.toLong() + ((n + PER_L0) / PER_L0) * 2L
+        if (n >= PER_L0) p += ((n + PER_L1) / PER_L1) * 2L
+        if (n >= PER_L1) p += 2
+        return p
+    }
+
+    fun l0PosDouble(g: Int): Long = blockPosDouble(g * PER_L0) - 2
+
+    fun l1PosDouble(k: Int): Long = if (k == 0) PER_L0 + 2L else l0PosDouble(k * PER_L0) - 2
+
     /** Tabla de nivel 0 del grupo [g]: justo antes de su primer bloque de datos. */
     fun l0Pos(g: Int): Long = blockPos(g * PER_L0) - 1
 
@@ -99,26 +114,44 @@ class StfsPackage private constructor(
     /** 0 = tablas de un bloque (los LIVE y PIRS); 1 = tablas dobles (partidas de consola). */
     private val shift: Int = if (blockSeparation and 1 == 1) 0 else 1
 
+    /** true en las partidas y los perfiles, que la consola puede modificar. */
+    val doubleTables: Boolean get() = shift != 0
+
+    /** De qué perfil es: el dueño que la consola mira al cargar una partida. */
+    val profileId: String = header.copyOfRange(0x371, 0x379).joinToString("") { "%02X".format(it.toInt() and 0xFF) }
+
     private val l0Cache = HashMap<Int, ByteArray>()
 
     val entries: List<StfsEntry>
 
     init {
-        if (shift != 0) {
-            throw UserError(
-                "Este paquete es de los que la consola puede modificar (partidas, perfiles) y " +
-                    "usa un reparto de bloques que BD Files todavía no sabe leer.",
-            )
+        if (doubleTables && totalBlocks > StfsLayout.PER_L1) {
+            throw UserError("Este paquete es de los que la consola puede modificar y es demasiado grande para BD Files.")
         }
         entries = readFileTable()
     }
 
     // ------------------------------------------------------------ posiciones
 
-    internal fun blockPos(n: Int): Long = StfsLayout.blockPos(n)
+    internal fun blockPos(n: Int): Long = if (doubleTables) StfsLayout.blockPosDouble(n) else StfsLayout.blockPos(n)
 
-    /** Posición de la tabla de nivel 0 del grupo [g]. */
-    internal fun l0Pos(g: Int): Long = StfsLayout.l0Pos(g)
+    /** La copia de la tabla superior que vale (solo con tablas dobles). */
+    private val rootCopy: Int get() = (blockSeparation shr 1) and 1
+
+    /** Posición de la tabla de nivel 0 del grupo [g]; con tablas dobles, la de la copia que vale. */
+    internal fun l0Pos(g: Int): Long {
+        if (!doubleTables) return StfsLayout.l0Pos(g)
+        val copy = if (StfsLayout.groups(totalBlocks) == 1) rootCopy
+        else (readAt(topPos(), BLOCK)[g * 24 + 20].toInt() shr 6) and 1
+        return StfsLayout.l0PosDouble(g) + copy
+    }
+
+    /** Posición de la tabla de arriba del todo, con hasta 28 900 bloques (todas las partidas). */
+    internal fun topPos(): Long = when {
+        !doubleTables -> if (StfsLayout.groups(totalBlocks) == 1) 0L else StfsLayout.l1Pos(0)
+        StfsLayout.groups(totalBlocks) == 1 -> rootCopy.toLong()
+        else -> StfsLayout.l1PosDouble(0) + rootCopy
+    }
 
     private fun readAt(pos: Long, len: Int): ByteArray {
         val b = ByteArray(len)
@@ -255,6 +288,8 @@ class StfsPackage private constructor(
             if (isCancelled()) throw CancelledException()
             val t = l0Table(n / 170)
             val expect = t.copyOfRange((n % 170) * 24, (n % 170) * 24 + 20)
+            // En una partida quedan bloques libres, con lo que hubiera antes: no tienen huella que comparar.
+            if (doubleTables && t[(n % 170) * 24 + 20].toInt() and 0x80 == 0) continue
             if (!sha.digest(readBlock(n)).contentEquals(expect)) {
                 bad++
                 if (bad <= 20) errors.add("El bloque $n está dañado (su huella no coincide)")
@@ -266,9 +301,9 @@ class StfsPackage private constructor(
         val l1Count = StfsLayout.l1Count(totalBlocks)
         val topTable: ByteArray
         if (groups == 1) {
-            topTable = readAt(0, BLOCK)
+            topTable = readAt(topPos(), BLOCK)
         } else {
-            val l1s = (0 until l1Count).map { k -> readAt(StfsLayout.l1Pos(k), BLOCK) }
+            val l1s = (0 until l1Count).map { k -> readAt(if (doubleTables) topPos() else StfsLayout.l1Pos(k), BLOCK) }
             for (k in 0 until l1Count) {
                 for (g in k * 170 until minOf(groups, (k + 1) * 170)) {
                     val j = g - k * 170
@@ -314,7 +349,33 @@ class StfsPackage private constructor(
     }
 
     /** true si se puede volver a escribir este paquete (hasta unos 19 GB). */
-    val canRewrite: Boolean get() = totalBlocks <= StfsLayout.MAX_BLOCKS
+    val canRewrite: Boolean get() = !doubleTables && totalBlocks <= StfsLayout.MAX_BLOCKS
+
+    /**
+     * El paquete entero con el archivo [e] cambiado por [content], que tiene que medir lo mismo, y si se da [owner],
+     * a nombre de otro perfil (16 letras y números). No mueve ningún bloque: escribe encima y rehace las huellas.
+     * La firma de la consola se deja la que había; solo la consola puede hacer una nueva.
+     */
+    internal fun patched(e: StfsEntry, content: ByteArray, owner: String? = null): ByteArray {
+        if (content.size.toLong() != e.size) throw UserError("Lo nuevo no mide lo mismo que lo de antes")
+        val out = file.readBytes()
+        val sha = MessageDigest.getInstance("SHA-1")
+        fun at(pos: Long) = (dataStart + pos * BLOCK).toInt()
+        fun hashOf(pos: Long): ByteArray { sha.update(out, at(pos), BLOCK); return sha.digest() }
+        val touched = sortedSetOf<Int>()
+        blocksOf(e).toList().forEachIndexed { i, n ->
+            val from = i * BLOCK
+            content.copyInto(out, at(blockPos(n)), from, minOf(from + BLOCK, content.size))
+            hashOf(blockPos(n)).copyInto(out, at(l0Pos(n / 170)) + (n % 170) * 24)
+            touched.add(n / 170)
+        }
+        if (StfsLayout.groups(totalBlocks) > 1) for (g in touched) hashOf(l0Pos(g)).copyInto(out, at(topPos()) + g * 24)
+        hashOf(topPos()).copyInto(out, 0x381)
+        owner?.let { id -> for (i in 0 until 8) out[0x371 + i] = id.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        sha.update(out, 0x344, dataStart.toInt() - 0x344)
+        sha.digest().copyInto(out, 0x32C)
+        return out
+    }
 
     override fun close() {
         runCatching { raf.close() }
@@ -789,6 +850,7 @@ object StfsOps {
         report: (OpProgress) -> Unit = {},
         isCancelled: () -> Boolean = { false },
         replaced: Map<String, File> = emptyMap(),
+        inPlace: Boolean = false,
         change: (StfsPackage, File) -> OpResult,
     ): Pair<OpResult, File?> {
         val newFile = File(file.parentFile, file.name + ".nuevo")
@@ -799,7 +861,10 @@ object StfsOps {
         val damaged: List<String>
         val result = try {
             val r = StfsPackage.open(file).use { pkg ->
-                if (!pkg.canRewrite) throw UserError("Este paquete es demasiado grande para volver a escribirlo (más de 19 GB).")
+                if (!pkg.canRewrite && !inPlace) throw UserError(
+                    if (pkg.doubleTables) "En una partida o un perfil BD Files todavía no cambia archivos sueltos. Las de GTA V se cambian con «Editar partida»."
+                    else "Este paquete es demasiado grande para volver a escribirlo (más de 19 GB).",
+                )
                 damaged = pkg.damagedEntries(step("Revisando el paquete de antes"), isCancelled).map { it.path }.filter { it !in replaced }
                 change(pkg, newFile)
             }
@@ -880,6 +945,38 @@ object StfsOps {
                 "El paquete anterior quedó guardado ${backup?.let { Backups.describe(it) }}.",
             result.errors,
         )
+    }
+
+    /**
+     * Guarda una partida de GTA V cambiada. Antes de tocar la de verdad, la nueva se abre y se lee entera, y la de
+     * antes queda en la carpeta de copias.
+     */
+    fun saveGame(file: File, key: ByteArray, money: List<Long>, maxSkills: List<Boolean>, owner: String?): OpResult {
+        val (_, backup) = swapIn(file, backupOnce = false, inPlace = true) { pkg, newFile ->
+            val e = GtaSave.entryOf(pkg)
+            val save = GtaSave.open(pkg.openRead(e).use { it.readBytes() }, key)
+            for (who in 0 until GtaSave.PEOPLE.size) {
+                save.setMoney(who, money[who])
+                if (maxSkills[who]) save.maxSkills(who)
+            }
+            newFile.writeBytes(pkg.patched(e, save.toBytes(), owner))
+            StfsPackage.open(newFile).use { after ->
+                val back = GtaSave.open(after.openRead(GtaSave.entryOf(after)).use { it.readBytes() }, key)
+                val same = GtaSave.PEOPLE.indices.all { back.money(it) == money[it] && (!maxSkills[it] || back.skills(it).all { s -> s.second == 100 }) }
+                if (!same || (owner != null && after.profileId != owner)) throw UserError("La partida nueva no quedó bien y se descartó. La tuya sigue como estaba.")
+            }
+            OpResult("Partida guardada", "")
+        }
+        return OpResult("Partida guardada", "La de antes quedó guardada ${backup?.let { Backups.describe(it) }}.")
+    }
+
+    /** Vuelve a poner la copia [copy] en lugar de [file]. La que hay ahora también se guarda. */
+    fun restore(file: File, copy: File): OpResult {
+        val (_, backup) = swapIn(file, backupOnce = false, inPlace = true) { _, newFile ->
+            copy.copyTo(newFile, overwrite = true)
+            OpResult("Listo", "")
+        }
+        return OpResult("Partida devuelta", "La que había quedó guardada ${backup?.let { Backups.describe(it) }}.")
     }
 
     /** Quita un archivo o carpeta del paquete. */

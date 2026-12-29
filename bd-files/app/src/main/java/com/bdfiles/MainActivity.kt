@@ -285,6 +285,7 @@ private fun AppRoot(vm: AppViewModel) {
             vm.archiveMenu != null -> vm.archiveMenu = null
             vm.multiExtract != null -> vm.multiExtract = null
             vm.stfsMenu != null -> vm.stfsMenu = null
+            vm.saveEditor != null -> vm.saveEditor = null
             vm.bigFileMenu != null -> vm.bigFileMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
@@ -428,6 +429,16 @@ private fun AppRoot(vm: AppViewModel) {
             onExtractNewFolder = { vm.extractStfs(item, true) },
             onTest = { vm.testStfs(item) },
             onSplit = { vm.stfsMenu = null; vm.askSplit(item) },
+            onEditSave = { vm.editSave(item) },
+        )
+    }
+
+    vm.saveEditor?.let { s ->
+        com.bdfiles.ui.SaveEditorSheet(
+            s = s,
+            onDismiss = { vm.saveEditor = null },
+            onSave = { money, max, owner -> vm.saveGame(s, money, max, owner) },
+            onRestore = { copy -> vm.askRestoreSave(s, copy) },
         )
     }
 

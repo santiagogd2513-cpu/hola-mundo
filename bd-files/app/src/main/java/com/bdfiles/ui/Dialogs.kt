@@ -583,6 +583,7 @@ fun StfsMenuSheet(
     onExtractNewFolder: () -> Unit,
     onTest: () -> Unit,
     onSplit: () -> Unit,
+    onEditSave: () -> Unit,
 ) {
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = BD.SurfaceCard) {
@@ -608,7 +609,7 @@ fun StfsMenuSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = BD.TextLow,
                     )
-                    if (!info.canRewrite) {
+                    if (!info.canRewrite && !info.isConsoleOwned) {
                         Text(
                             "Es grande: se puede abrir y sacar archivos, pero guardar cambios dentro todavía no.",
                             style = MaterialTheme.typography.bodySmall,
@@ -619,6 +620,7 @@ fun StfsMenuSheet(
             }
             HorizontalDivider(color = BD.Outline)
             if (info != null) {
+                if (info.isGtaSave) SheetAction("💰", "Editar partida", "Dinero, habilidades y a qué perfil pertenece") { onEditSave() }
                 SheetAction(
                     "👁️", "Ver",
                     if (info.canRewrite) "Mirar lo que hay dentro, sacar archivos o cambiar uno" else "Mirar lo que hay dentro y sacar archivos",

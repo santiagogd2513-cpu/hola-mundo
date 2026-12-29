@@ -32,6 +32,7 @@ import com.bdfiles.core.OpResult
 import com.bdfiles.core.ShizukuBridge
 import com.bdfiles.core.SafSource
 import com.bdfiles.core.ShizukuSource
+import com.bdfiles.core.GtaSave
 import com.bdfiles.core.StfsOps
 import com.bdfiles.core.StfsPackage
 import com.bdfiles.core.StorageVolumes
@@ -417,7 +418,22 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** true si la lista de «Ver» es de un paquete de Xbox 360 y no de un comprimido. */
     var archiveIsStfs by mutableStateOf(false)
 
-    class StfsInfo(val game: String, val title: String, val type: String, val blocks: Int, val canRewrite: Boolean, val files: Int)
+    class StfsInfo(val game: String, val title: String, val type: String, val blocks: Int, val canRewrite: Boolean, val files: Int, val isGtaSave: Boolean = false, val isConsoleOwned: Boolean = false)
+
+    /** Una partida de GTA V abierta para editarla, tal como está en el archivo. */
+    class SaveEditor(
+        val item: FileItem,
+        val key: ByteArray,
+        val title: String,
+        val owner: String,
+        /** El perfil que se propone: el de la carpeta donde está la partida o el último que se usó. */
+        val suggestedOwner: String?,
+        val money: List<Long>,
+        val skills: List<List<Pair<String, Int>>>,
+        val copies: List<Pair<File, String>>,
+    )
+
+    var saveEditor by mutableStateOf<SaveEditor?>(null)
 
     /** Archivo pesado sobre el que se ha tocado: enseña ver, dividir, etc. */
     var bigFileMenu by mutableStateOf<FileItem?>(null)
@@ -1863,6 +1879,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         blocks = p.totalBlocks,
                         canRewrite = p.canRewrite,
                         files = p.entries.count { !it.isDir },
+                        isGtaSave = com.bdfiles.core.GtaSave.isSave(p),
+                        isConsoleOwned = p.doubleTables,
                     )
                 }
             }
@@ -1873,6 +1891,77 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    /** Abre la partida y enseña lo que se le puede cambiar. */
+    fun editSave(item: FileItem) {
+        stfsMenu = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val r = runCatching {
+                val file = File(item.path)
+                StfsPackage.open(file).use { p ->
+                    val data = p.openRead(GtaSave.entryOf(p)).use { it.readBytes() }
+                    val key = gtaKey(file, data)
+                    val save = GtaSave.open(data, key)
+                    val fromFolder = Regex("/Content/(E[0-9A-F]{15})/545408A7/", RegexOption.IGNORE_CASE).find(item.path)
+                    SaveEditor(
+                        item = item,
+                        key = key,
+                        title = p.displayName,
+                        owner = p.profileId,
+                        suggestedOwner = fromFolder?.groupValues?.get(1)?.uppercase() ?: prefs.xboxProfile,
+                        money = GtaSave.PEOPLE.indices.map { save.money(it) },
+                        skills = GtaSave.PEOPLE.indices.map { save.skills(it) },
+                        copies = com.bdfiles.core.Backups.of(file).map { f ->
+                            f to runCatching { StfsPackage.open(f).use { it.displayName } }.getOrDefault("No se puede leer")
+                        },
+                    )
+                }
+            }
+            withContext(Dispatchers.Main) {
+                r.onSuccess { saveEditor = it }.onFailure { message = it.message ?: "No se pudo leer la partida." }
+            }
+        }
+    }
+
+    /** La llave de las partidas: la que ya se usó, o un archivo de 32 bytes al lado de la partida, en Descargas o en la raíz. */
+    private fun gtaKey(file: File, data: ByteArray): ByteArray {
+        val saved = File(ctx.filesDir, "llave-partidas-gta.dat")
+        runCatching { saved.readBytes() }.getOrNull()?.takeIf { GtaSave.keyFits(data, it) }?.let { return it }
+        val folders = listOfNotNull(file.parentFile, File(internalRoot, Environment.DIRECTORY_DOWNLOADS), File(internalRoot))
+        val key = GtaSave.findKey(data, folders) ?: throw UserError(
+            "Falta la llave de las partidas. Pon el archivo “llave_partida.dat” en Descargas o al lado de la partida, y vuelve a tocar «Editar partida».",
+        )
+        runCatching { saved.writeBytes(key) }
+        return key
+    }
+
+    fun saveGame(s: SaveEditor, money: List<Long>, maxSkills: List<Boolean>, owner: String?) {
+        saveEditor = null
+        runTask("Guardar “${s.item.name}”") {
+            setProgress(OpProgress("Guardando la partida", s.item.name, indeterminate = true))
+            val r = StfsOps.saveGame(File(s.item.path), s.key, money, maxSkills, owner)
+            if (owner != null) prefs.xboxProfile = owner
+            val id = owner ?: s.owner
+            val where = "\nEn la Xbox va en Content/$id/545408A7/00000001/"
+            withContext(Dispatchers.Main + NonCancellable) { result = OpResult(r.title, r.detail + where, r.errors); reload() }
+        }
+    }
+
+    fun askRestoreSave(s: SaveEditor, copy: File) {
+        confirm = ConfirmRequest(
+            title = "¿Devolver esta copia?",
+            text = "Se pone la copia ${com.bdfiles.core.Backups.versionOf(copy)} en lugar de “${s.item.name}”. La que hay ahora también se guarda.",
+            confirmLabel = "Devolver",
+            onConfirm = {
+                saveEditor = null
+                runTask("Devolver “${s.item.name}”") {
+                    setProgress(OpProgress("Devolviendo la copia", s.item.name, indeterminate = true))
+                    val r = StfsOps.restore(File(s.item.path), copy)
+                    withContext(Dispatchers.Main + NonCancellable) { result = r; reload() }
+                }
+            },
+        )
     }
 
     fun browseStfs(item: FileItem) {
@@ -2400,5 +2489,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val TRASH_DIR = ".BDFiles/Papelera"
+        /** Los perfiles guardados en el disco de la consola: 16 letras y números que empiezan por E. */
+        val PROFILE_ID = Regex("E[0-9A-F]{15}")
     }
 }

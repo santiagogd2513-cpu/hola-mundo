@@ -45,6 +45,10 @@ object Backups {
             if (n == null || !f.isFile) null else n to f
         }.toMap()
 
+    /** Las copias guardadas de [file], la más nueva primero. */
+    fun of(file: File): List<File> =
+        dirFor(file)?.let { versions(it, file.name) }.orEmpty().entries.sortedByDescending { it.key }.map { it.value }
+
     /** El número siguiente al más alto: borrar una copia vieja no hace que otra ocupe su puesto. */
     private fun nextFile(dir: File, name: String): Pair<Int, File> {
         val n = (versions(dir, name).keys.maxOrNull() ?: -1) + 1

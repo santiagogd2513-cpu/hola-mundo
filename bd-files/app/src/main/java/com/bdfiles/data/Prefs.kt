@@ -32,6 +32,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("tabsEnabled", true)
         set(v) = sp.edit().putBoolean("tabsEnabled", v).apply()
 
+    /** El perfil de la Xbox al que se pasó la última partida, para no volver a escribirlo. */
+    var xboxProfile: String?
+        get() = sp.getString("xboxProfile", null)
+        set(v) = sp.edit().putString("xboxProfile", v).apply()
+
     var maxTabs: Int
         get() = sp.getInt("maxTabs", MAX_TABS_LIMIT).coerceIn(2, MAX_TABS_LIMIT)
         set(v) = sp.edit().putInt("maxTabs", v.coerceIn(2, MAX_TABS_LIMIT)).apply()
