@@ -40,6 +40,16 @@
 #ifndef FUEL_PTR
 #define FUEL_PTR(pointer) ((uint32_t)(uintptr_t)(pointer))  // en la consola los punteros son de 32 bits
 #endif
+/* Scripts de la TU2 (los plugins no definen nada de esto y quedan igual):
+ *   FUEL_MORE_PUMPS   otros modelos de surtidor, cada uno con su coma
+ *   FUEL_HOSE         se agarra la manguera y se lleva en la mano hasta el carro: fuel_hose_tick(time, press) manda mientras se lleva
+ *                     (falso: este cuadro no carga) y fuel_hose_end() la recoge */
+#ifndef FUEL_MORE_PUMPS
+#define FUEL_MORE_PUMPS
+#endif
+#ifndef FUEL_CAR_M            // el carro, a menos de esto de quien está en el surtidor (metros)
+#define FUEL_CAR_M 8
+#endif
 
 /* Natives de GTA V TU0 (dirección y firma FNV-1a de sus primeros 32 bytes). */
 #define FUEL_NATIVES(X) \
@@ -125,6 +135,7 @@ static struct {
 static const uint32_t fuel_pump_models[] = {
     0x4FD621BC, 0x64FF4C0E, 0x7339E883, 0x885C12C7,  // prop_gas_pump_1a, 1b, 1c, 1d
     0xE40106F5, 0xF62C2B4B, 0xE469F8B3,              // prop_gas_pump_old2, old3, prop_vintage_pump
+    FUEL_MORE_PUMPS
 };
 enum { FUEL_NOZZLE = 0x8C820201 };  // prop_cs_fuel_nozle
 static const char fuel_dict[] = "timetable@gardener@filling_can", fuel_clip[] = "gar_ig_5_filling_can";
@@ -396,12 +407,12 @@ FUEL_FN bool fuel_near(uint32_t a, uint32_t b, int32_t limit)
     return true;
 }
 
-/* Surtidor a menos de 3 m del personaje y su último vehículo (de gasolina o diésel) a menos de 8 m. */
+/* Surtidor a menos de 3 m del personaje y su último vehículo (de gasolina o diésel) a menos de FUEL_CAR_M. */
 FUEL_FN void fuel_search(uint32_t ped)
 {
     fuel.near_car = fuel.near_pump = 0;
     uint32_t car = CALL(FN_VEHICLE_IN, ped, 1);
-    if (!car || !CALL(FN_EXISTS, car) || !fuel_near(ped, car, 8 * 16)) return;
+    if (!car || !CALL(FN_EXISTS, car) || !fuel_near(ped, car, FUEL_CAR_M * 16)) return;
     unsigned factor;
     enum FuelKind kind = fuel_kind(car, &factor);
     if (kind != FUEL_PETROL && kind != FUEL_DIESEL) return;  // barcos, helicópteros y aviones: fase 3
@@ -454,6 +465,11 @@ FUEL_FN void fuel_prompt(uint32_t car, uint32_t ped)
     fuel_help(text, false);
 }
 
+#ifdef FUEL_HOSE
+static bool fuel_hose_tick(uint32_t time, bool press);
+static void fuel_hose_end(void);
+#endif
+
 FUEL_FN void fuel_finish(const char *reason)
 {
     if (fuel.stage == FUEL_IDLE) return;
@@ -463,6 +479,9 @@ FUEL_FN void fuel_finish(const char *reason)
         if (CALL(FN_EXISTS, fuel.nozzle)) CALL(FN_DELETE_OBJECT, FUEL_PTR(&fuel.nozzle));
         fuel.nozzle = 0;
     }
+#ifdef FUEL_HOSE
+    fuel_hose_end();
+#endif
     CALL(FN_RELEASE_DICT, FUEL_PTR(fuel_dict));
     CALL(FN_RELEASE_MODEL, FUEL_NOZZLE);
     char text[120];
@@ -518,7 +537,9 @@ FUEL_FN void fuel_begin(uint32_t time, uint32_t ped, uint32_t car)
     CALL(FN_ENGINE_ON, car, 0, 1);
     CALL(FN_REQUEST_DICT, FUEL_PTR(fuel_dict));
     CALL(FN_REQUEST_MODEL, FUEL_NOZZLE);
+#ifndef FUEL_HOSE
     CALL(FN_FACE, ped, car, 1000);
+#endif
     FUEL_LOG("gasolina: empieza la carga (auto %08X, dinero %d)", (unsigned)car, (int)fuel.cash);
 }
 
@@ -557,10 +578,14 @@ FUEL_FN void fuel_refuel_step(uint32_t time, bool press)
     }
     CALL(FN_DISABLE_CONTROL, 0, FUEL_CONTEXT_CONTROL, 1);
     CALL(FN_ENGINE_ON, car, 0, 1);
+#ifdef FUEL_HOSE
+    if (!fuel_hose_tick(time, press)) return;
+#else
     if (fuel.stage == FUEL_LOADING) {
         fuel_start_motion(time);
         return;
     }
+#endif
     uint32_t at[3] = {0};
     fuel_position(ped, at);
     int32_t dx = fuel_fixed(at[0]) - fuel.start[0], dy = fuel_fixed(at[1]) - fuel.start[1];

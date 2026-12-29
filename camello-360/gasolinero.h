@@ -20,6 +20,10 @@
 GAS_NATIVES(GAS_ADDRESS)
 #undef GAS_ADDRESS
 
+#ifndef GAS_CAR_TEXT
+#define GAS_CAR_TEXT "8"  // FUEL_CAR_M, en letras
+#endif
+
 enum GasKind { GK_CAR, GK_MOTO, GK_BIG, GK_SLOW };  // BIG y SLOW: diésel; SLOW: maquinaria (llega despacio)
 
 typedef struct { uint32_t model; uint16_t weight; uint8_t kind, driver; } GasCar;
@@ -396,7 +400,7 @@ static void gas_start(uint32_t time, uint32_t pump)
     CALL(FN_REQUEST_DICT, FUEL_PTR(fuel_dict));
     CALL(FN_REQUEST_MODEL, FUEL_NOZZLE);
     gas.anim_asked = true;
-    job_notice(time, "Turno de gasolinero: vienen 8 clientes a este surtidor. Deja tu carro a más de 8 m.");
+    job_notice(time, "Turno de gasolinero: vienen 8 clientes a este surtidor. Deja tu carro a más de " GAS_CAR_TEXT " m.");
 }
 
 /* trigger: RT (0 a 255). active: sin menús abiertos. */
@@ -428,7 +432,7 @@ static void gas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
         if (job.active || pas.step != PS_IDLE || fuel.stage != FUEL_IDLE || mech.near_car || mech.menu) return;
         const uint32_t pump = gas_find_pump(ped);
         if (!pump) return;
-        if (fuel.near_car) { job_notice(time, "Para trabajar de gasolinero, deja tu carro a más de 8 m del surtidor."); return; }
+        if (fuel.near_car) { job_notice(time, "Para trabajar de gasolinero, deja tu carro a más de " GAS_CAR_TEXT " m del surtidor."); return; }
         gas_start(time, pump);
         return;
     }

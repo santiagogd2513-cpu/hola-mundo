@@ -7,7 +7,8 @@
  * mano junto a un surtidor, cruceta derecha (cobra según lo que falte, $50 el bidón entero).
  *
  * Quien incluye esto puede definir BIDON_CAR(ped) (a cuál vehículo se le echa) y con eso el bidón sirve para cualquier vehículo con motor
- * y cualquier combustible, y avisa al acercarse. BIDON_EMPTY: lo que dice cuando está vacío. El plugin no los define: queda como siempre.
+ * y cualquier combustible, y avisa al acercarse. BIDON_EMPTY: lo que dice cuando está vacío. BIDON_POUR(time, ped, car, ammo): se lo echa él
+ * al carro (el juego solo sabe regarlo en el piso) y devuelve verdadero mientras lo hace. El plugin no los define: queda como siempre.
  */
 
 #define BIDON_NATIVES(X) \
@@ -141,6 +142,10 @@ static void bidon_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t press
         }
         return;
     }
+
+#ifdef BIDON_POUR
+    if (BIDON_POUR(time, ped, good_car ? last : 0, ammo)) return;
+#endif
 
     // Rellenarlo en la gasolinera (si la manguera del carro no está ofreciendo la cruceta).
     if (fuel.prompting) return;
