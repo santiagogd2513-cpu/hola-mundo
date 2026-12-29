@@ -1,5 +1,17 @@
 # Aether 360
 
+**Novedades de la V2.22: fuera del GTA V, Aether duerme.** La consola se congelaba en cualquier juego y hasta quieta en el
+dashboard con Aether puesto, y sin él no. La causa exacta no está probada; se quitó lo que Aether hacía fuera del GTA V y lo que
+podía dejarlo trabado (`watch.h`):
+
+- En otros títulos solo mira si cambió el juego (dos lecturas de memoria cada 2 s) y pregunta cuál es una vez, y de nuevo cada
+  minuto. Antes buscaba dos funciones de xam y leía la cabecera del título cada 2 s, sin parar.
+- El archivo del garaje solo se abre con el GTA V corriendo, y si no se puede se deja de insistir a los 5 intentos.
+- El candado del juego se pide solo si está libre; antes el hilo del plugin esperaba lo que hiciera falta, aunque el juego se
+  estuviera cerrando.
+
+El menú y sus funciones no cambian. Sin probar en la consola.
+
 **Novedades de la V2.19: todos los colores del juego.** En «Aparecer vehículo», **Y** sobre un vehículo abre la lista de
 todas las pinturas (metalizadas, clásicas, mates, metales, cromo, gastadas, utilitarias y sueltas: 231 filas, los 157
 colores del juego). El de la vista previa se va pintando al recorrerla. **Izq/der** salta de grupo, **LB/RB** elige qué se

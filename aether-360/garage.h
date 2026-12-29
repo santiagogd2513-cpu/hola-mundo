@@ -31,6 +31,8 @@ static struct {
 
 static uint32_t garage_dirty;  // lo pone el juego, lo limpia el hilo del plugin al escribir
 static bool garage_loaded;
+enum { GARAGE_TRIES = 5 };
+static unsigned garage_load_tries, garage_save_tries;  // V2.22: antes se insistía sin parar
 static const char *garage_status;
 
 static const uint8_t jump_heights[] = {0, 2, 5, 10, 20};
@@ -234,20 +236,25 @@ static void garage_save(void)
     for (unsigned i = 0; i < sizeof garage; ++i) buffer[i] = ((const uint8_t *)&garage)[i];
     HANDLE handle;
     if (!NT_SUCCESS(garage_open(&handle, GENERIC_WRITE, FILE_OVERWRITE_IF))) {
-        __atomic_store_n(&garage_dirty, 1, __ATOMIC_RELEASE);  // se reintenta en la siguiente vuelta
+        if (++garage_save_tries < GARAGE_TRIES)
+            __atomic_store_n(&garage_dirty, 1, __ATOMIC_RELEASE);  // se reintenta en la siguiente vuelta
+        else
+            garage_save_tries = 0;  // hasta el próximo cambio
         return;
     }
+    garage_save_tries = 0;
     IO_STATUS_BLOCK io;
     uint64_t offset = 0;
     NtWriteFile(handle, 0, 0, 0, &io, buffer, sizeof buffer, &offset);
     NtClose(handle);
 }
 
-/* Cada vuelta del hilo del plugin (cada 2 s): carga al principio y guarda si algo cambió. */
+/* Cada vuelta (2 s) con el GTA V corriendo, y al salir de él: carga al principio y guarda si algo cambió. */
 static void garage_thread_tick(HANDLE module)
 {
     if (!garage_path[0]) garage_locate(module);
-    if (!garage_loaded) {
+    if (!garage_loaded && garage_load_tries < GARAGE_TRIES) {
+        ++garage_load_tries;
         garage_loaded = garage_load();
         if (garage_loaded) xsdk_plugin_log("Aether: garaje en %s.", garage_path);
     }

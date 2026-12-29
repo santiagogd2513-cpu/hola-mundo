@@ -14,6 +14,7 @@ enum {
 #define SCRIPT_THREADS UINT32_C(0x83C5D050)
 #define PROGRAM_REGISTRY UINT32_C(0x83C5CB98)
 #define PROGRAM_LOCK UINT32_C(0x83C5CB78)
+// Las dos van directo a RtlEnterCriticalSection y RtlLeaveCriticalSection del kernel.
 #define GAME_LOCK_ENTER UINT32_C(0x823C04D8)
 #define GAME_LOCK_LEAVE UINT32_C(0x823C0578)
 #define MAIN_PERSISTENT UINT32_C(0x5700179C)
@@ -48,7 +49,7 @@ _Static_assert(sizeof(uintptr_t) == 4, "Xbox 360 pointers");
 static unsigned char callback_busy;
 static uint32_t callback_count;
 static uint32_t title_generation, last_generation;
-static const uint16_t boot_text[] = u"Aether 360 V2.20 | X + derecha (4 s) para abrir";
+static const uint16_t boot_text[] = u"Aether 360 V2.22 | X + derecha (4 s) para abrir";
 
 static void *xam_export(unsigned ordinal)
 {
@@ -123,6 +124,7 @@ static uint32_t menu_native(uint32_t entry, const uint32_t *args, unsigned count
     sizeof((uint32_t[]){__VA_ARGS__}) / sizeof(uint32_t))
 
 #include "menu.h"
+#include "watch.h"
 
 static void dispatch(NativeContext *ctx, uint32_t original)
 {
@@ -224,6 +226,21 @@ static uint32_t *thread_view(uint32_t address)
 
 typedef void (*GameLock)(void *);
 
+/* V2.22: el candado del juego, solo si está libre. Antes se esperaba lo que hiciera falta: si el juego se cerraba teniéndolo, el
+   hilo del plugin (que es del sistema y sigue vivo) se quedaba esperando en una memoria que ya no era del juego. */
+static bool take_game_lock(void *lock)
+{
+    const int64_t pause = -10000;
+    const HANDLE title = *XexExecutableModuleHandle;
+    for (unsigned tries = 0; tries < 20; ++tries) {
+        if (*XexExecutableModuleHandle != title || !title || !mapped(lock, sizeof(RTL_CRITICAL_SECTION))) return false;
+        if (!*(const volatile uint64_t *)lock) return true;  // sin preparar: el juego tampoco lo usa, y al soltarlo se da cuenta
+        if (RtlTryEnterCriticalSection(lock)) return true;
+        (void)KeDelayExecutionThread(KERNEL_MODE, 0, &pause);
+    }
+    return false;
+}
+
 static BindStatus bind_callback(uint32_t *detail, uint32_t *script, unsigned *new_bindings)
 {
     const volatile ScriptThreadTable *table = (const volatile ScriptThreadTable *)(uintptr_t)SCRIPT_THREADS;
@@ -240,7 +257,7 @@ static BindStatus bind_callback(uint32_t *detail, uint32_t *script, unsigned *ne
     if (!mapped(registry, sizeof(*registry)) || !mapped(lock, sizeof(uint64_t))) {
         return BIND_WAIT_REGISTRY;
     }
-    ((GameLock)(uintptr_t)GAME_LOCK_ENTER)(lock);
+    if (!take_game_lock(lock)) return BIND_RETRY;  // en la siguiente vuelta
 
     BindStatus status = BIND_WAIT_SCRIPT;
     unsigned newly_bound = 0;
@@ -328,7 +345,7 @@ static const char *bind_status_text(BindStatus status)
     case BIND_WAIT_NATIVES: return "programas activos sin tabla de funciones preparada";
     case BIND_NO_SUPPORTED_NATIVE: return "scripts activos sin funcion compatible (funciones)";
     case BIND_NOT_WRITABLE: return "tabla de funciones no escribible (proteccion)";
-    case BIND_RETRY: return "la funcion cambio durante la conexion (direccion)";
+    case BIND_RETRY: return "candado ocupado o la funcion cambio durante la conexion (direccion)";
     case BIND_OK: return "callback de modo historia instalado (funcion)";
     }
     return "estado desconocido";
@@ -343,8 +360,23 @@ static bool matching_title(TitleId current_title, ExecutionId execution)
            info->disc_number == 2 && info->version == GTA_VERSION && info->base_version == GTA_VERSION;
 }
 
+/* El título que está corriendo: su módulo y su tamaño. false: no hay ninguno. */
+static bool running_title(uint32_t *handle, uint32_t *size)
+{
+    const HANDLE title = *XexExecutableModuleHandle;
+    const LDR_DATA_TABLE_ENTRY *entry = (const LDR_DATA_TABLE_ENTRY *)(uintptr_t)title;
+    *handle = *size = 0;
+    if (!title || !mapped(entry, sizeof(*entry))) return false;
+    *handle = (uint32_t)title;
+    *size = entry->full_image_size;
+    return true;
+}
+
 void plugin_main(HANDLE module)
 {
+    TitleWatch watch = {0};
+    TitleId current_title = NULL;
+    ExecutionId execution = NULL;
     unsigned boot_polls = 0;
     bool boot_queued = false;
     const int64_t interval = -20000000;
@@ -357,15 +389,22 @@ void plugin_main(HANDLE module)
     bool title_wait_logged = false;
     for (;;) {
         (void)KeDelayExecutionThread(KERNEL_MODE, 0, &interval);
-        garage_thread_tick(module);  // V2.12: lee y guarda Aether-garaje.bin
         if (!boot_queued && boot_polls < 15 && ++boot_polls >= 8) {
             boot_queued = queue_boot_notification();
             if (boot_queued) xsdk_plugin_log("Aether 1.0: aviso de arranque en cola.");
         }
-        TitleId current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);
-        ExecutionId execution = (ExecutionId)xam_export(XAM_EXECUTION_ID);
-        if (!current_title || !execution || current_title() != LSZ_GTA5_TITLE_ID) {
-            if (attached) (void)__atomic_add_fetch(&title_generation, 1, __ATOMIC_RELEASE);
+        uint32_t title_handle, title_size;
+        (void)running_title(&title_handle, &title_size);
+        if (watch_step(&watch, title_handle, title_size) == WATCH_ASK) {
+            if (!current_title) current_title = (TitleId)xam_export(XAM_CURRENT_TITLE);  // una sola vez: xam nunca se va
+            if (!execution) execution = (ExecutionId)xam_export(XAM_EXECUTION_ID);
+            watch.title = current_title ? current_title() : 0;
+        }
+        if (!current_title || !execution || watch.title != LSZ_GTA5_TITLE_ID) {
+            if (attached) {
+                (void)__atomic_add_fetch(&title_generation, 1, __ATOMIC_RELEASE);
+                garage_thread_tick(module);  // lo que quedara por guardar
+            }
             attached = false;
             reported = false;
             previous_binding = BIND_OK;
@@ -375,6 +414,7 @@ void plugin_main(HANDLE module)
             title_wait_logged = false;
             continue;
         }
+        garage_thread_tick(module);  // V2.12: lee y guarda Aether-garaje.bin; desde la V2.22, solo con el GTA V corriendo
         const uint32_t callbacks = __atomic_load_n(&callback_count, __ATOMIC_RELAXED);
         if (callbacks != last_callbacks) {
             last_callbacks = callbacks;
