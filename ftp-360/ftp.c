@@ -21,6 +21,7 @@ enum {
     DATA_IDLE_MS = 60000,
     IDLE_MS = 10 * 60 * 1000,
     MAX_FAILED_LOGINS = 5,
+    MAX_LANES = 8,
 };
 
 FtpConfig ftp_config = {"xbox", "xbox", 25565, false};
@@ -37,6 +38,11 @@ typedef struct {
     unsigned input_used;
     uint8_t *buffers[2];
     uint32_t chunk;  /* CHUNK_BYTES, o menos si la consola anda corta de memoria */
+    /* SITE CARRILES (V2.3): vale solo para la siguiente subida */
+    Socket lanes[MAX_LANES];
+    unsigned lanes_wanted;
+    uint32_t lane_block;
+    uint64_t lane_bytes;
 } Session;
 
 static Lock *sessions_lock, *capture_lock;
@@ -343,6 +349,10 @@ static void close_data(Session *s)
     if (s->data != NO_SOCKET) net_close(s->data);
     if (s->passive != NO_SOCKET) net_close(s->passive);
     s->data = s->passive = NO_SOCKET;
+    for (unsigned i = 0; i < MAX_LANES; ++i) {
+        if (s->lanes[i] != NO_SOCKET) net_close(s->lanes[i]);
+        s->lanes[i] = NO_SOCKET;
+    }
     s->active_mode = false;
 }
 
@@ -354,9 +364,10 @@ static bool open_passive(Session *s, uint16_t *port)
         unsigned slot = next_passive++ % PASSIVE_PORTS;
         lock_give(sessions_lock);
         uint16_t candidate = (uint16_t)(ftp_config.port + 1 + slot);
-        Socket listener = net_listen(candidate, 1);
+        Socket listener = net_listen(candidate, s->lanes_wanted > 1 ? (int)s->lanes_wanted : 1);
         if (listener == NO_SOCKET) continue;
-        net_fast(listener);
+        if (s->lanes_wanted > 1) net_lane(listener);  /* las conexiones heredan el búfer de quien las recibe */
+        else net_fast(listener);
         s->passive = listener;
         *port = candidate;
         return true;
@@ -382,6 +393,34 @@ static bool connect_data(Session *s)
     }
     net_fast(s->data);
     net_idle_timeout(s->data, DATA_IDLE_MS);  /* un cliente que se queda quieto no deja el hilo colgado */
+    return true;
+}
+
+/* Carriles (V2.3): varias conexiones de datos para un solo archivo. Con una sola, el móvil manda lo que cabe en el búfer
+   (unos 64 KB) y espera el «recibido»; con un wifi que tarda, casi todo el tiempo se va esperando. Con varias, cada una
+   tiene su propia espera. Todas entran por el mismo puerto pasivo y lo primero que manda cada una es su número. */
+static bool connect_lanes(Session *s, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        uint32_t peer;
+        uint8_t number;
+        Socket lane = s->passive != NO_SOCKET && net_readable(s->passive, DATA_WAIT_MS) ? net_accept(s->passive, &peer) : NO_SOCKET;
+        if (lane != NO_SOCKET) {
+            net_lane(lane);
+            net_idle_timeout(lane, DATA_IDLE_MS);
+            if (net_readable(lane, DATA_WAIT_MS) && net_recv(lane, &number, 1) == 1 && number < count &&
+                s->lanes[number] == NO_SOCKET) {
+                s->lanes[number] = lane;
+                continue;
+            }
+            net_close(lane);
+        }
+        close_data(s);
+        reply(s, "425 No se pudieron abrir los carriles");
+        return false;
+    }
+    net_close(s->passive);
+    s->passive = NO_SOCKET;
     return true;
 }
 
@@ -630,7 +669,9 @@ static void receive_file(Session *s, const char *argument, unsigned mode, uint64
     char path[PATH_BYTES], real[PATH_BYTES];
     uint64_t offset = mode == PARCHE ? from : s->restart_at;
     bool resumed = offset > 0;
+    const unsigned lanes = s->lanes_wanted;
     s->restart_at = 0;
+    s->lanes_wanted = 0;
     if (!resolve(s, argument, path)) {
         reply(s, "553 Ruta no válida");
         return;
@@ -655,19 +696,35 @@ static void receive_file(Session *s, const char *argument, unsigned mode, uint64
         return;
     }
     reply(s, "150 Listo para recibir");
-    if (!connect_data(s)) {
+    if (!(lanes > 1 ? connect_lanes(s, lanes) : connect_data(s))) {
         fs_close(file);
         return;
     }
+    /* Con carriles, el primer bloque llega por el 0, el segundo por el 1... y se da la vuelta. Se leen en ese orden, así
+       que al disco siempre va seguido: si se corta, lo escrito es un principio completo, sin huecos. */
+    unsigned turn = 0;
+    uint32_t block_left = s->lane_block;
+    uint64_t left = s->lane_bytes;
     /* Doble búfer: mientras el disco escribe uno, la red llena el otro. */
     unsigned current = 0;
     bool ok = true, pending = false, done = false;
     while (ok && !done) {
         uint32_t filled = 0;
         while (filled < s->chunk) {
-            int got = net_recv(s->data, s->buffers[current] + filled, (int)(s->chunk - filled));
+            uint32_t want = s->chunk - filled;
+            if (lanes > 1) {
+                if (!left) { done = true; break; }
+                if (want > block_left) want = block_left;
+                if (want > left) want = (uint32_t)left;
+            }
+            int got = net_recv(lanes > 1 ? s->lanes[turn] : s->data, s->buffers[current] + filled, (int)want);
             if (got <= 0) { done = true; break; }
             filled += (uint32_t)got;
+            if (lanes > 1) {
+                left -= (uint32_t)got;
+                block_left -= (uint32_t)got;
+                if (!block_left) block_left = s->lane_block, turn = (turn + 1) % lanes;
+            }
         }
         if (pending) {
             pending = false;
@@ -680,10 +737,11 @@ static void receive_file(Session *s, const char *argument, unsigned mode, uint64
         }
     }
     if (pending && fs_finish(file) < 0) ok = false;
-    if (ok && mode == SUBIR && !resumed) fs_truncate(file, offset);  /* lo que sobraba de antes se va */
+    const bool cut = lanes > 1 && left;
+    if (ok && !cut && mode == SUBIR && !resumed) fs_truncate(file, offset);  /* lo que sobraba de antes se va */
     fs_close(file);
     close_data(s);
-    reply(s, ok ? "226 Archivo recibido" : "451 No se pudo escribir (¿disco lleno?)");
+    reply(s, !ok ? "451 No se pudo escribir (¿disco lleno?)" : cut ? "426 Se cortó antes de llegar completo" : "226 Archivo recibido");
 }
 
 /* ------------------------------------------------------------------ sumas por trozos (V2.0) */
@@ -1216,6 +1274,22 @@ static void site(Session *s, char *argument)
         receive_file(s, rest, PARCHE, from);
         return;
     }
+    if (same_text(what, "CARRILES")) {
+        uint64_t count, block, bytes;
+        s->lanes_wanted = 0;
+        if (!take_number(&rest, &count) || !take_number(&rest, &block) || !take_number(&rest, &bytes) || !count ||
+            count > MAX_LANES || block < 4096 || block > 1024 * 1024 || (block & (block - 1)) || (count > 1 && !bytes)) {
+            reply(s, "501 Uso: SITE CARRILES <1 a 8> <bloque> <bytes que van>");
+            return;
+        }
+        if (count > 1) {
+            s->lanes_wanted = (unsigned)count;
+            s->lane_block = (uint32_t)block;
+            s->lane_bytes = bytes;
+        }
+        reply(s, "200 Carriles listos");
+        return;
+    }
     if (same_text(what, "CORTAR")) {
         uint64_t size;
         char path[PATH_BYTES], real[PATH_BYTES];
@@ -1259,7 +1333,7 @@ static void site(Session *s, char *argument)
         reply(s, "214-Órdenes SITE de FTP 360:\r\n SUMAS <trozo> <primero> <cuántos> <ruta>\r\n"
                  " ESCRIBIR <desde> <ruta>\r\n CORTAR <tamaño> <ruta>\r\n"
                  " DE <origen>, y luego COPIA <destino> o MUEVE <destino> (dentro de la consola)\r\n"
-                 " COMPROBAR SI|NO\r\n214 Fin");
+                 " COMPROBAR SI|NO\r\n CARRILES <cuántos> <bloque> <bytes>: la siguiente subida va por varias conexiones\r\n214 Fin");
         return;
     }
     reply(s, "504 No conozco ese SITE");
@@ -1299,7 +1373,7 @@ static void command(Session *s, char *line, bool *quit)
     if (same_text(verb, "SYST")) { reply(s, "215 UNIX Type: L8"); return; }
     if (same_text(verb, "FEAT")) {
         reply(s, "211-Extras:\r\n UTF8\r\n SIZE\r\n MDTM\r\n REST STREAM\r\n EPSV\r\n PASV\r\n"
-                 " MLST type*;size*;modify*;\r\n SITE SUMAS ESCRIBIR CORTAR DE COPIA MUEVE COMPROBAR\r\n211 Fin");
+                 " MLST type*;size*;modify*;\r\n SITE SUMAS ESCRIBIR CORTAR DE COPIA MUEVE COMPROBAR CARRILES\r\n211 Fin");
         return;
     }
     if (same_text(verb, "OPTS") || same_text(verb, "CLNT") || same_text(verb, "NOOP")) { reply(s, "200 Ok"); return; }
@@ -1369,6 +1443,9 @@ static void command(Session *s, char *line, bool *quit)
         reply(s, "200 Ok");
         return;
     }
+    /* Los carriles son para la subida que sigue: si llega otra transferencia, ya no valen. */
+    if (same_text(verb, "LIST") || same_text(verb, "NLST") || same_text(verb, "MLSD") || same_text(verb, "RETR"))
+        s->lanes_wanted = 0;
     if (same_text(verb, "LIST")) { send_listing(s, argument, 0); return; }
     if (same_text(verb, "NLST")) { send_listing(s, argument, 1); return; }
     if (same_text(verb, "MLSD")) { send_listing(s, argument, 2); return; }
@@ -1527,6 +1604,7 @@ void ftp_serve(void)
             for (unsigned i = 0; i < sizeof *s; ++i) ((uint8_t *)s)[i] = 0;
             s->control = control;
             s->passive = s->data = NO_SOCKET;
+            for (unsigned i = 0; i < MAX_LANES; ++i) s->lanes[i] = NO_SOCKET;
             s->cwd[0] = '/';
             if (!thread_start(session_run, s)) {
                 net_close(control);

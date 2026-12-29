@@ -21,6 +21,7 @@ int net_recv(Socket socket, void *buffer, int bytes);    /* <= 0: cerrado o erro
 int net_send(Socket socket, const void *buffer, int bytes);
 bool net_local_ip(Socket socket, uint32_t *ip);          /* la IP de este lado de la conexión */
 void net_fast(Socket socket);                            /* búferes grandes para transferir */
+void net_lane(Socket socket);                            /* uno de varios carriles: entre todos gastan lo de siempre */
 void net_idle_timeout(Socket socket, uint32_t milliseconds);
 void net_close(Socket socket);
 

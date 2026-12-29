@@ -181,6 +181,8 @@ void net_fast(Socket s)
     option(s, SOL_SOCKET, SO_SNDBUF, 255 * 1024);  /* XAM lo deja en 63 KB, lo más que da */
 }
 
+void net_lane(Socket s) { option(s, SOL_SOCKET, SO_RCVBUF, 64 * 1024); }
+
 void net_idle_timeout(Socket s, uint32_t milliseconds)
 {
     option(s, SOL_SOCKET, SO_RCVTIMEO, (int32_t)milliseconds);  /* Winsock: milisegundos */
@@ -1040,7 +1042,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V2.2: configuracion de %s" : "FTP 360 V2.2: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V2.3: configuracion de %s" : "FTP 360 V2.3: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     ftp_serve();
 }

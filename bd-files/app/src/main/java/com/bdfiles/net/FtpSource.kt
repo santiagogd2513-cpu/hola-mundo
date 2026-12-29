@@ -193,13 +193,15 @@ class FtpSource(
         onSafe: (Long) -> Unit,
     ) {
         var safe = offset
+        val start = System.nanoTime()
         try {
             oneAtATime {
-                client.uploadAt(path, CancellableStream(input, checkCancelled), offset) { total ->
+                client.uploadAt(path, CancellableStream(input, checkCancelled), offset, size) { total ->
                     onProgress(total)
                     if (total - safe >= SAFE_STEP) { safe = total; onSafe(total) }
                 }
             }
+            measured(size - offset, System.nanoTime() - start)
         } catch (e: com.bdfiles.core.CancelledException) {
             throw e
         } catch (e: com.bdfiles.core.CannotContinue) {
@@ -238,7 +240,7 @@ class FtpSource(
     ) {
         try {
             oneAtATime {
-                client.upload(path, CancellableStream(input, checkCancelled), onProgress)
+                client.uploadAt(path, CancellableStream(input, checkCancelled), 0, size, onProgress)
             }
         } catch (e: Exception) {
             throw ftpError(e)
@@ -253,8 +255,12 @@ class FtpSource(
         report: (phase: String, done: Long, total: Long) -> Unit,
         checkCancelled: () -> Unit,
     ): ChangeStats? = try {
+        var sendStart = 0L
+        var sendEnd = 0L
         oneAtATime {
             DeltaUpload.run(client, path, size, open, { phase, done, total ->
+                if (phase == DeltaUpload.Phase.SENDING && sendStart == 0L) sendStart = System.nanoTime()
+                if (phase == DeltaUpload.Phase.CHECKING && sendEnd == 0L) sendEnd = System.nanoTime()
                 report(
                     when (phase) {
                         DeltaUpload.Phase.REMOTE -> "La consola revisa su copia"
@@ -265,11 +271,35 @@ class FtpSource(
                     done, total,
                 )
             }, checkCancelled, memory = memoryFor(path))
-        }?.let { ChangeStats(it.sentBytes, it.changedPieces, it.totalPieces, it.remembered) }
+        }?.also { if (sendStart > 0) measured(it.sentBytes, sendEnd - sendStart) }
+            ?.let { ChangeStats(it.sentBytes, it.changedPieces, it.totalPieces, it.remembered) }
     } catch (e: com.bdfiles.core.CancelledException) {
         throw e
     } catch (e: Exception) {
         throw ftpError(e)
+    }
+
+    private var sentBytes = 0L
+    private var sentNanos = 0L
+    private var sentLanes = 1
+
+    @Synchronized
+    private fun measured(bytes: Long, nanos: Long) {
+        if (bytes < 1L shl 20) return
+        sentBytes += bytes
+        sentNanos += nanos
+        sentLanes = client.lastLanes
+    }
+
+    /** La velocidad de verdad, con lo que la consola tardó en confirmar, y por cuántos carriles fue. */
+    @Synchronized
+    override fun speedNote(): String {
+        if (sentBytes == 0L || sentNanos <= 0L) return ""
+        val speed = com.bdfiles.core.formatSpeed(sentBytes / (sentNanos / 1e9))
+        val how = if (sentLanes > 1) "por $sentLanes carriles" else "por un solo carril"
+        sentBytes = 0L
+        sentNanos = 0L
+        return "Velocidad media: $speed, $how."
     }
 
     private fun memoryFor(path: String): java.io.File? {

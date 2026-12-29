@@ -67,6 +67,8 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
   «Reemplazar», la consola revisa su copia por trozos de 64 KB, el celular compara con el suyo y solo se suben los
   trozos distintos; al final se comprueba lo escrito con la consola. Si se corta, se repite y manda lo que falte. Con
   otros servidores FTP se sube entero como siempre.
+- **Cuatro carriles (con FTP 360 V2.3):** los archivos de más de 1 MB suben por cuatro conexiones a la vez, para no quedarse esperando el
+  «recibido» de la consola. Al terminar dice la velocidad media y por cuántos carriles fue. Con otros servidores todo sigue igual.
 - **Copiar y mover dentro de la consola (con FTP 360 V2.2):** si el origen y el destino están en la misma consola
   (del disco a una USB, de una USB a otra, dentro del mismo disco…), la consola lo hace sola y por el wifi solo van
   la orden y el avance. La barra dice «Copiando en la consola» o «Moviendo en la consola». Cancelar la para y la

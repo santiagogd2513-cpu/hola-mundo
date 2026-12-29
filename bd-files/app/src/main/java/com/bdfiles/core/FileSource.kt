@@ -111,6 +111,9 @@ interface FileSource : Closeable {
         writeFrom(path, input, size, onProgress, checkCancelled)
     }
 
+    /** A qué velocidad fue lo que se envió desde la última vez que se preguntó, o "" si no se midió. */
+    fun speedNote(): String = ""
+
     /** Se asegura de que [path] quedó guardado de verdad, y no en la memoria del celular esperando turno. */
     fun settle(path: String) {}
 

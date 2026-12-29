@@ -523,6 +523,111 @@ def main():
             server.terminate()
             server.wait()
 
+    # V2.3: un archivo por varias conexiones (SITE CARRILES).
+    def lanes(f, command, data, count=4, block=32768, promised=None, order=None, numbers=None, stop=None):
+        f.sendcmd('SITE CARRILES %d %d %d' % (count, block, len(data) if promised is None else promised))
+        host, port = f.makepasv()
+        socks = [socket.create_connection((host, port), 20) for _ in range(count)]
+        for i, k in enumerate(numbers or order or range(count)):
+            socks[i].sendall(bytes([k]))
+        if order:  # se conectaron en otro orden: cada una sabe qué carril es
+            socks = [socks[order.index(k)] for k in range(count)]
+        first = f.sendcmd(command) if not isinstance(command, tuple) else [f.sendcmd(c) for c in command][-1]
+
+        def push(k):
+            try:
+                for n, at in enumerate(range(k * block, len(data), count * block)):
+                    if stop is not None and at >= stop:
+                        break
+                    socks[k].sendall(data[at:at + block])
+                socks[k].shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+        threads = [threading.Thread(target=push, args=(k,)) for k in range(count)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        try:
+            end = f.getresp()
+        except ftplib.Error as e:
+            end = str(e)
+        for s in socks:
+            s.close()
+        return first, end
+
+    server = subprocess.Popen([SERVER, root, ini])
+    try:
+        wait_port(PORT)
+        f = login()
+        check('FEAT anuncia los carriles y conserva lo de antes', 'COPIA MUEVE' in f.sendcmd('FEAT') and 'CARRILES' in f.sendcmd('FEAT'))
+        for size in (1, 32767, 32768, 32769, 131072, 262144, 1048576 + 5, 9 * 1048576 + 777):
+            data = os.urandom(size)
+            first, end = lanes(f, 'STOR /Hdd1/carriles.bin', data)
+            check('carriles: %d bytes llegan iguales' % size, first.startswith('150') and end.startswith('226') and
+                  open(p('Hdd1', 'carriles.bin'), 'rb').read() == data)
+        for count, block in ((2, 4096), (3, 65536), (8, 1048576)):
+            _, end = lanes(f, 'STOR /Hdd1/carriles.bin', data, count, block)
+            check('%d carriles con bloque de %d' % (count, block), end.startswith('226') and
+                  open(p('Hdd1', 'carriles.bin'), 'rb').read() == data)
+        _, end = lanes(f, 'STOR /Hdd1/carriles.bin', data, order=[2, 0, 3, 1])
+        check('carriles conectados en desorden', end.startswith('226') and open(p('Hdd1', 'carriles.bin'), 'rb').read() == data)
+        short = os.urandom(200000)
+        _, end = lanes(f, 'STOR /Hdd1/carriles.bin', short)
+        check('reemplazar por uno más corto no deja sobras', open(p('Hdd1', 'carriles.bin'), 'rb').read() == short)
+        with open(p('Hdd1', 'medias.bin'), 'wb') as out:
+            out.write(data[:3000000])
+        _, end = lanes(f, ('REST 3000000', 'STOR /Hdd1/medias.bin'), data[3000000:])
+        check('seguir uno a medias con carriles', end.startswith('226') and open(p('Hdd1', 'medias.bin'), 'rb').read() == data)
+        patch = os.urandom(2000000)
+        _, end = lanes(f, 'SITE ESCRIBIR 1000000 /Hdd1/medias.bin', patch)
+        check('parchar con carriles', end.startswith('226') and
+              open(p('Hdd1', 'medias.bin'), 'rb').read() == data[:1000000] + patch + data[3000000:])
+        _, end = lanes(f, 'STOR /Hdd1/cortado.bin', data, stop=5000000)
+        got = open(p('Hdd1', 'cortado.bin'), 'rb').read()
+        check('si se corta, lo dice y lo escrito es un principio sin huecos', end.startswith('426') and
+              4900000 < len(got) < len(data) and got == data[:len(got)])
+        _, end = lanes(f, 'STOR /Hdd1/repetido.bin', data[:100000], numbers=[0, 1, 1, 2])
+        check('dos con el mismo número: 425', end.startswith('425'))
+        for bad in ('9 32768 10', '0 32768 10', '4 5000 10', '4 32768 0', '4', 'hola'):
+            try:
+                f.sendcmd('SITE CARRILES ' + bad)
+                check('SITE CARRILES %s rechazado' % bad, False)
+            except ftplib.error_perm as e:
+                check('SITE CARRILES %s rechazado' % bad, str(e).startswith('501'))
+        f.sendcmd('SITE CARRILES 4 32768 1000')
+        f.nlst('/')
+        f.storbinary('STOR /Hdd1/normal.bin', io.BytesIO(data))
+        check('después de otra transferencia, una subida normal va normal', open(p('Hdd1', 'normal.bin'), 'rb').read() == data)
+        f.sendcmd('SITE CARRILES 4 32768 1000')
+        f.sendcmd('SITE CARRILES 1 32768 0')
+        f.storbinary('STOR /Hdd1/normal.bin', io.BytesIO(short))
+        check('SITE CARRILES 1 los quita', open(p('Hdd1', 'normal.bin'), 'rb').read() == short)
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
+
+    # Con una red que tarda 60 ms en contestar, cuatro carriles deben ir cerca de cuatro veces más rápido.
+    server = subprocess.Popen([SERVER, root, ini], env=dict(os.environ, FTP_PRUEBA_ESPERA='60'))
+    try:
+        wait_port(PORT)
+        f = login()
+        data = os.urandom(3 * 1048576)
+        start = time.time()
+        f.storbinary('STOR /Hdd1/uno.bin', io.BytesIO(data))
+        one = time.time() - start
+        start = time.time()
+        lanes(f, 'STOR /Hdd1/cuatro.bin', data)
+        four = time.time() - start
+        print('     red lenta: un carril %.2f s, cuatro %.2f s' % (one, four))
+        check('red lenta: cuatro carriles van más del triple de rápido', one > 3 * four and
+              open(p('Hdd1', 'cuatro.bin'), 'rb').read() == data)
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
+
     shutil.rmtree(root)
     print('%d fallas' % len(failures))
     sys.exit(1 if failures else 0)

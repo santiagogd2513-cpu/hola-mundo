@@ -170,6 +170,8 @@ class FtpClient(
             disconnect()
             throw UserError("El servidor rechazó la conexión:\n${hello.text}")
         }
+        // Solo a FTP 360 se le pregunta por los carriles: los demás servidores siguen exactamente como estaban.
+        lanes = if ("FTP 360" in hello.text && passive && !lanesBroken) null else 1
 
         // Se prueba lo que haya puesto el usuario y, si no, los datos típicos del aparato.
         val attempts = ArrayList<FtpCredential>()
@@ -544,11 +546,18 @@ class FtpClient(
     }
 
     /** Sube un archivo. */
-    fun upload(path: String, input: InputStream, onProgress: (Long) -> Unit = {}) = uploadAt(path, input, 0, onProgress)
+    fun upload(path: String, input: InputStream, onProgress: (Long) -> Unit = {}) = uploadAt(path, input, 0, onProgress = onProgress)
 
-    /** Sube desde [offset] en adelante (0 = el archivo entero). [onProgress] cuenta desde el principio del archivo. */
-    fun uploadAt(path: String, input: InputStream, offset: Long, onProgress: (Long) -> Unit = {}) {
+    /**
+     * Sube desde [offset] en adelante (0 = el archivo entero). [onProgress] cuenta desde el principio del archivo.
+     * Con [size] (lo que mide el archivo entero) y FTP 360 V2.3 va por varios carriles a la vez.
+     */
+    fun uploadAt(path: String, input: InputStream, offset: Long, size: Long = -1, onProgress: (Long) -> Unit = {}) {
         connect()
+        if (size - offset >= LANES_FROM && sendByLanes("STOR ${normalize(path)}", offset, input, size - offset) { onProgress(offset + it) }) {
+            checkSize(path, size)
+            return
+        }
         val (socket, server) = openData("STOR ${normalize(path)}", offset)
         var total = offset
         try {
@@ -568,6 +577,11 @@ class FtpClient(
             }
             out.flush()
             runCatching { socket.shutdownOutput() }
+        } catch (e: Throwable) {
+            // Cancelada o cortada: se oye la respuesta que quedó pendiente, o la orden siguiente la tomaría por suya.
+            runCatching { socket.close() }
+            reasonOfCut(emptyList())
+            throw e
         } finally {
             runCatching { socket.close() }
             runCatching { server?.close() }
@@ -581,12 +595,132 @@ class FtpClient(
         } finally {
             runCatching { ctl?.soTimeout = oldTimeout }
         }
-        // Comprobación: si el servidor sabe decir el tamaño, tiene que coincidir con lo enviado.
+        checkSize(path, total)
+    }
+
+    /** Si el servidor sabe decir el tamaño, tiene que coincidir con lo enviado. */
+    private fun checkSize(path: String, total: Long) {
         val remote = sizeOf(path)
         if (remote != null && remote != total) {
             note("✗ Tamaño en el servidor: $remote bytes; enviados: $total")
             throw UserError("La subida quedó incompleta: el servidor tiene $remote bytes de $total. Vuelve a intentarlo.")
         }
+    }
+
+    // ------------------------------------------------------------ carriles (FTP 360 V2.3)
+
+    /** Cuántas conexiones de datos se usan por archivo: null = todavía no se sabe si el servidor conoce los carriles. */
+    @Volatile private var lanes: Int? = null
+
+    /** Por cuántos carriles fue la última subida grande (1 = como siempre). */
+    @Volatile var lastLanes: Int = 1
+        private set
+
+    /** Si alguna vez no se dejaron abrir, no se insiste: sigue por una sola conexión. */
+    private var lanesBroken = false
+
+    private fun lanesToUse(): Int = lanes ?: (if ("CARRILES" in features()) LANES else 1).also { lanes = it }
+
+    private fun giveUpLanes() {
+        lanesBroken = true
+        lanes = 1
+    }
+
+    /**
+     * La subida por carriles no terminó: se cierran de golpe y se oye qué dice la consola (un disco lleno, por ejemplo).
+     * Hay que esperar su respuesta: mientras no la da, todavía tiene el archivo abierto y no lo dejaría borrar.
+     */
+    private fun reasonOfCut(sockets: List<Socket>): String {
+        sockets.forEach { s -> runCatching { s.setSoLinger(true, 0) }; runCatching { s.close() } }
+        return try {
+            control?.soTimeout = 10_000
+            readReply().text.also { control?.soTimeout = timeoutMs }
+        } catch (_: Exception) {
+            dropControl()
+            ""
+        }
+    }
+
+    /**
+     * Manda [length] bytes de [input] repartidos en varias conexiones. Con una sola, lo que cabe en el búfer se va y hay que
+     * esperar el «recibido» de la consola; con varias, mientras una espera las otras siguen. El bloque 0 va por el carril
+     * 0, el 1 por el 1... y se da la vuelta; la consola los lee en ese orden, así que en su disco todo queda seguido.
+     *
+     * Devuelve false, sin haber leído nada de [input], si hay que hacerlo por una sola conexión.
+     */
+    private fun sendByLanes(transferCommand: String, offset: Long, input: InputStream, length: Long, onProgress: (Long) -> Unit): Boolean {
+        lastLanes = 1
+        val count = lanesToUse()
+        if (count < 2) return false
+        if (command("SITE CARRILES $count $LANE_BLOCK $length").code !in 200..299) { lanes = 1; return false }
+        val sockets = ArrayList<Socket>()
+        try {
+            val problems = ArrayList<String>()
+            val first = passiveSocket("PASV", problems) ?: passiveSocket("EPSV", problems)
+            val opened = first != null && runCatching {
+                sockets.add(first)
+                while (sockets.size < count) {
+                    val s = Socket()
+                    sockets.add(s)
+                    s.connect(first.remoteSocketAddress, timeoutMs)
+                }
+                sockets.forEachIndexed { i, s ->
+                    s.soTimeout = timeoutMs
+                    s.tcpNoDelay = true
+                    s.sendBufferSize = LANE_BUFFER
+                    s.setSoLinger(true, 120)
+                    s.getOutputStream().write(i)  // lo primero de cada carril es su número
+                }
+            }.isSuccess
+            if (!opened) {
+                note("… no se pudieron abrir los $count carriles: va por una sola conexión")
+                giveUpLanes()
+                command("SITE CARRILES 1 $LANE_BLOCK 0")
+                return false
+            }
+            startTransfer(sockets[0], null, transferCommand, offset)
+            note("✓ $count carriles")
+            lastLanes = count
+            val outs = sockets.map { it.getOutputStream() }
+            val buf = ByteArray(LANE_BLOCK)
+            var total = 0L
+            var turn = 0
+            try {
+                while (total < length) {
+                    val want = minOf(buf.size.toLong(), length - total).toInt()
+                    var got = 0
+                    while (got < want) {
+                        val n = input.read(buf, got, want - got)
+                        if (n < 0) throw UserError("El archivo del móvil se acabó antes de tiempo")
+                        got += n
+                    }
+                    outs[turn].write(buf, 0, got)
+                    turn = (turn + 1) % count
+                    total += got
+                    onProgress(total)
+                }
+            } catch (e: Throwable) {
+                val reason = reasonOfCut(sockets)
+                if (reason.startsWith("425")) giveUpLanes()
+                if (e is IOException && reason.isNotEmpty()) throw UserError("La transferencia no terminó bien:\n$reason")
+                throw e
+            }
+            sockets.forEach { runCatching { it.shutdownOutput() } }
+        } finally {
+            sockets.forEach { runCatching { it.close() } }
+        }
+        val ctl = control
+        val oldTimeout = ctl?.soTimeout ?: timeoutMs
+        try {
+            runCatching { ctl?.soTimeout = maxOf(timeoutMs, 300_000) }
+            finishTransfer()
+        } catch (e: UserError) {
+            if (lastReply.startsWith("425")) giveUpLanes()  // si se reintenta, que sea como siempre
+            throw e
+        } finally {
+            runCatching { ctl?.soTimeout = oldTimeout }
+        }
+        return true
     }
 
     // ------------------------------------------------------------ solo lo que cambió (FTP 360 V2.0)
@@ -630,6 +764,7 @@ class FtpClient(
     /** Escribe [length] bytes de [input] en [offset] de un archivo que ya existe, sin recortarlo (SITE ESCRIBIR). */
     fun writeAt(path: String, offset: Long, input: InputStream, length: Long, onProgress: (Long) -> Unit = {}) {
         connect()
+        if (length >= LANES_FROM && sendByLanes("SITE ESCRIBIR $offset ${normalize(path)}", 0, input, length, onProgress)) return
         val (socket, server) = openData("SITE ESCRIBIR $offset ${normalize(path)}")
         try {
             runCatching { socket.sendBufferSize = 64 * 1024 }
@@ -646,6 +781,11 @@ class FtpClient(
             }
             out.flush()
             runCatching { socket.shutdownOutput() }
+        } catch (e: Throwable) {
+            // Cancelada o cortada: se oye la respuesta que quedó pendiente, o la orden siguiente la tomaría por suya.
+            runCatching { socket.close() }
+            reasonOfCut(emptyList())
+            throw e
         } finally {
             runCatching { socket.close() }
             runCatching { server?.close() }
@@ -820,6 +960,14 @@ class FtpClient(
 
     companion object {
         private const val BUFFER = 64 * 1024
+
+        /** Conexiones de datos por archivo con FTP 360 V2.3, lo que va seguido por cada una y su búfer de envío. */
+        private const val LANES = 4
+        private const val LANE_BLOCK = 32 * 1024
+        private const val LANE_BUFFER = 128 * 1024
+
+        /** Por debajo de esto no vale la pena abrir más conexiones. */
+        private const val LANES_FROM = 1L shl 20
 
         private val MONTHS = listOf(
             "jan", "feb", "mar", "apr", "may", "jun",

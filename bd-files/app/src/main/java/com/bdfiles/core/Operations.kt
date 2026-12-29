@@ -230,6 +230,7 @@ class FileOperations(
                 }
                 append('.')
                 append(saved)
+                to.speedNote().takeIf { it.isNotEmpty() }?.let { append("\n\n").append(it) }
                 if (changeOnly.isNotEmpty()) {
                     append("\n\nSolo lo que cambió:\n")
                     append(changeOnly.joinToString("\n") { "• $it" })

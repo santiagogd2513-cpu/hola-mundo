@@ -5,9 +5,9 @@ los juegos.
 
 ## Instalar
 
-1. Copia `FTP360-V2.2.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
+1. Copia `FTP360-V2.3.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
 2. Edita `ftp.ini`: pon tu usuario y contraseña.
-3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.2.xex`.
+3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.3.xex`.
 4. Reinicia la consola. Conéctate con tu cliente FTP a la IP de la consola, puerto 25565, modo pasivo.
 
 **No abras el puerto 25565 en el router**: es solo para tu red de la casa.
@@ -21,8 +21,21 @@ En `/` salen las unidades conectadas: `Hdd1`, `Usb0`-`Usb2`, `UsbMu0`-`UsbMu2` y
 flash no se muestra.
 
 Órdenes: USER, PASS, LIST (acepta `-la`), NLST, MLSD, MLST, SIZE, MDTM, RETR, STOR, APPE, REST (reanudar en ambos
-sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0 y V2.2).
+sentidos), DELE, MKD, RMD, RNFR/RNTO, CWD, CDUP, PWD, PASV, EPSV, PORT, FEAT, SYST, TYPE, NOOP, ABOR, QUIT, SITE (ver V2.0, V2.2 y V2.3).
 Hasta 8 conexiones a la vez.
+
+## V2.3: subir por varios carriles
+
+Con una sola conexión el celular manda lo que cabe en el búfer (unos 64 KB) y espera el «recibido» de la consola. Con el wifi lejos esa espera
+es casi todo el tiempo. Ahora un archivo de más de 1 MB puede subir por varias conexiones a la vez (BD Files usa cuatro): mientras una espera, las
+otras siguen. Entre las cuatro piden los mismos 256 KB de búfer de red que antes pedía una sola.
+
+- `SITE CARRILES <cuántos> <bloque> <bytes>` y luego PASV, las conexiones (cada una manda primero un byte con su número) y STOR, APPE o
+  SITE ESCRIBIR. El bloque 0 va por el carril 0, el 1 por el 1, y se da la vuelta. Vale para una sola subida.
+- La consola los lee en orden y escribe todo seguido: si se corta, responde 426 y lo que quedó es un principio completo, sin huecos.
+- Un cliente que no los pida sube como siempre.
+- En Linux, con 60 ms de espera simulada, van entre 3,6 y 4 veces más rápido. **En la consola falta medirlo**: si lo que frena es la señal y no la
+  espera, la ganancia es menor. Referencia de antes: 751 KB/s.
 
 ## V2.2: copiar y mover dentro de la consola
 

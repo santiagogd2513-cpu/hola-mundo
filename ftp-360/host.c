@@ -68,7 +68,32 @@ Socket net_connect(uint32_t ip, uint16_t port)
     return s;
 }
 
-int net_recv(Socket s, void *b, int n) { return (int)recv(s, b, (size_t)n, 0); }
+/* Para probar los carriles: con FTP_PRUEBA_ESPERA=<ms> cada conexión de datos entrega 64 KB y hasta que no pasa esa
+   espera no entrega más, como un wifi que tarda en contestar el «recibido». */
+static struct { double from; uint32_t used; } slow[1024];
+static double seconds(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (double)t.tv_sec + (double)t.tv_nsec / 1e9;
+}
+int net_recv(Socket s, void *b, int n)
+{
+    const char *wait = getenv("FTP_PRUEBA_ESPERA");
+    const bool limited = wait && s < 1024 && slow[s].from > 0;
+    if (limited) {
+        if (slow[s].used == 65536) {
+            double next = slow[s].from + atoi(wait) / 1000.0, now = seconds();
+            if (next > now) usleep((useconds_t)((next - now) * 1e6));
+            slow[s].from = next > now ? next : seconds();
+            slow[s].used = 0;
+        }
+        if ((uint32_t)n > 65536 - slow[s].used) n = (int)(65536 - slow[s].used);
+    }
+    int got = (int)recv(s, b, (size_t)n, 0);
+    if (limited && got > 0) slow[s].used += (uint32_t)got;
+    return got;
+}
 int net_send(Socket s, const void *b, int n) { return (int)send(s, b, (size_t)n, MSG_NOSIGNAL); }
 
 bool net_local_ip(Socket s, uint32_t *ip)
@@ -85,6 +110,14 @@ void net_fast(Socket s)
     int size = 255 * 1024;
     setsockopt(s, SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+    if (s < 1024) slow[s].from = seconds(), slow[s].used = 0;
+}
+
+void net_lane(Socket s)
+{
+    int size = 64 * 1024;
+    setsockopt(s, SOL_SOCKET, SO_RCVBUF, &size, sizeof size);
+    if (s < 1024) slow[s].from = seconds(), slow[s].used = 0;
 }
 
 void net_idle_timeout(Socket s, uint32_t ms)
@@ -93,7 +126,11 @@ void net_idle_timeout(Socket s, uint32_t ms)
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
 }
 
-void net_close(Socket s) { close(s); }
+void net_close(Socket s)
+{
+    if (s >= 0 && s < 1024) slow[s].from = 0;
+    close(s);
+}
 
 unsigned drive_count(void) { return 5; }
 const char *drive_name(unsigned d) { return names[d]; }
