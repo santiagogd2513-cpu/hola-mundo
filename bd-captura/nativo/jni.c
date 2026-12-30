@@ -82,6 +82,7 @@ F(jboolean, android, jlong h, jint aparato)
 {
     Captura *c = T(h)->c;
     if (aparato < 0) { cap_suelta_sonido(c); return true; }
+    if (cap_audio(c)->fuente != SO_ANDROID) return false;       /* todavía lo tiene el USB: nunca los dos a la vez */
     so_cierra_entrada(cap_audio(c));
     return so_abre_entrada(cap_audio(c), aparato);
 }

@@ -7,10 +7,7 @@ static aaudio_data_callback_result_t pide(AAudioStream *a, void *s, void *d, int
 
 static aaudio_data_callback_result_t trae(AAudioStream *a, void *de, void *d, int32_t n)
 {
-    Audio *s = de;
-    an_mete(&s->suena, d, (uint32_t)n);
-    if (s->grabando) an_mete(&s->graba, d, (uint32_t)n);
-    s->llegaron += (uint32_t)n;
+    so_de_android(de, d, (uint32_t)n);
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 

@@ -360,6 +360,10 @@ static void caso(int n)
     case 19: {                                      /* la consola pasa un buen rato apagada: vuelve sola y con la misma calidad */
         ms2109(&x); falsa(&f, &x); f.apaga = 1000000000u; f.prende = 17000000000u; Captura *c = cap_abre(&f.u, x.d, x.n, -1, true); duerme(.9); cap_estado(c, st); const int64_t m = st[D_MODO]; duerme(19); cap_estado(c, st);
         ESPERA(st[D_ESTADO] == E_VIENDO && st[D_MODO] == m, "estado %d, modo %d y era %d", (int)st[D_ESTADO], (int)st[D_MODO], (int)m); acaba(c); break; }
+    case 20: {                                      /* lo que le pasó al usuario: el camino de Android metiendo silencio encima del sonido directo */
+        ms2109(&x); falsa(&f, &x); Captura *c = cap_abre(&f.u, x.d, x.n, 5, true); suena(c); static const int16_t nada[384]; uint64_t t = ahora_ns();
+        for (int k = 0; k < 1000; ++k) { t += 4000000; const int64_t q = (int64_t)(t - ahora_ns()); if (q > 0) usleep((useconds_t)(q / 1000)); so_de_android(cap_audio(c), nada, 192); }
+        calla_ya(); cap_estado(c, st); ESPERA(st[D_SONARON] < 48000 * 4.6, "llegó el doble: %d", (int)st[D_SONARON]); buen_sonido(1000); acaba(c); break; }
     case 16: {                                      /* una que no es de video */
         aparato(&x); interfaz(&x, 0, 0, 1, 0xff, 0); punto(&x, 0x81, 5, 0x1400, 1); falsa(&f, &x); Captura *c = cap_abre(&f.u, x.d, x.n, -1, true); cap_pantalla(c, tam); unsigned long nf = 0; ESPERA(!cap_foto(c, &nf), "foto"); cap_estado(c, st); ESPERA(st[D_ESTADO] == E_NO_SIRVE, "estado"); cap_cierra(c); break; }
     }

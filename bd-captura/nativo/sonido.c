@@ -81,6 +81,13 @@ void so_paquete(Audio *s, const Sonido *f, const uint8_t *p, uint32_t n)
     if (k) llega(s, b, k);
 }
 
+/* si el sonido ya llega directo por USB, lo de Android no entra: los dos a la vez se mezclan y suena picado */
+void so_de_android(Audio *s, const int16_t *p, uint32_t n)
+{
+    if (s->fuente != SO_ANDROID) return;
+    llega(s, p, n);
+}
+
 /* Los relojes de la capturadora y del celular nunca van iguales, así que esto se estira o se encoge un poquitico (menos de medio por ciento, no se
  * oye) para que lo guardado se quede en «espera». Si se atrasa de verdad, se salta lo que sobra pasando suave de un pedazo al otro: mejor eso que ir
  * todo el juego con el sonido tarde. */

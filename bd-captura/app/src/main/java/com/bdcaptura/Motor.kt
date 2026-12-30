@@ -72,6 +72,7 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     var volumen by mutableIntStateOf(guardado.getInt("volumen", 100)); private set
 
     // ---- lo de adentro. h y conexion solo se tocan con el candado
+    private val LISTO = 9999
     private val candado = Any()
     private var h = 0L
     private var conexion: UsbDeviceConnection? = null
@@ -92,7 +93,7 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     private var antes = LongArray(Estado.CUANTOS)
     private var antesT = 0L
     private var viendoDesde = 0L
-    private var pasoSonido = 0
+    private var pasoSonido = 0          // 0: por revisar; de 1 a 32: buscándolo por Android; LISTO: ya quedó
     private var ultimaClase = -1
 
     private val oidos = object : BroadcastReceiver() {
@@ -308,7 +309,7 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     /** Si la capturadora no entrega el sonido directo, se le deja a Android y se toma por su camino */
     private fun cuidaSonido(viendo: Long) {
         if (pasoSonido == 0 && viendo > 3_000_000_000L) {
-            if (e.sonaron > 0) { pasoSonido = 9; anota("sonido directo a ${e.hz}"); return }
+            if (e.sonaron > 0) { pasoSonido = LISTO; anota("sonido directo a ${e.hz}"); return }
             pasoSonido = 1
             anota("no llega sonido directo; se prueba por Android")
             synchronized(candado) { if (h != 0L) puente.android(h, -1) }
@@ -317,8 +318,8 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
             if (pasoSonido < 5 || pasoSonido % 4 != 0) return
             val a = (c.getSystemService(Context.AUDIO_SERVICE) as AudioManager).getDevices(AudioManager.GET_DEVICES_INPUTS)
                 .firstOrNull { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET }
-            if (a != null && synchronized(candado) { h != 0L && puente.android(h, a.id) }) { pasoSonido = 9999; anota("sonido por Android") }
-            else if (pasoSonido >= 32) { pasoSonido = 9999; anota("no se encontró el sonido") }
+            if (a != null && synchronized(candado) { h != 0L && puente.android(h, a.id) }) { pasoSonido = LISTO; anota("sonido por Android") }
+            else if (pasoSonido >= 32) { pasoSonido = LISTO; anota("no se encontró el sonido") }
         }
     }
 

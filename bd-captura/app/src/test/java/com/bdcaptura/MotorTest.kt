@@ -125,6 +125,15 @@ class MotorTest {
 
     @Test fun aparatoRaro() { permisos(); conecta(Aparatos.nuevo(255), true); m.empieza(); corre(100); assertEquals(Paso.OTRA_COSA, m.paso) }
 
+    /** Lo que pasó con la 1.0: a los tres segundos abría también el camino de Android y el sonido salía picado */
+    @Test fun conSonidoDirectoNuncaAbreElDeAndroid() {
+        val a = org.robolectric.shadows.AudioDeviceInfoBuilder.newBuilder().setType(android.media.AudioDeviceInfo.TYPE_USB_DEVICE).build()
+        shadowOf(app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).setInputDevices(listOf(a))
+        permisos(); conecta(Aparatos.nuevo(14), true); m.empieza(); p.d[0] = Estado.VIENDO.toLong(); p.d[1] = 1; p.d[12] = 5000; corre(300)
+        Thread.sleep(3100); corre(12_000)
+        assertTrue(m.informe(), "sonido directo" in m.informe()); assertTrue("${p.llamo}", p.llamo.none { it.startsWith("android") })
+    }
+
     @Test fun sinSonidoDirectoVaPorAndroidYElInformeSale() {
         permisos(); conecta(Aparatos.nuevo(14), true); m.empieza(); p.d[0] = Estado.VIENDO.toLong(); p.d[1] = 1; corre(300)
         // el reloj de verdad cuenta los tres segundos

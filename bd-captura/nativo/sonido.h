@@ -35,6 +35,7 @@ typedef struct {
 
 void so_empieza(Audio *s);
 void so_paquete(Audio *s, const Sonido *f, const uint8_t *p, uint32_t n);        /* un paquete de la capturadora */
+void so_de_android(Audio *s, const int16_t *p, uint32_t n);                       /* lo que trae el camino de Android */
 void so_saca(Audio *s, int16_t *p, uint32_t n);                                  /* lo que pide el parlante */
 int so_escoge(const Aparato *a);                                                 /* índice en sonido[], o -1 */
 
