@@ -43,6 +43,9 @@ METRO_NATIVES(METRO_ADDRESS)
 #undef METRO_ADDRESS
 
 #include "metro_track.h"
+#ifndef MTRACK_AT
+#define MTRACK_AT(i) ((int32_t)mtrack_at[i])       /* la TU trae una tabla más corta */
+#endif
 
 /* Lo que cambia la title update: cómo se mide el lado del tren, el control de bajarse y los avisos de los botones. */
 #ifndef TRAIN_SIDE
@@ -245,7 +248,7 @@ static int32_t metro_wrap(int32_t d)
     return d;
 }
 
-static int32_t metro_stop16(unsigned stop) { return (int32_t)mtrack_at[mtrack_stop[stop]] * 16; }
+static int32_t metro_stop16(unsigned stop) { return MTRACK_AT(mtrack_stop[stop]) * 16; }
 
 /* Avance en la vuelta (dieciseisavos de metro) de la posición x,y (dieciseisavos). Cerca del último punto conocido,
  * para no saltar a la vía de al lado (en muchas partes las dos vías van pegadas). */
@@ -267,7 +270,7 @@ static int32_t metro_locate(int32_t x16, int32_t y16)
     for (int back = 0; back < 2; ++back) {
         const unsigned a = back ? (best + MTRACK_POINTS - 1u) % MTRACK_POINTS : best;
         const unsigned b = (a + 1u) % MTRACK_POINTS;
-        const int32_t len = b ? (int32_t)mtrack_at[b] - (int32_t)mtrack_at[a] : MTRACK_LENGTH - (int32_t)mtrack_at[a];
+        const int32_t len = b ? MTRACK_AT(b) - MTRACK_AT(a) : MTRACK_LENGTH - MTRACK_AT(a);
         if (len <= 0) continue;
         const int32_t sx = mtrack_xy[b][0] - mtrack_xy[a][0], sy = mtrack_xy[b][1] - mtrack_xy[a][1];
         const int32_t px = x16 - mtrack_xy[a][0] * 16, py = y16 - mtrack_xy[a][1] * 16;
@@ -275,10 +278,10 @@ static int32_t metro_locate(int32_t x16, int32_t y16)
         if (t16 < 0 && !back) continue;
         if (t16 < 0) t16 = 0;
         if (t16 > len * 16) t16 = len * 16;
-        int32_t v = ((int32_t)mtrack_at[a] * 16 + t16) % MT_L16;
+        int32_t v = (MTRACK_AT(a) * 16 + t16) % MT_L16;
         return v < 0 ? v + MT_L16 : v;
     }
-    return (int32_t)mtrack_at[best] * 16;
+    return MTRACK_AT(best) * 16;
 }
 
 static int32_t metro_progress(void)

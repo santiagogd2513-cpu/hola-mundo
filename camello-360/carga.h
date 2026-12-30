@@ -30,6 +30,9 @@ CARGA_NATIVES(CARGA_ADDRESS)
 #undef CARGA_ADDRESS
 
 #include "carga_track.h"
+#ifndef CTRACK_AT
+#define CTRACK_AT(i) ((int32_t)ctrack_at[i])       /* la TU trae una tabla más corta */
+#endif
 
 #ifndef CG_NO_ROUTE
 #define CG_NO_ROUTE "Sin ruta: menú rojo > Tren de carga"
@@ -162,7 +165,7 @@ static int32_t cg_locate(int32_t x16, int32_t y16)
     for (int back = 0; back < 2; ++back) {
         const unsigned a = back ? (best + CTRACK_POINTS - 1u) % CTRACK_POINTS : best;
         const unsigned b = (a + 1u) % CTRACK_POINTS;
-        const int32_t len = b ? (int32_t)ctrack_at[b] - (int32_t)ctrack_at[a] : CTRACK_LENGTH - (int32_t)ctrack_at[a];
+        const int32_t len = b ? CTRACK_AT(b) - CTRACK_AT(a) : CTRACK_LENGTH - CTRACK_AT(a);
         if (len <= 0) continue;
         const int32_t sx = ctrack_xy[b][0] - ctrack_xy[a][0], sy = ctrack_xy[b][1] - ctrack_xy[a][1];
         const int32_t px = x16 - ctrack_xy[a][0] * 16, py = y16 - ctrack_xy[a][1] * 16;
@@ -170,10 +173,10 @@ static int32_t cg_locate(int32_t x16, int32_t y16)
         if (t16 < 0 && !back) continue;
         if (t16 < 0) t16 = 0;
         if (t16 > len * 16) t16 = len * 16;
-        int32_t v = ((int32_t)ctrack_at[a] * 16 + t16) % CT_L16;
+        int32_t v = (CTRACK_AT(a) * 16 + t16) % CT_L16;
         return v < 0 ? v + CT_L16 : v;
     }
-    return (int32_t)ctrack_at[best] * 16;
+    return CTRACK_AT(best) * 16;
 }
 
 static int32_t cg_progress(void)
