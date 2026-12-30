@@ -1,0 +1,1 @@
+-keepclasseswithmembernames class com.bdcaptura.Nativo { native <methods>; }
