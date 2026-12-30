@@ -23,7 +23,7 @@ struct Captura {
     uint32_t vs, ss, envio;
     int itf_video, itf_control;
     int itf_sonido, son;
-    int bulto;
+    uint64_t reintento;
 
     /* el pintor */
     pthread_mutex_t m;
@@ -71,16 +71,34 @@ static void sonido_iso(Pedido *p)
     }
 }
 
+/* los que el sistema no quiso volver a recibir por un tropiezo: se mandan otra vez en vez de darlos por perdidos */
+static void reintenta(Captura *c)
+{
+    const uint64_t t = ahora_ns();
+    if (t < c->reintento) return;
+    c->reintento = t + 20000000u;
+    for (int k = 0; k < 2; ++k) {
+        Pedido **p = k ? c->s : c->v;
+        for (uint32_t i = 0, n = k ? c->ss : c->vs; i < n; ++i) if (!p[i]->volando && !p[i]->quieto) {
+            const int r = c->u->manda(c->u, p[i]);
+            if (r) { c->error = r; if (r == -ENODEV) c->se_fue = true; break; }
+            p[i]->volando = true;
+        }
+    }
+}
+
 /* una vuelta: atiende lo que haya llegado. false: se desconectó */
 static bool vuelta(Captura *c, int ms)
 {
     Pedido *p = NULL;
+    reintenta(c);
+    if (c->se_fue) return false;
     const int r = c->u->recoge(c->u, &p, ms);
     if (r < 0) { c->error = r; c->se_fue = true; return false; }
     if (!r) return true;
     p->volando = false;
     if (p->quieto) return true;
-    if (p->estado == -ENODEV || p->estado == -ESHUTDOWN) { c->se_fue = true; return false; }
+    /* un pedido que vuelve con «se apagó» no quiere decir que se desconectó: también pasa si algo le toca la interfaz. Lo dice el sistema al mandar o recoger */
     p->listo(p);
     if (p->estado == -EPIPE && p->tipo == USB_BULTO) c->u->destranca(c->u, p->punto);
     const int q = c->u->manda(c->u, p);
@@ -221,7 +239,7 @@ static void *hilo_usb(void *de)
     setpriority(PRIO_PROCESS, 0, -16);                  /* que un pico de trabajo del celular no le haga perder paquetes */
     if (c->audio.fuente != SO_ANDROID) sonido_abre(c);
     uint32_t visto = c->cambia, intentos = 0;
-    int fijo = -1;                                      /* en automático, el que ya dio imagen */
+    int fijo = -1;                                      /* en automático, el que ya dio imagen: de ahí no se mueve, aunque la consola pase un rato apagada */
     while (!c->fin && !c->se_fue) {
         int cual = c->pide;
         if (cual < 0) cual = fijo >= 0 ? fijo : uvc_mejor(&c->a, c->probado);
@@ -243,16 +261,16 @@ static void *hilo_usb(void *de)
             if (c->suelta_sonido) { c->suelta_sonido = false; sonido_cierra(c); c->audio.fuente = SO_ANDROID; }
             const uint64_t t = ahora_ns();
             if (c->arm.buenos != buenos) { buenos = c->arm.buenos; ultimo = t; dio = true; intentos = 0; c->estado = E_VIENDO; continue; }
-            if (dio && t - ultimo > 1500000000u) c->estado = E_SIN_IMAGEN;
-            if (t - ultimo > (dio ? 5000000000u : 4000000000u)) break;     /* nada: se vuelve a empezar */
+            if (dio && t - ultimo > 2000000000u) c->estado = E_SIN_IMAGEN;
+            if (t - ultimo > (dio ? 2500000000u : 4000000000u)) break;     /* nada: se vuelve a empezar */
         }
         video_cierra(c);
         if (c->fin || c->se_fue) break;
         if (c->cambia != visto) { visto = c->cambia; intentos = 0; fijo = -1; memset(c->probado, 0, sizeof c->probado); c->estado = E_ABRIENDO; continue; }
-        if (dio) fijo = c->pide < 0 ? cual : -1;
+        if (dio) { if (c->pide < 0) fijo = cual; }
         else {
             if (++intentos >= 2) c->estado = E_SIN_IMAGEN;
-            if (c->pide < 0) { c->probado[cual] = true; fijo = -1; }
+            if (c->pide < 0 && fijo < 0) c->probado[cual] = true;
         }
         espera(c, abrio ? 150 : 400);
     }

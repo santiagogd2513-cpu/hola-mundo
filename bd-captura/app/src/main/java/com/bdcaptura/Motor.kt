@@ -20,6 +20,7 @@ import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -35,6 +36,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,7 +83,11 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     private var grabadora: Grabadora? = null
     private var empezo = 0L
     private var caido = false
-    val bitacora = ArrayDeque<String>()
+    private val diario = File(c.filesDir, "bitacora.txt")
+    /** Queda guardada: así el informe cuenta lo que pasó aunque la app se haya cerrado */
+    val bitacora = ArrayDeque<String>().apply { runCatching { if (diario.exists()) addAll(diario.readLines().takeLast(300)) } }
+    private var sinElla = 0L
+    private var ultimaBusca = 0L
     private val e = Estado()
     private var antes = LongArray(Estado.CUANTOS)
     private var antesT = 0L
@@ -98,7 +104,7 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
                     if (d != null && !usb.hasPermission(d)) { negado = d.deviceName; anota("Android no prestó la capturadora"); paso = Paso.PIDE_USB } else busca()
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> { anota("se conectó algo por USB"); busca() }
-                UsbManager.ACTION_USB_DEVICE_DETACHED -> if (de(i)?.deviceName == aparato?.deviceName) { anota("se desconectó"); suelta(true) }
+                UsbManager.ACTION_USB_DEVICE_DETACHED -> if (de(i)?.deviceName == aparato?.deviceName) { anota("Android avisa que se desconectó"); seFue() }
             }
         }
     }
@@ -107,8 +113,11 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     private fun de(i: Intent): UsbDevice? = i.getParcelableExtra(UsbManager.EXTRA_DEVICE)
 
     fun anota(t: String) = synchronized(bitacora) {
-        bitacora += SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date()) + "  " + t
+        val l = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date()) + "  " + t
+        bitacora += l
         while (bitacora.size > 300) bitacora.removeFirst()
+        runCatching { if (diario.length() > 60_000) diario.writeText(bitacora.joinToString("\n", postfix = "\n")) else diario.appendText(l + "\n") }
+        Unit
     }
 
     fun di(t: String) { aviso = t; mano.removeCallbacks(borraAviso); mano.postDelayed(borraAviso, 4500) }
@@ -123,6 +132,7 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
         if (visible) return
         visible = true
         pidiendo = null
+        anota("— abre la app ${BuildConfig.VERSION_NAME} —")
         ContextCompat.registerReceiver(c, oidos, IntentFilter().apply {
             addAction(PERMISO)
             addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
@@ -138,6 +148,8 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
         visible = false
         mano.removeCallbacks(mira)
         runCatching { c.unregisterReceiver(oidos) }
+        if (h != 0L) anota("sale de la app. " + resumen())
+        sinElla = 0
         suelta(false)
     }
 
@@ -187,7 +199,8 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
     private fun abre(d: UsbDevice) {
         paso = Paso.ABRIENDO
         val con = runCatching { usb.openDevice(d) }.getOrNull()
-        if (con == null) { anota("no se pudo abrir ${nombre(d)}"); paso = Paso.FALLO; return }
+        if (con == null) { if (noAbrio != d.deviceName) { noAbrio = d.deviceName; anota("no se pudo abrir ${nombre(d)}") }; paso = Paso.FALLO; return }
+        noAbrio = null
         val x = con.rawDescriptors ?: ByteArray(0)
         modos = Modo.lista(puente.modos(x))
         val quiere = recordado(d)?.let { k -> modos.firstOrNull { it.clave == k } }
@@ -207,6 +220,24 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
         viendoDesde = 0
         antes = LongArray(Estado.CUANTOS)
         antesT = 0
+    }
+
+    private var noAbrio: String? = null
+
+    private fun resumen() = "calidad ${e.modo}, buenos ${e.buenos}, rotos ${e.rotos}, paquetes malos ${e.malos}, cambios ${e.cambios}, error ${e.error}"
+
+    /** Con qué batería y temperatura estaba el celular: es él quien alimenta la capturadora */
+    private fun corriente() = runCatching {
+        val b = c.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))!!
+        "batería ${b.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)} %, ${b.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10} grados, cargando ${b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0}"
+    }.getOrDefault("")
+
+    private fun seFue() {
+        if (h != 0L) {
+            sinElla = System.nanoTime()
+            anota("se soltó. ${resumen()}. ${corriente()}. Android la ve todavía: ${usb.deviceList.values.any { it.deviceName == aparato?.deviceName }}")
+        }
+        suelta(true)
     }
 
     private fun suelta(sigue: Boolean) {
@@ -230,6 +261,9 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
         override fun run() {
             if (!visible) return
             unaVuelta()
+            // si se soltó, se busca cada segundo: el aviso de Android a veces llega tarde o antes de que ella esté lista
+            val n = System.nanoTime()
+            if (h == 0L && !caido && paso != Paso.PIDE_USB && n - ultimaBusca > 1_000_000_000L) { ultimaBusca = n; busca() }
             mano.postDelayed(this, 250)
         }
     }
@@ -242,11 +276,16 @@ class Motor(private val c: Context, private val puente: Puente = Nativo) {
             Estado.VIENDO -> Paso.VIENDO
             Estado.SIN_IMAGEN -> Paso.SIN_IMAGEN
             Estado.NO_SIRVE -> Paso.FALLO
-            Estado.SE_FUE -> { anota("la capturadora dejó de contestar (${e.error})"); suelta(true); return }
+            Estado.SE_FUE -> { anota("la capturadora dejó de contestar"); seFue(); return }
             else -> if (paso == Paso.SIN_IMAGEN) paso else Paso.ABRIENDO
         }
         if (nuevo != paso) anota("$paso → $nuevo  modo ${e.modo} error ${e.error} buenos ${e.buenos} rotos ${e.rotos} malos ${e.malos}")
         paso = nuevo
+        if (nuevo == Paso.VIENDO && sinElla != 0L) {
+            anota("volvió a los ${(n - sinElla) / 1_000_000} ms")
+            if (n - sinElla < 30_000_000_000L) di("La capturadora se soltó y volvió sola")
+            sinElla = 0
+        }
         puesto = modos.firstOrNull { it.indice == e.modo }
         if (n - antesT >= 1_000_000_000L) {
             if (antesT != 0L) {

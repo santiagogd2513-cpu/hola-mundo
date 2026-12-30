@@ -110,6 +110,19 @@ class MotorTest {
         usb.addOrUpdateUsbDevice(d, true); app.sendBroadcast(Intent(Motor.PERMISO).setPackage(app.packageName).putExtra(UsbManager.EXTRA_DEVICE, d)); corre(100); assertTrue("abre -1" in p.llamo)
     }
 
+    @Test fun siSeSueltaVuelveSolaYQuedaAnotado() {
+        permisos(); val d = Aparatos.nuevo(14); conecta(d, true); m.empieza(); p.d[0] = Estado.VIENDO.toLong(); p.d[1] = 1; p.d[12] = 5; corre(300)
+        @Suppress("DEPRECATION") app.sendStickyBroadcast(Intent(Intent.ACTION_BATTERY_CHANGED).putExtra("level", 80).putExtra("temperature", 310))
+        // se suelta y Android no manda ningún aviso, ni al irse ni al volver
+        usb.removeUsbDevice(d); p.d[0] = Estado.SE_FUE.toLong(); corre(300); p.d[0] = 0; corre(400); assertEquals(Paso.CONECTA, m.paso)
+        conecta(Aparatos.nuevo(14, "/dev/bus/usb/001/003"), true); Thread.sleep(1050); corre(300)
+        assertEquals(2, p.llamo.count { it.startsWith("abre") })
+        p.d[0] = Estado.VIENDO.toLong(); corre(300); assertEquals(Paso.VIENDO, m.paso); assertEquals("La capturadora se soltó y volvió sola", m.aviso)
+        // y el informe lo cuenta aunque la app se haya cerrado
+        m.para(); corre(300); m = Motor(app, p); val t = m.informe()
+        assertTrue(t, "se soltó. calidad 1" in t && "batería" in t && "volvió a los" in t && "sale de la app" in t)
+    }
+
     @Test fun aparatoRaro() { permisos(); conecta(Aparatos.nuevo(255), true); m.empieza(); corre(100); assertEquals(Paso.OTRA_COSA, m.paso) }
 
     @Test fun sinSonidoDirectoVaPorAndroidYElInformeSale() {

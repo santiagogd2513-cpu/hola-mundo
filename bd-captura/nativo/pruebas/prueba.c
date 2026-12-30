@@ -73,6 +73,8 @@ typedef struct {
     double fase; double muestras;
     uint32_t reclamadas;
     int destrancadas;
+    uint64_t tropieza;                              /* desde ahí, por 300 ms: los pedidos vuelven «apagados» y no recibe nuevos */
+    int tropiezos;
     unsigned azar;
 } Falsa;
 static Falsa *F;
@@ -141,6 +143,7 @@ static int f_manda(Usb *u, Pedido *p)
 {
     Falsa *f = (Falsa *)u; const int k = p->punto == 0x82;
     if (f->muere && ahora_ns() - f->t0 > f->muere) return -ENODEV;
+    if (f->tropieza && ahora_ns() - f->t0 > f->tropieza && ahora_ns() - f->t0 < f->tropieza + 300000000u) { ++f->tropiezos; return -EINVAL; }
     if (!f->nc[k]) { if (k) f->t_s = ahora_ns(); else f->t_v = ahora_ns(); }
     f->cola[k][f->nc[k]++] = p; return 0;
 }
@@ -173,6 +176,7 @@ static int f_recoge(Usb *u, Pedido **q, int ms)
         const uint64_t t = ahora_ns();
         if (f->muere && t - f->t0 > f->muere) return -ENODEV;
         for (int k = 0; k < 2; ++k) for (int i = 0; i < f->nc[k]; ++i) if (f->cola[k][i]->largo & 0x80000000u) { f->cola[k][i]->largo &= 0x7fffffffu; return saca(f, k, i, q); }
+        if (f->tropieza && t - f->t0 > f->tropieza && t - f->t0 < f->tropieza + 300000000u) for (int k = 0; k < 2; ++k) if (f->nc[k]) { Pedido *p = f->cola[k][0]; p->estado = -ESHUTDOWN; p->llego = 0; for (uint32_t i = 0; i < p->paquetes; ++i) { p->p[i].llego = 0; p->p[i].estado = -ESHUTDOWN; } return saca(f, k, 0, q); }
         if (f->nc[1] && t >= f->t_s + 4000000u) {
             Pedido *p = f->cola[1][0]; f->t_s += 4000000u; if (t > f->t_s + 200000000u) f->t_s = t;
             const Sonido *s = &f->a.sonido[0]; const uint32_t cada = (uint32_t)s->canales * s->bytes;
@@ -348,6 +352,14 @@ static void caso(int n)
         ms2109(&x); falsa(&f, &x); static int chica[2] = {390, 180}; Captura *c = cap_abre(&f.u, x.d, x.n, 5, true); cap_pantalla(c, chica); duerme(1); cap_estado(c, st); ESPERA(st[D_AL] == 480, "modo de %d líneas", (int)st[D_AL]); cap_tamano(c, &vid[0], &vid[1]);
         cap_graba(c, vid); cap_estado(c, st); const int64_t g = st[D_GRABADOS], b = st[D_BUENOS]; duerme(2.5); cap_estado(c, st); cap_graba(c, NULL);
         const int van = (int)(st[D_GRABADOS] - g), son = (int)(st[D_BUENOS] - b); printf("   grabados %d de %d\n", van, son); ESPERA(van >= son - 3 && son > 140, "se perdieron"); acaba(c); break; }
+    case 18: {                                      /* un tropiezo que no es una desconexión: sigue sola y en el mismo sitio */
+        ms2109(&x); falsa(&f, &x); f.tropieza = 1200000000u; Captura *c = cap_abre(&f.u, x.d, x.n, 5, true); duerme(1.4); cap_estado(c, st); ESPERA(st[D_ESTADO] == E_VIENDO, "en el tropiezo: %d", (int)st[D_ESTADO]);
+        duerme(.5); cap_estado(c, st); const int64_t b = st[D_BUENOS], s = st[D_SONARON]; duerme(1); cap_estado(c, st);
+        ESPERA(f.tropiezos > 5 && st[D_ESTADO] == E_VIENDO && st[D_CAMBIOS] == 1, "tropiezos %d estado %d cambios %d", f.tropiezos, (int)st[D_ESTADO], (int)st[D_CAMBIOS]);
+        ESPERA(st[D_BUENOS] - b > 50 && st[D_SONARON] - s > 45000, "volvió a medias: %d cuadros, %d de sonido", (int)(st[D_BUENOS] - b), (int)(st[D_SONARON] - s)); acaba(c); break; }
+    case 19: {                                      /* la consola pasa un buen rato apagada: vuelve sola y con la misma calidad */
+        ms2109(&x); falsa(&f, &x); f.apaga = 1000000000u; f.prende = 17000000000u; Captura *c = cap_abre(&f.u, x.d, x.n, -1, true); duerme(.9); cap_estado(c, st); const int64_t m = st[D_MODO]; duerme(19); cap_estado(c, st);
+        ESPERA(st[D_ESTADO] == E_VIENDO && st[D_MODO] == m, "estado %d, modo %d y era %d", (int)st[D_ESTADO], (int)st[D_MODO], (int)m); acaba(c); break; }
     case 16: {                                      /* una que no es de video */
         aparato(&x); interfaz(&x, 0, 0, 1, 0xff, 0); punto(&x, 0x81, 5, 0x1400, 1); falsa(&f, &x); Captura *c = cap_abre(&f.u, x.d, x.n, -1, true); cap_pantalla(c, tam); unsigned long nf = 0; ESPERA(!cap_foto(c, &nf), "foto"); cap_estado(c, st); ESPERA(st[D_ESTADO] == E_NO_SIRVE, "estado"); cap_cierra(c); break; }
     }
