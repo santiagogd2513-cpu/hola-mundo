@@ -96,6 +96,14 @@ enum {
     GAS_FIRST_MS = 6000,
 };
 
+/* La TU2 (scripts-tu2/cliente.h) cambia estas tres: el dueño que se baja sigue siendo cliente, vuelve a su carro antes de irse, y sirve
+ * cualquier surtidor de la estación. En el plugin quedan como siempre. */
+#ifndef GAS_DRIVER_OK
+#define GAS_DRIVER_OK(time, ped) (CALL(CN_DRIVER, gas.car, UINT32_MAX) == gas.driver)
+#define GAS_AT_PUMP(ped) (gas_meters_to_pump(ped) <= GAS_PUMP_M)
+#define GAS_LEAVES_LATER() false
+#endif
+
 enum GasStep { GS_OFF, GS_WAIT_NEXT, GS_LOADING, GS_COMING, GS_WAITING, GS_FILLING };
 
 static struct {
@@ -225,6 +233,7 @@ static void gas_send_away(void)
         CALL(CN_RELEASE_MODEL, gas.car_model);
         CALL(CN_RELEASE_MODEL, gas.driver_model);
     }
+    if (GAS_LEAVES_LATER()) return;
     if (gas.car && CALL(CN_EXISTS, gas.car)) {
         if (gas.driver && CALL(CN_EXISTS, gas.driver) && !CALL(CN_PED_DEAD, gas.driver, 1) &&
             CALL(CN_DRIVER, gas.car, UINT32_MAX) == gas.driver) {
@@ -442,12 +451,12 @@ static void gas_tick(uint32_t time, uint32_t ped, uint32_t car, uint16_t buttons
     // Con cliente: si se dañó, el conductor murió o se lo sacaron del puesto, ese cliente se pierde.
     if (gas.step >= GS_COMING &&
         (!CALL(CN_EXISTS, gas.car) || CALL(CN_ENTITY_DEAD, gas.car) || !CALL(CN_EXISTS, gas.driver) ||
-         CALL(CN_PED_DEAD, gas.driver, 1) || CALL(CN_DRIVER, gas.car, UINT32_MAX) != gas.driver)) {
+         CALL(CN_PED_DEAD, gas.driver, 1) || !GAS_DRIVER_OK(time, ped))) {
         gas_lost(time, "Al cliente le pasó algo y se fue.");
         return;
     }
     // Junto al surtidor, RT es de la manguera: no dispara ni pega.
-    const bool at_pump = on_foot && gas_meters_to_pump(ped) <= GAS_PUMP_M;
+    const bool at_pump = on_foot && GAS_AT_PUMP(ped);
     if (at_pump && (gas.step == GS_WAITING || gas.step == GS_FILLING)) {
         static const uint16_t quiet[] = {GAS_QUIET};
         for (unsigned i = 0; i < sizeof quiet / sizeof *quiet; ++i) CALL(CN_DISABLE_CONTROL, 0, quiet[i], 1);
