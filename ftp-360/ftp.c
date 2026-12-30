@@ -613,6 +613,7 @@ static void send_file(Session *s, const char *argument)
     bool valid = resolve(s, argument, path);
     unsigned capture = valid ? capture_kind(path) : 0;
     if (capture) {
+        give_buffers(s);  /* los de un listado anterior: la captura necesita esa memoria */
         lock_take(capture_lock);
         bool taken = screen_capture(capture != 2, capture == 3, real, sizeof real);
         lock_give(capture_lock);

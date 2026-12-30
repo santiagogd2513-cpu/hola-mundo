@@ -5,9 +5,9 @@ los juegos.
 
 ## Instalar
 
-1. Copia `FTP360-V2.4.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
+1. Copia `FTP360-V2.4.1.xex` y `ftp.ini` a la misma carpeta (por ejemplo `Hdd:\Plugins\`).
 2. Edita `ftp.ini`: pon tu usuario y contraseña.
-3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.4.xex`.
+3. En `launch.ini` de Dash Launch, en `[Plugins]`, agrega una línea libre: `plugin3 = Hdd:\Plugins\FTP360-V2.4.1.xex`.
 4. Reinicia la consola. Conéctate con tu cliente FTP a la IP de la consola, puerto 25565, modo pasivo.
 
 **No abras el puerto 25565 en el router**: es solo para tu red de la casa.
@@ -29,8 +29,15 @@ Hasta 8 conexiones a la vez.
 El plugin pedía su memoria con el tipo 0 de `MmAllocatePhysicalMemoryEx`, sin decir de quién era: podía salir de la
 del juego. Ahora la pide y la suelta con el tipo 2, el que usa `xam` para la suya. Como la del sistema es poca, los
 bloques de más de 32 KB no pasan de 2 MB entre todas las conexiones; de ahí en adelante se trabaja con búferes de
-32 KB. Las capturas guardan en memoria las franjas que quepan y leen el resto de la tele con el juego detenido. Al
-arrancar, `ftp.log` dice cuánta memoria del sistema quedaba libre. Falta probarlo en la consola.
+32 KB. Al arrancar, `ftp.log` dice cuánta memoria del sistema quedaba libre.
+
+**V2.4.1: capturas otra vez de un solo cuadro.** Con el tope de 2 MB, en la consola solo cupieron 384 de las 720 filas;
+el resto se leyó de la tele mientras se comprimía; parece que el vigilante soltó el juego a los 3 s, y la mitad de abajo salió de
+muchos cuadros. Ahora, si la pantalla tal cual (3,7 MB) no cabe, se guarda apretada: brillo de cada punto y color de
+cada cuadro de 2x2, lo mismo que guarda un JPG (1,4 MB). Con el juego detenido ya no se toca el disco: el nombre del
+archivo se busca antes y el archivo se crea después. `ftp.log` dice cuánto estuvo quieto el juego. El BMP también sale
+con el color a la mitad cuando no cabe tal cual. Si el juego no se deja detener, aún puede salir de varios cuadros.
+Falta probarlo en la consola.
 
 ## V2.3: subir por varios carriles
 

@@ -340,6 +340,27 @@ def main():
         server.terminate()
         server.wait()
 
+    # V2.4.1: con el tope de la consola la pantalla se guarda apretada (brillo y color): debe verse igual.
+    server = subprocess.Popen([SERVER, root, ini],
+                              env=dict(os.environ, FTP_PRUEBA_TOPE='1', FTP_MEMORIA_TOTAL=str(2 << 20)))
+    try:
+        wait_port(PORT)
+        f = login()
+        for kind in ('jpg', 'bmp'):
+            out = io.BytesIO()
+            f.nlst('/')  # el listado deja búferes tomados: la captura los devuelve primero
+            f.retrbinary('RETR /captura.' + kind, out.write, 1 << 20)
+            ok = len(out.getvalue()) > 1000
+            if ok and Image:
+                got = Image.open(io.BytesIO(out.getvalue())).convert('RGB').tobytes()
+                mse = sum((a - b) ** 2 for a, b in zip(want[::97], got[::97])) / len(want[::97])
+                ok = len(got) == len(want) and mse < 60
+            check(f'captura.{kind} con el tope de la consola se ve igual', ok)
+        f.quit()
+    finally:
+        server.terminate()
+        server.wait()
+
     # V1.7: el juego en movimiento (cada cuadro corre el azul 40). Se mira de qué cuadro salió cada franja de 16 filas:
     # en la V1.6 se leía una franja, se comprimía, se leía la otra... y salían de muchísimos cuadros (rayas).
     def frames_in(j):
@@ -353,8 +374,11 @@ def main():
                 found.append(s)
         return len(found)
 
+    TOPE = {'FTP_PRUEBA_TOPE': '1', 'FTP_MEMORIA_TOTAL': str(2 << 20)}
     for name, env, limit in [('con memoria', {}, 3),
                              ('con memoria solo para la mitad', {'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, None),
+                             ('con el tope de la consola (V2.4.1)', TOPE, None),
+                             ('congelado y con el tope de la consola (V2.4.1)', dict(TOPE, FTP_PRUEBA_CONGELAR='1'), 1),
                              ('con el juego congelado (V1.8)', {'FTP_PRUEBA_CONGELAR': '1'}, 1),
                              ('congelado y con poca memoria', {'FTP_PRUEBA_CONGELAR': '1',
                                                                'FTP_MEMORIA_TOTAL': str(30 * 61440 + 200000)}, 1)]:

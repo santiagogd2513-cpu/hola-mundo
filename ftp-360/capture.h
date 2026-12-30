@@ -17,9 +17,12 @@ typedef struct {
 /* Índice de un punto dentro de las baldosas de 32x32 de la GPU (el de libxenon, probado en la consola por xsdk). */
 uint32_t tiled_index(uint32_t x, uint32_t y, uint32_t width);
 uint64_t capture_bytes(uint32_t width, uint32_t height);
-/* Guarda la pantalla en Capturas/captura-NNNN.bmp (o .jpg si [jpeg]) de la primera unidad escribible y da su ruta. unsure: cuántas
-   franjas de 32 filas no se pudieron leer mientras esa imagen estaba en la tele (0: limpia). */
-bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity, uint32_t *unsure);
+/* El primer nombre libre: Capturas/captura-NNNN.bmp (o .jpg si [jpeg]) de la primera unidad escribible. Mira el disco,
+   que puede tardar: se llama antes de congelar el juego. */
+bool capture_name(char *path, unsigned capacity, bool jpeg);
+/* Guarda la pantalla en [path]. unsure: cuántas franjas de 32 filas no se pudieron leer mientras esa imagen estaba en
+   la tele (0: limpia). */
+bool capture_save(const Screen *screen, bool jpeg, const char *path, uint32_t *unsure);
 /* V1.5: lo que pesó el último JPG (0 si aún no hay); el listado lo muestra como tamaño de «captura.jpg». */
 extern uint32_t capture_jpeg_bytes;
 /* De la última captura: cuánto tardó la copia entera de un tirón y cuántas veces se intentó (para el log). */

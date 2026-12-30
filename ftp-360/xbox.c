@@ -759,9 +759,13 @@ static bool suspend_ready(void)
     return kt.ready;
 }
 
+static uint32_t suspended_count, skipped_count;
+static uint64_t released_at;  /* cuándo volvió a andar el juego, para el log */
+
 static void resume_title(void)
 {
     if (!__atomic_exchange_n(&frozen_flag, 0, __ATOMIC_ACQ_REL)) return;  /* solo una vez (el vigilante o la captura) */
+    released_at = clock_now();
     for (uint32_t i = frozen_count; i-- > 0;) kt.resume(frozen_threads[i]);
     frozen_count = 0;
 }
@@ -817,7 +821,7 @@ static bool suspend_title(void)
         xsdk_plugin_log("Congelar: sin hilo vigilante; capturas sin congelar");
         return false;
     }
-    xsdk_plugin_log("Congelar: %u hilos del juego suspendidos (%u saltados)", (unsigned)frozen_count, skipped);
+    suspended_count = frozen_count, skipped_count = skipped;  /* se anota después: congelado no se toca el disco */
     thread_sleep(SUSPEND_SETTLE_MS);
     return true;
 }
@@ -858,6 +862,9 @@ static uint32_t shown_address(void) { return gpu_registers[D1GRPH_PRIMARY_SURFAC
 
 bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
+    if (!capture_name(path, capacity, jpeg)) return false;
+    uint64_t asked = clock_now();
+    suspended_count = 0;
     bool frozen = freeze_game();
     Surface s;
     if (!read_surface(&s)) {
@@ -869,24 +876,30 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
     uint32_t rows = tiled ? (s.height + 31) & ~31u : s.height;
     uint32_t bytes = s.pitch * rows * 4;
     const uint8_t *pixels = map_surface(s.address, bytes);
-    xsdk_plugin_log("Captura: direccion %08X, %ux%u, pitch %u, control %08X, %s, vista %08X, %s", (unsigned)s.address,
-        (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch, (unsigned)s.control, tiled ? "baldosas" : "lineal",
-        (unsigned)(uintptr_t)pixels, frozen ? "juego congelado" : "sin congelar");
     if (!pixels) {
         release_game();
+        xsdk_plugin_log("Captura: la direccion %08X no se puede leer", (unsigned)s.address);
         return false;
     }
     Screen screen = {pixels, s.width, s.height, s.pitch, tiled, 0, 1, 2, s.address, shown_address, release_game};
     uint64_t started = clock_now();
     uint32_t unsure = 0;
-    bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
+    bool ok = capture_save(&screen, jpeg, path, &unsure);
     release_game();
+    xsdk_plugin_log("Captura: direccion %08X, %ux%u, pitch %u, control %08X, %s, vista %08X, %s", (unsigned)s.address,
+        (unsigned)s.width, (unsigned)s.height, (unsigned)s.pitch, (unsigned)s.control, tiled ? "baldosas" : "lineal",
+        (unsigned)(uintptr_t)pixels, frozen ? "juego congelado" : "sin congelar");
+    if (suspended_count)
+        xsdk_plugin_log("Congelar: %u hilos del juego suspendidos (%u saltados)", (unsigned)suspended_count,
+            (unsigned)skipped_count);
     uint32_t ms = (uint32_t)((clock_now() - started) / 10000);
     if (ok)
         xsdk_plugin_log("Captura guardada en %s (%u ms; copia de un tiron: %u ms, %u intentos; %u franjas sin garantia)",
             path, (unsigned)ms, (unsigned)capture_copy_ms, (unsigned)capture_copy_tries, (unsigned)unsure);
     else
         xsdk_plugin_log("Captura: no se pudo guardar");
+    if (released_at > asked)
+        xsdk_plugin_log("Captura: el juego estuvo quieto %u ms", (unsigned)((released_at - asked) / 10000));
     return ok;
 }
 
@@ -1075,7 +1088,7 @@ void plugin_main(HANDLE module)
         append(log_path, &used, sizeof log_path, "\\Device\\Harddisk0\\Partition1\\ftp.log");
     }
     xsdk_plugin_log_open(log_path);
-    xsdk_plugin_log(found ? "FTP 360 V2.4: configuracion de %s" : "FTP 360 V2.4: sin ftp.ini%s, usuario y clave xbox",
+    xsdk_plugin_log(found ? "FTP 360 V2.4.1: configuracion de %s" : "FTP 360 V2.4.1: sin ftp.ini%s, usuario y clave xbox",
         found ? ini_path : "");
     xsdk_plugin_log("Memoria del sistema libre: %u KB; el FTP usa máximo %u KB", system_free_kb(),
         (unsigned)(MEMORY_LIMIT / 1024));

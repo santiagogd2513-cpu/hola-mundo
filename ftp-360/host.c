@@ -423,6 +423,7 @@ uint64_t screen_capture_bytes(void) { return capture_bytes(FAKE_W, FAKE_H); }
 bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
 {
     /* La tercera captura, siempre por franjas, para probar también ese camino. */
+    if (!capture_name(path, capacity, jpeg)) return false;
     capture_whole = ++captures % 3 != 0;
     frame_shift = 0;
     paint_fake_screen(true);
@@ -437,7 +438,7 @@ bool screen_capture(bool tiled, bool jpeg, char *path, unsigned capacity)
         while (!game_waiting) usleep(100);   /* se detiene con la nuestra en la tele, como al llamar a VdSwap */
     }
     uint32_t unsure;
-    bool ok = capture_save(&screen, jpeg, path, capacity, &unsure);
+    bool ok = capture_save(&screen, jpeg, path, &unsure);
     fake_release();
     game_running = false;
     pthread_join(game, 0);

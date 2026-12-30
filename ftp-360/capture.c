@@ -60,7 +60,7 @@ static void put32(uint8_t *at, uint32_t value)
 }
 
 /* «<unidad>/Capturas/captura-0007.bmp» (o .jpg), el primer número que no tenga ni BMP ni JPG. */
-static bool free_name(char *path, unsigned capacity, bool jpeg)
+bool capture_name(char *path, unsigned capacity, bool jpeg)
 {
     static unsigned next = 1;
     for (unsigned drive = 0; drive < drive_count(); ++drive) {
@@ -139,11 +139,15 @@ enum { STRIPE_ROWS = 32, MAX_STRIPES = 4096 / STRIPE_ROWS, WAIT_LIMIT_MS = 1500 
  * veces más rápido, así que todas salen de uno o dos cuadros seguidos aunque vayas manejando. Cada una va en su
  * pedacito de memoria (160 KB a 1280 de ancho), no en un bloque de 3 MB que con un juego pesado no hay. Se convierten
  * después, con calma. Las franjas que no quepan en memoria se leen de la tele al convertirlas, fila por fila.
+ * V2.4: la pantalla tal cual son 3,7 MB y en la consola el FTP usa máximo 2. Si no cabe toda, se guarda apretada: el
+ * brillo de cada punto y el color de cada cuadro de 2x2, que es lo mismo que guarda un JPG. Son 1,4 MB y sale completa
+ * de un solo cuadro.
  */
 typedef struct {
     const Screen *screen;
     uint32_t *raw[MAX_STRIPES];
     uint32_t kept;
+    bool small;              /* V2.4: raw guarda brillo y color (1,5 bytes por punto), no los 4 bytes de la tele */
     bool give_up;            /* la imagen dejó de salir 1.5 s: lo que falte se lee sin esperar */
     bool bad[MAX_STRIPES];   /* franjas leídas sin esa garantía */
 } Grab;
@@ -174,15 +178,85 @@ static void copy_stripe(Grab *g, uint32_t i)
     copy_words(g->raw[i], from, stripe_bytes(g->screen, i) / 4);
 }
 
-/* Toma memoria para todas las franjas que se pueda y las copia. */
+/* Una franja apretada: 32 filas de brillo (Y) y después 16 de color (Cb) y 16 de color (Cr), a la mitad de ancho. */
+static uint32_t small_bytes(const Screen *screen)
+{
+    return screen->width * STRIPE_ROWS + 2 * ((screen->width + 1) / 2) * (STRIPE_ROWS / 2);
+}
+
+static uint8_t to_byte(int value) { return (uint8_t)(value < 0 ? 0 : value > 255 ? 255 : value); }
+
+/* Lee cada punto de la tele una sola vez, de a 4 bytes: la memoria de video es lenta. */
+static void squeeze_stripe(Grab *g, uint32_t stripe)
+{
+    const Screen *screen = g->screen;
+    const uint32_t *from = (const uint32_t *)(const void *)screen->pixels;
+    uint32_t width = screen->width, half = (width + 1) / 2, first = stripe * STRIPE_ROWS;
+    uint32_t rows = screen->height - first < STRIPE_ROWS ? screen->height - first : STRIPE_ROWS;
+    uint8_t *light = (uint8_t *)g->raw[stripe], *cb = light + width * STRIPE_ROWS, *cr = cb + half * (STRIPE_ROWS / 2);
+    for (uint32_t y = 0; y < rows; y += 2)
+        for (uint32_t x = 0; x < width; x += 2) {
+            int red = 0, green = 0, blue = 0, count = 0;
+            for (uint32_t dy = 0; dy < 2 && y + dy < rows; ++dy)
+                for (uint32_t dx = 0; dx < 2 && x + dx < width; ++dx) {
+                    uint32_t px = x + dx, py = first + y + dy;
+                    uint32_t word = from[screen->tiled ? tiled_index(px, py, screen->pitch) : py * screen->pitch + px];
+                    const uint8_t *pixel = (const uint8_t *)&word;
+                    int b = pixel[screen->blue], gr = pixel[screen->green], r = pixel[screen->red];
+                    light[(y + dy) * width + px] = (uint8_t)((19595 * r + 38470 * gr + 7471 * b + 32768) >> 16);
+                    red += r, green += gr, blue += b, ++count;
+                }
+            if (count == 2) red *= 2, green *= 2, blue *= 2;  /* el borde de una imagen de medida impar */
+            else if (count == 1) red *= 4, green *= 4, blue *= 4;
+            uint32_t at = y / 2 * half + x / 2;
+            cb[at] = to_byte(128 + ((-11059 * red - 21709 * green + 32768 * blue + (1 << 17)) >> 18));
+            cr[at] = to_byte(128 + ((32768 * red - 27439 * green - 5329 * blue + (1 << 17)) >> 18));
+        }
+}
+
+/* Una fila apretada otra vez a B, G, R. */
+static void open_row(const Grab *g, uint32_t y, uint8_t *out, uint32_t row_bytes)
+{
+    uint32_t width = g->screen->width, half = (width + 1) / 2, row = y % STRIPE_ROWS;
+    const uint8_t *base = (const uint8_t *)g->raw[y / STRIPE_ROWS];
+    const uint8_t *light = base + row * width, *cb = base + width * STRIPE_ROWS + row / 2 * half;
+    const uint8_t *cr = cb + half * (STRIPE_ROWS / 2);
+    for (uint32_t x = 0; x < width; ++x, out += 3) {
+        int l = light[x] * 65536 + 32768, b = cb[x / 2] - 128, r = cr[x / 2] - 128;
+        out[0] = to_byte((l + 116130 * b) >> 16);
+        out[1] = to_byte((l - 22554 * b - 46802 * r) >> 16);
+        out[2] = to_byte((l + 91881 * r) >> 16);
+    }
+    for (uint32_t pad = width * 3; pad < row_bytes; ++pad) *out++ = 0;
+}
+
+static void save_stripe(Grab *g, uint32_t i)
+{
+    if (g->small) squeeze_stripe(g, i);
+    else copy_stripe(g, i);
+}
+
+static void grab_free(Grab *g)
+{
+    while (g->kept)
+        --g->kept, memory_give(g->raw[g->kept], g->small ? small_bytes(g->screen) : stripe_bytes(g->screen, g->kept));
+}
+
+/* Toma memoria para todas las franjas (tal cual o, si no caben, apretadas) y las copia. */
 static void grab_take(Grab *g, const Screen *screen)
 {
     uint32_t stripes = (screen->height + STRIPE_ROWS - 1) / STRIPE_ROWS, left;
     g->screen = screen;
     g->kept = 0;
+    g->small = false;
     g->give_up = false;
     for (uint32_t i = 0; i < stripes; ++i) g->bad[i] = false;
     while (g->kept < stripes && (g->raw[g->kept] = memory_take(stripe_bytes(screen, g->kept)))) ++g->kept;
+    if (g->kept < stripes) {
+        grab_free(g);
+        g->small = true;
+        while (g->kept < stripes && (g->raw[g->kept] = memory_take(small_bytes(screen)))) ++g->kept;
+    }
     bool done[MAX_STRIPES];
     for (uint32_t i = 0; i < g->kept; ++i) done[i] = false;
     left = g->kept;
@@ -191,7 +265,7 @@ static void grab_take(Grab *g, const Screen *screen)
         bool progress = false;
         for (uint32_t i = 0; i < g->kept; ++i) {
             if (done[i] || !showing(screen)) continue;
-            copy_stripe(g, i);
+            save_stripe(g, i);
             if (!showing(screen)) continue;  /* el juego la cambió a mitad: no vale */
             done[i] = true;
             --left;
@@ -202,13 +276,17 @@ static void grab_take(Grab *g, const Screen *screen)
         else thread_sleep(1);
     }
     for (uint32_t i = 0; i < g->kept; ++i)
-        if (!done[i]) copy_stripe(g, i), g->bad[i] = true;
+        if (!done[i]) save_stripe(g, i), g->bad[i] = true;
 }
 
 /* La fila [y] convertida: de su franja copiada, o de la tele esperando a que esté. */
 static void grab_row(Grab *g, uint32_t y, uint8_t *out, uint32_t row_bytes)
 {
     uint32_t stripe = y / STRIPE_ROWS;
+    if (stripe < g->kept && g->small) {
+        open_row(g, y, out, row_bytes);
+        return;
+    }
     if (stripe < g->kept) {
         Screen still = *g->screen;  /* la franja copiada es como una tele de 32 filas que ya no cambia */
         still.pixels = (const uint8_t *)g->raw[stripe];
@@ -246,7 +324,7 @@ static uint32_t grab_give(Grab *g)
 {
     uint32_t stripes = (g->screen->height + STRIPE_ROWS - 1) / STRIPE_ROWS, bad = 0;
     for (uint32_t i = 0; i < stripes; ++i) bad += g->bad[i];
-    while (g->kept) --g->kept, memory_give(g->raw[g->kept], stripe_bytes(g->screen, g->kept));
+    grab_free(g);
     return bad;
 }
 
@@ -340,7 +418,7 @@ enum { JPEG_QUALITY = 90, JPEG_CHUNK = 64 * 1024, BAND_ROWS = 16 };
  * comprimía, se leía la otra...: entre la primera y la última pasaba más de un segundo y, manejando, cada franja salía
  * de un cuadro distinto (rayas con las luces del carro donde no iban).
  */
-static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint32_t *unsure)
+static bool save_jpeg(const Screen *screen, const char *path, uint32_t row_bytes, uint32_t *unsure)
 {
     uint32_t width = screen->width, height = screen->height, band_bytes = row_bytes * BAND_ROWS;
     uint8_t *band = memory_take(band_bytes);
@@ -353,9 +431,10 @@ static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint
     Grab grab;
     grab_take(&grab, screen);
     release_if_copied(&grab);
+    File *file = fs_open_write(path, false);  /* el disco, solo con el juego ya andando */
     JpegFile out = {file, 0};
     Jpeg jpeg;
-    bool ok = jpeg_begin(&jpeg, width, height, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
+    bool ok = file && jpeg_begin(&jpeg, width, height, JPEG_QUALITY, chunk, JPEG_CHUNK, jpeg_to_file, &out);
     while (ok && jpeg.next_row < height) {
         uint32_t first = jpeg.next_row, rows = jpeg_band_rows(&jpeg);
         for (uint32_t r = 0; r < rows; ++r) grab_row(&grab, first + r, band + r * row_bytes, row_bytes);
@@ -366,60 +445,48 @@ static bool save_jpeg(const Screen *screen, File *file, uint32_t row_bytes, uint
     *unsure = grab_give(&grab);
     memory_give(chunk, JPEG_CHUNK);
     memory_give(band, band_bytes);
-    if (!bytes) return false;
-    capture_jpeg_bytes = bytes;
-    fs_truncate(file, bytes);
-    return true;
+    if (!file) return false;
+    if (bytes) capture_jpeg_bytes = bytes, fs_truncate(file, bytes);
+    fs_close(file);
+    if (!bytes) fs_remove(path, false);
+    return bytes != 0;
 }
 
-bool capture_save(const Screen *screen, bool jpeg, char *path, unsigned capacity, uint32_t *unsure)
+bool capture_save(const Screen *screen, bool jpeg, const char *path, uint32_t *unsure)
 {
     uint32_t width = screen->width, height = screen->height;
     uint32_t row_bytes = (width * 3 + 3) & ~3u;
     *unsure = 0;
     capture_copy_ms = capture_copy_tries = 0;
-    if (!width || !height || width > screen->pitch || height > MAX_STRIPES * STRIPE_ROWS ||
-        !free_name(path, capacity, jpeg))
+    if (!width || !height || width > screen->pitch || height > MAX_STRIPES * STRIPE_ROWS)
         return false;
-    uint32_t total = (uint32_t)capture_bytes(width, height);
-    File *file = fs_open_write(path, false);
-    if (!file) return false;
-    bool ok;
-    if (jpeg) {
-        ok = save_jpeg(screen, file, row_bytes, unsure);
-        fs_close(file);
-        if (!ok) fs_remove(path, false);
-        return ok;
-    }
+    if (jpeg) return save_jpeg(screen, path, row_bytes, unsure);
 
-    uint32_t chunk = write_chunk(row_bytes);
+    uint32_t total = (uint32_t)capture_bytes(width, height), chunk = write_chunk(row_bytes);
     uint8_t *buffer = memory_take(chunk);
-    if (!buffer) {
-        release(screen);
-        fs_close(file);
-        fs_remove(path, false);
-        return false;
-    }
+    if (!buffer) return false;
     uint32_t rows = screen->tiled ? (height + STRIPE_ROWS - 1) & ~(uint32_t)(STRIPE_ROWS - 1) : height;
     uint32_t raw_bytes = screen->pitch * rows * 4;
     uint32_t *raw = capture_whole && !whole_too_slow ? memory_take(raw_bytes) : 0;
-    if (raw && snapshot(screen, raw, raw_bytes / 4)) {
+    bool ok = raw && snapshot(screen, raw, raw_bytes / 4);
+    Grab grab;
+    Screen still = *screen;
+    if (ok) {
         release(screen);
-        Screen still = *screen;
         still.pixels = (const uint8_t *)raw;
         still.shown = 0;
-        ok = write_rows(&still, 0, file, row_bytes, buffer);
-        memory_give(raw, raw_bytes);
     } else {
-        if (raw) memory_give(raw, raw_bytes);
-        Grab grab;
+        if (raw) memory_give(raw, raw_bytes), raw = 0;
         grab_take(&grab, screen);
         release_if_copied(&grab);
-        ok = write_rows(screen, &grab, file, row_bytes, buffer);
-        release(screen);
-        *unsure = grab_give(&grab);
     }
+    File *file = fs_open_write(path, false);  /* el disco, solo con el juego ya andando */
+    ok = file && write_rows(raw ? &still : screen, raw ? 0 : &grab, file, row_bytes, buffer);
+    release(screen);
+    if (raw) memory_give(raw, raw_bytes);
+    else *unsure = grab_give(&grab);
     memory_give(buffer, chunk);
+    if (!file) return false;
     if (ok) fs_truncate(file, total);
     fs_close(file);
     if (!ok) fs_remove(path, false);
