@@ -34,6 +34,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,20 +52,24 @@ import com.bdfiles.AppViewModel
 import com.bdfiles.core.FileSource
 import com.bdfiles.core.formatSize
 import com.bdfiles.ui.theme.BD
+import com.bdfiles.usb.BlockDevice
 import com.bdfiles.usb.CapacityResult
 import com.bdfiles.usb.CapacityTest
 import com.bdfiles.usb.FatFormatter
 import com.bdfiles.usb.FormatException
 import com.bdfiles.usb.FormatOptions
 import com.bdfiles.usb.FsKind
+import com.bdfiles.usb.PartitionTable
+import com.bdfiles.usb.TableKind
 import com.bdfiles.usb.TestStore
 import com.bdfiles.usb.UsbHost
-import com.bdfiles.usb.UsbMassStorage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -82,6 +88,12 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
     val device: UsbDevice? = devices.firstOrNull { it.deviceName == selDevice } ?: devices.firstOrNull()
     val volume = volumes.firstOrNull { it.key == selVolume } ?: volumes.firstOrNull()
 
+    // La lista se actualiza sola al conectar o desconectar.
+    DisposableEffect(Unit) {
+        val stop = UsbHost.watch(ctx) { revision++; vm.refreshVolumes() }
+        onDispose { stop() }
+    }
+
     var showInfo by remember { mutableStateOf(false) }
     var showTest by remember { mutableStateOf(false) }
     var showFormat by remember { mutableStateOf(false) }
@@ -99,7 +111,7 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
     ) { pad ->
         Column(Modifier.padding(pad).padding(horizontal = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                "Conecta la memoria, el disco o el lector con el cable OTG y toca «Buscar». Formatear, abrir el disco de Xbox 360 y copiar un disco piden el permiso especial del USB.",
+                "Conecta la memoria, el disco o el lector con el cable OTG. Formatear, abrir el disco de Xbox 360 y copiar un disco piden el permiso especial del USB.",
                 style = MaterialTheme.typography.bodySmall, color = BD.TextLow,
             )
 
@@ -122,7 +134,10 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
             // Formatear: el único con el degradado de la app.
             Box(
                 Modifier.fillMaxWidth().height(54.dp).background(BD.gradient, RoundedCornerShape(16.dp))
-                    .clickable(enabled = device != null) { showFormat = true },
+                    .clickable {
+                        if (device != null) showFormat = true
+                        else vm.message = "Android no muestra ninguna memoria por USB. Conéctala con el cable OTG; una tarjeta SD puesta en el celular se formatea desde los ajustes de Android."
+                    },
                 contentAlignment = Alignment.Center,
             ) { Text("Formatear…", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp) }
             OutlinedButton(onClick = { showInfo = true }, modifier = Modifier.fillMaxWidth(), enabled = device != null || volume != null) { Text("Información") }
@@ -158,8 +173,8 @@ fun UsbToolsScreen(vm: AppViewModel, onBack: () -> Unit) {
 
     if (showInfo) InfoDialog(vm, device, volume, onClose = { showInfo = false })
     if (showTest && volume != null) TestDialog(vm, volume, onClose = { showTest = false })
-    if (showFormat && device != null) FormatDialog(
-        scope = scope, device = device, volumeSize = volume?.let { v -> sizeOf(vm, v) } ?: -1L,
+    if (showFormat) FormatDialog(
+        scope = scope, device = device,
         onClose = { showFormat = false; revision++; vm.refreshVolumes() },
     )
 }
@@ -181,8 +196,6 @@ private fun sourceOf(vm: AppViewModel, v: com.bdfiles.core.StorageVolumes.Volume
     val a = vm.volumeAction(v)
     return if (a is AppViewModel.VolumeAction.Open) runCatching { vm.source(a.sourceId) to a.path }.getOrNull() else null
 }
-
-private fun sizeOf(vm: AppViewModel, v: com.bdfiles.core.StorageVolumes.Volume): Long = sourceOf(vm, v)?.first?.totalSpace() ?: -1L
 
 // ------------------------------------------------------------------ información
 
@@ -315,56 +328,136 @@ private fun TestDialog(vm: AppViewModel, volume: com.bdfiles.core.StorageVolumes
 
 // ------------------------------------------------------------------ formatear
 
+private enum class Step { CONNECT, ASKING, DENIED, ON_CONNECT, OPENING, OPTIONS, RUNNING, DONE }
+
+/** El permiso se pide apenas se abre: con él ya se ve el tamaño y la tabla que tiene la memoria. */
 @Composable
-private fun FormatDialog(scope: CoroutineScope, device: UsbDevice, volumeSize: Long, onClose: () -> Unit) {
+private fun FormatDialog(scope: CoroutineScope, device: UsbDevice?, onClose: () -> Unit) {
     val ctx = LocalContext.current
+    var step by remember { mutableStateOf(Step.CONNECT) }
+    var attempt by remember { mutableStateOf(0) }
+    var silent by remember { mutableStateOf(false) }
+    var disk by remember { mutableStateOf<BlockDevice?>(null) }
+    var current by remember { mutableStateOf("") }
+
+    var table by remember { mutableStateOf(TableKind.MBR) }
     var fs by remember { mutableStateOf(FsKind.FAT32) }
     var label by remember { mutableStateOf("") }
     var cluster by remember { mutableStateOf(0) }
     var zero by remember { mutableStateOf(false) }
     var confirmText by remember { mutableStateOf("") }
-    var running by remember { mutableStateOf(false) }
     var phase by remember { mutableStateOf("") }
     var done by remember { mutableStateOf(0L) }
     var total by remember { mutableStateOf(1L) }
-    var message by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf("") }
     var cancel by remember { mutableStateOf(false) }
-    val clusters = listOf(0, 4096, 8192, 16384, 32768, 65536)
+
+    LaunchedEffect(device?.deviceName, attempt) {
+        if (step == Step.RUNNING || step == Step.DONE) return@LaunchedEffect
+        disk?.let { d -> disk = null; withContext(Dispatchers.IO) { runCatching { d.close() } } }
+        val waitingConnect = step == Step.ON_CONNECT
+        if (device == null) { if (!waitingConnect) step = Step.CONNECT; return@LaunchedEffect }
+        val answer = CompletableDeferred<Boolean>()
+        if (!waitingConnect) {
+            step = Step.ASKING
+            val t0 = System.currentTimeMillis()
+            UsbHost.requestPermission(ctx, device) { granted ->
+                silent = !granted && System.currentTimeMillis() - t0 < 600     // nadie alcanza a leer y contestar tan rápido
+                answer.complete(granted)
+            }
+        }
+        // Además de esperar la respuesta se mira si el permiso ya está, por si el aviso de Android no llega.
+        while (!UsbHost.hasPermission(ctx, device)) {
+            val a = withTimeoutOrNull(500) { answer.await() } ?: continue
+            if (a) break
+            step = Step.DENIED
+            return@LaunchedEffect
+        }
+        UsbHost.askOnConnect(ctx, false)
+        step = Step.OPENING
+        var opened: BlockDevice? = null
+        try {
+            val text = withContext(Dispatchers.IO) { UsbHost.opener(ctx, device).let { opened = it; tableText(it) } }
+            disk = opened; opened = null; current = text; step = Step.OPTIONS
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            message = "No se pudo leer la memoria: ${e.message}"; step = Step.DONE
+        } finally {
+            opened?.let { runCatching { it.close() } }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            UsbHost.askOnConnect(ctx, false)
+            // Formateando la cierra quien está formateando. Al cerrarla, Android la vuelve a montar.
+            if (step != Step.RUNNING) disk?.let { runCatching { it.close() } }
+        }
+    }
+
+    val choices = disk?.let { FatFormatter.clusterChoices(fs, it.sizeBytes, it.sectorSize) }.orEmpty()
 
     AlertDialog(
-        onDismissRequest = { if (!running) onClose() },
+        onDismissRequest = { if (step != Step.RUNNING) onClose() },
         containerColor = BD.SurfaceCard,
         title = { Text("Formatear") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                when {
-                    message != null -> Text(message!!)
-                    running -> {
+                when (step) {
+                    Step.CONNECT -> Text("Conecta la memoria con el cable OTG.")
+                    Step.ASKING -> {
+                        Text("Android te pregunta si BD Files puede usar esta memoria. Toca «Aceptar».")
+                        Text("Todavía no se borra nada.", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
+                    }
+                    Step.DENIED -> Text(
+                        if (silent) "Android dijo que no sin preguntarte. Toca «Pedirlo al conectar» y te lo pregunta de otra forma."
+                        else "Sin el permiso del USB no se puede formatear.",
+                    )
+                    Step.ON_CONNECT -> Text(
+                        "1. Desconecta la memoria.\n2. Vuelve a conectarla.\n3. Android pregunta si abre BD Files con ella: toca «Aceptar».\n\nEsta ventana sigue sola.",
+                    )
+                    Step.OPENING -> Text("Leyendo la memoria…")
+                    Step.DONE -> Text(message)
+                    Step.RUNNING -> {
                         Text("$phase… ${if (total > 0) (done * 100 / total) else 0} %")
                         LinearProgressIndicator(progress = if (total > 0) done.toFloat() / total else 0f, modifier = Modifier.fillMaxWidth())
                         Text("No desconectes la memoria.", style = MaterialTheme.typography.bodySmall, color = BD.Warning)
                     }
-                    else -> {
+                    Step.OPTIONS -> {
                         Text("Se borra TODO lo que hay en la memoria. No se puede deshacer.", color = BD.Danger, fontWeight = FontWeight.SemiBold)
-                        Text("Sistema de archivos", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
+                        Text("Lo que tiene ahora", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
+                        Text(current)
+                        Text("Tabla de particiones", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
                         // Uno debajo del otro: con la letra grande no caben al lado.
-                        for ((kind, name) in listOf(FsKind.FAT32 to "FAT32 (consolas)", FsKind.FAT16 to "FAT16")) {
-                            Row(Modifier.fillMaxWidth().clickable { fs = kind }, verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = fs == kind, onClick = { fs = kind }); Text(name)
+                        for ((kind, name) in listOf(TableKind.MBR to "MBR (Xbox 360 y consolas)", TableKind.GPT to "GPT (computadores nuevos)")) {
+                            Row(Modifier.fillMaxWidth().clickable { table = kind }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = table == kind, onClick = { table = kind }); Text(name)
                             }
                         }
+                        if (table == TableKind.GPT) Text("Ojo: para la Xbox 360 tiene que ser MBR.", style = MaterialTheme.typography.bodySmall, color = BD.Warning)
+                        Text("Sistema de archivos", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
+                        for ((kind, name) in listOf(FsKind.FAT32 to "FAT32 (consolas)", FsKind.FAT16 to "FAT16")) {
+                            Row(Modifier.fillMaxWidth().clickable { fs = kind; cluster = 0 }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = fs == kind, onClick = { fs = kind; cluster = 0 }); Text(name)
+                            }
+                        }
+                        if (choices.isEmpty()) Text("Una memoria de este tamaño no se puede dejar en ${fs.title}.", color = BD.Warning)
                         Text("exFAT, NTFS y ext4: próximamente.", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
-                        Text("Tabla de particiones: MBR (GPT: próximamente).", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
                         OutlinedTextField(
                             value = label, onValueChange = { label = it.take(11) }, singleLine = true,
                             label = { Text("Nombre (hasta 11 letras, sin tildes)") },
                         )
-                        Text("Tamaño de cluster", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
-                        // De lado: dos listas hacia abajo, una dentro de otra, cierran la app.
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            clusters.forEach { c ->
-                                TextButton(onClick = { cluster = c }) {
-                                    Text(if (c == 0) "Auto" else "${c / 1024} KB", color = if (cluster == c) BD.Pink else BD.TextLow, fontWeight = if (cluster == c) FontWeight.Bold else FontWeight.Normal)
+                        if (choices.isNotEmpty()) {
+                            Text("Tamaño de cluster", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
+                            // De lado: dos listas hacia abajo, una dentro de otra, cierran la app.
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                (listOf(0) + choices.filter { it >= 4096 || choices.last() < 4096 }).forEach { c ->
+                                    TextButton(onClick = { cluster = c }) {
+                                        Text(
+                                            if (c == 0) "Auto" else if (c < 1024) "$c bytes" else "${c / 1024} KB",
+                                            color = if (cluster == c) BD.Pink else BD.TextLow, fontWeight = if (cluster == c) FontWeight.Bold else FontWeight.Normal,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -381,34 +474,44 @@ private fun FormatDialog(scope: CoroutineScope, device: UsbDevice, volumeSize: L
             }
         },
         confirmButton = {
-            when {
-                message != null -> TextButton(onClick = onClose) { Text("Cerrar") }
-                running -> TextButton(onClick = { cancel = true }) { Text("Cancelar", color = BD.Danger) }
-                else -> TextButton(enabled = confirmText.trim().equals("FORMATEAR", true), onClick = {
-                    running = true; cancel = false; phase = "Pidiendo permiso"
-                    UsbHost.requestPermission(ctx, device) { granted ->
-                        if (!granted) { running = false; message = "Sin el permiso del USB no se puede formatear."; return@requestPermission }
-                        scope.launch(Dispatchers.IO) {
-                            var dev: UsbMassStorage? = null
-                            val msg = try {
-                                val usb = ctx.getSystemService(android.content.Context.USB_SERVICE) as android.hardware.usb.UsbManager
-                                dev = UsbMassStorage.open(usb, device)
-                                phase = "Formateando"
-                                FatFormatter.format(dev, FormatOptions(fs, label, clusters[cluster.coerceIn(0, clusters.size - 1)], zero), { d, t -> done = d; total = t }, { cancel })
-                                "Listo: ${fs.title}, ${formatSize(dev.sizeBytes)}. Si Android no la muestra enseguida, desconéctala y vuelve a conectarla."
-                            } catch (e: FormatException) {
-                                e.message ?: "No se pudo formatear"
-                            } catch (e: Throwable) {
-                                "Falló: ${e.message}"
-                            } finally {
-                                runCatching { dev?.close() }
-                            }
-                            withContext(Dispatchers.Main) { message = msg; running = false }
+            when (step) {
+                Step.DONE -> TextButton(onClick = onClose) { Text("Cerrar") }
+                Step.RUNNING -> TextButton(onClick = { cancel = true }) { Text("Cancelar", color = BD.Danger) }
+                Step.ASKING, Step.DENIED -> {      // sueltos: con letra grande cada uno baja a su renglón
+                    if (step == Step.DENIED && !silent) TextButton(onClick = { attempt++ }) { Text("Pedirlo otra vez") }
+                    TextButton(onClick = { UsbHost.askOnConnect(ctx, true); step = Step.ON_CONNECT; attempt++ }) {
+                        Text(if (step == Step.ASKING) "No me preguntó" else "Pedirlo al conectar", color = BD.Pink)
+                    }
+                }
+                Step.OPTIONS -> TextButton(enabled = choices.isNotEmpty() && confirmText.trim().equals("FORMATEAR", true), onClick = {
+                    val dev = disk ?: return@TextButton
+                    val opts = FormatOptions(fs, label, cluster, zero, table)
+                    step = Step.RUNNING; cancel = false; phase = "Formateando"
+                    scope.launch(Dispatchers.IO) {
+                        val msg = try {
+                            FatFormatter.format(dev, opts, { d, t -> done = d; total = t }, { cancel })
+                            "Listo: ${opts.table.title}, ${opts.fs.title}, ${formatSize(dev.sizeBytes)}. Si Android no la muestra enseguida, desconéctala y vuelve a conectarla."
+                        } catch (e: FormatException) {
+                            e.message ?: "No se pudo formatear"
+                        } catch (e: Throwable) {
+                            "Falló: ${e.message}"
+                        } finally {
+                            runCatching { dev.close() }
                         }
+                        withContext(Dispatchers.Main) { disk = null; message = msg; step = Step.DONE }
                     }
                 }) { Text("Formatear", color = BD.Pink) }
+                else -> {}
             }
         },
-        dismissButton = { if (!running && message == null) TextButton(onClick = onClose) { Text("Cancelar") } },
+        dismissButton = { if (step != Step.RUNNING && step != Step.DONE) TextButton(onClick = onClose) { Text("Cancelar") } },
     )
+}
+
+private fun tableText(d: BlockDevice): String {
+    val i = PartitionTable.read(d)
+    val size = formatSize(d.sizeBytes)
+    if (i.table == null) return "$size, sin tabla de particiones"
+    if (i.parts.isEmpty()) return "$size, tabla ${i.table.title} sin particiones"
+    return "$size, tabla ${i.table.title}:\n" + i.parts.joinToString("\n") { "• ${it.kind}, ${formatSize(it.sectors * d.sectorSize)}" }
 }

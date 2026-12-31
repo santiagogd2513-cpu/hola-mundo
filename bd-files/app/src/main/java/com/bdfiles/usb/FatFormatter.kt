@@ -16,10 +16,12 @@ class FormatOptions(
     val clusterBytes: Int = 0,
     /** Borrado total: escribir ceros en toda la memoria antes de formatear. */
     val zeroFill: Boolean = false,
+    /** La Xbox 360 y casi todas las consolas solo entienden MBR. */
+    val table: TableKind = TableKind.MBR,
 )
 
 /**
- * Formateo de una memoria con tabla MBR y una sola partición FAT16 o FAT32 (alineada a 1 MiB).
+ * Formateo de una memoria con tabla MBR o GPT y una sola partición FAT16 o FAT32 (alineada a 1 MiB).
  * Pensado para consolas y dispositivos que solo entienden FAT: no usa funciones de Android.
  */
 object FatFormatter {
@@ -73,9 +75,11 @@ object FatFormatter {
         if (ss != 512 && ss != 1024 && ss != 2048 && ss != 4096) throw FormatException("Tamaño de sector no soportado: $ss")
         val totalBytes = dev.sizeBytes
         val startLba = START_BYTES / ss
-        val partSectors = dev.sectorCount - startLba
+        // En GPT el final del disco es para la copia de la tabla
+        val tail = PartitionTable.tailSectors(ss)
+        val partSectors = dev.sectorCount - startLba - (if (opts.table == TableKind.GPT) tail else 0)
         if (partSectors <= 0) throw FormatException("La memoria es demasiado pequeña")
-        if (dev.sectorCount - startLba > 0xFFFFFFFFL) throw FormatException("Con tabla MBR el máximo es 2 TB (con sectores de 512 bytes)")
+        if (partSectors > 0xFFFFFFFFL) throw FormatException("${opts.fs.title} llega máximo hasta 2 TB (con sectores de 512 bytes)")
         val cluster = if (opts.clusterBytes > 0) opts.clusterBytes else defaultCluster(opts.fs, totalBytes, ss)
         if (cluster < ss || cluster and (cluster - 1) != 0 || cluster > 65536) throw FormatException("Tamaño de cluster no válido")
         if (!validClusterCount(opts.fs, totalBytes, cluster, ss)) {
@@ -96,26 +100,18 @@ object FatFormatter {
         val progressTotal = toErase.coerceAtLeast(1)
         var lba = 0L
         while (lba < toErase) {
-            if (cancelled()) throw FormatException("Cancelado")
+            if (cancelled()) throw FormatException("Cancelado. La memoria quedó sin formato: hay que formatearla antes de usarla.")
             val n = minOf(perChunk.toLong(), toErase - lba).toInt()
             dev.write(lba, n, zeros, 0)
             lba += n
             progress(lba, progressTotal)
         }
 
-        // ---- Estructuras
-        val boot = bootSector(opts.fs, layout, startLba, partSectors, ss, spc, label, volumeId)
+        // La copia de una GPT vieja vive al final: si se queda, un programa puede creer que la tabla sigue siendo esa.
+        if (!opts.zeroFill) dev.write(dev.sectorCount - tail, tail, zeros)
 
-        // MBR
-        val mbr = ByteArray(ss)
-        val mb = ByteBuffer.wrap(mbr).order(ByteOrder.LITTLE_ENDIAN)
-        val type = if (opts.fs == FsKind.FAT32) 0x0C else if (partSectors < 65536) 0x04 else 0x0E
-        mb.position(446)
-        mb.put(0x00.toByte()); mb.put(0xFE.toByte()); mb.put(0xFF.toByte()); mb.put(0xFF.toByte())
-        mb.put(type.toByte()); mb.put(0xFE.toByte()); mb.put(0xFF.toByte()); mb.put(0xFF.toByte())
-        mb.putInt(startLba.toInt()); mb.putInt(partSectors.toInt())
-        mbr[510] = 0x55; mbr[511] = 0xAA.toByte()
-        dev.write(0, 1, mbr)
+        // ---- Estructuras
+        val boot = bootSector(opts.fs, layout, startLba, partSectors, ss, spc, label.ifBlank { "NO NAME    " }, volumeId)
 
         // Sector de arranque (y copias en FAT32)
         dev.write(startLba, 1, boot)
@@ -152,6 +148,9 @@ object FatFormatter {
             val z = ByteArray(ss)
             for (i in 1 until rootSectors) dev.write(rootLba + i, 1, z)
         }
+        // La tabla va de última: si algo se corta antes, la memoria queda sin formato en vez de a medias.
+        if (opts.table == TableKind.GPT) PartitionTable.writeGpt(dev, startLba, partSectors, opts.label.trim().ifEmpty { "BD Files" })
+        else PartitionTable.writeMbr(dev, if (opts.fs == FsKind.FAT32) 0x0C else if (partSectors < 65536) 0x04 else 0x0E, startLba, partSectors)
         dev.flush()
         progress(progressTotal, progressTotal)
     }

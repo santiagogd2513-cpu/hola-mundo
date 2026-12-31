@@ -79,6 +79,11 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Descarga desde enlaces directos.
 - MediaFire y Mega: ver las notas dentro de la app.
 
+**Formatear una memoria USB**
+- En «Memorias USB», «Formatear…» pide primero el permiso del USB. Con él muestra el tamaño y la tabla de particiones que tiene la memoria.
+- Se escoge la tabla (MBR o GPT; la Xbox 360 necesita MBR), FAT32 o FAT16, el nombre y el tamaño de cluster.
+- Si Android no hace la pregunta, «Pedirlo al conectar» (o «No me preguntó»): se desconecta y se conecta la memoria, y Android pregunta ahí.
+
 **Disco duro de Xbox 360 (FATX)**
 - En «Memorias USB», «Abrir disco de Xbox 360» lee el disco de la consola conectado por USB (adaptador SATA a USB)
   y lo abre como una pestaña más: Hdd1 (Content, juegos, Aurora…) y las particiones de sistema que tengan FATX.

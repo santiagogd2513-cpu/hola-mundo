@@ -114,6 +114,22 @@
             </intent-filter>
         </activity>
 
+        <!-- El permiso de una memoria USB dado al conectarla. Apagada: la prende y la apaga UsbHost.askOnConnect. -->
+        <activity
+            android:name=".usb.UsbAttachActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_memorias" />
+        </activity>
+
         <!-- V1.x: BD Files como ubicación dentro del selector de Android (menú lateral → «BD Files»). Android no deja
              sustituir su selector de carpetas, pero sí añadir ubicaciones. Ver BdDocumentsProvider. -->
         <provider

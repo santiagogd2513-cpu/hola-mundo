@@ -41,6 +41,8 @@ import org.robolectric.annotation.Implements
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowUsbManager
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
+import java.io.RandomAccessFile
 import java.time.Duration
 
 /** Android de mentira que anota cuándo la app le pide el permiso del USB y contesta lo que diga la prueba. */
@@ -50,12 +52,13 @@ class FakeUsbManager : ShadowUsbManager() {
     fun requestPermission(device: UsbDevice, pi: PendingIntent) {
         asked += device.deviceName
         failure?.let { throw it }
-        pi.send(RuntimeEnvironment.getApplication(), 0, Intent().putExtra(UsbManager.EXTRA_DEVICE, device).putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
+        if (grants) grantPermission(device)
+        if (answers) pi.send(RuntimeEnvironment.getApplication(), 0, Intent().putExtra(UsbManager.EXTRA_DEVICE, device).putExtra(UsbManager.EXTRA_PERMISSION_GRANTED, grants))
     }
-    companion object { val asked = ArrayList<String>(); var failure: RuntimeException? = null }
+    companion object { val asked = ArrayList<String>(); var failure: RuntimeException? = null; var grants = true; var answers = true }
 }
 
-/** La app se cerraba al tocar «Formatear…», antes de pedirle el permiso a Android. */
+/** La ventana de formatear, de pedir el permiso a dejar la memoria lista. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [FakeUsbManager::class], qualifiers = "w384dp-h832dp-xhdpi")
 class UsbFormatScreenTest {
@@ -71,7 +74,14 @@ class UsbFormatScreenTest {
     }
     @get:Rule val rules: RuleChain = RuleChain.outerRule(antes).around(compose)
 
-    @Before fun limpia() { FakeUsbManager.asked.clear(); FakeUsbManager.failure = null }
+    @Before fun limpia() { FakeUsbManager.asked.clear(); FakeUsbManager.failure = null; FakeUsbManager.grants = true; FakeUsbManager.answers = true
+        image.deleteOnExit()
+        RandomAccessFile(image, "rw").use { it.setLength(1L shl 30) }
+        UsbHost.opener = { _, _ -> FileBlockDevice(RandomAccessFile(image, "rw")).also { opened++ } }
+    }
+    private val image = File.createTempFile("usb", ".img")
+    private var opened = 0
+
 
     private fun memoria(): UsbDevice {
         val i = Shadow.newInstanceOf(UsbInterface::class.java)
@@ -112,7 +122,16 @@ class UsbFormatScreenTest {
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
         toca("Formatear…")
-        compose.onNodeWithText("Tamaño de cluster").assertExists()
+    }
+
+    /** La memoria se lee y se escribe en otro hilo. */
+    private fun espera(texto: String) {
+        for (i in 0 until 200) {
+            pasa()
+            if (compose.onAllNodesWithText(texto, substring = true).fetchSemanticsNodes().isNotEmpty()) return
+            Thread.sleep(20)
+        }
+        throw AssertionError("no salió «$texto»")
     }
 
     private fun confirma() {
@@ -124,17 +143,54 @@ class UsbFormatScreenTest {
 
     private fun existe(texto: String, si: Boolean = true) = compose.onAllNodesWithText(texto).assertCountEquals(if (si) 1 else 0)
 
+    /** Primero el permiso, después las opciones, y se formatea con lo que se escogió. */
     @Test
-    fun formatearAbreYPideElPermiso() {
+    fun pideElPermisoApenasSeAbreYFormatea() {
         abreVentana()
-        for (t in listOf("4 KB", "64 KB", "Auto")) toca(t)
-        assertEquals(emptyList<String>(), FakeUsbManager.asked)
-        confirma()
         assertEquals(listOf("/dev/bus/usb/001/002"), FakeUsbManager.asked)
-        existe("Sin el permiso del USB no se puede formatear.")
+        espera("sin tabla de particiones")
+        toca("GPT (computadores nuevos)")
+        espera("para la Xbox 360 tiene que ser MBR")
+        toca("8 KB")
+        confirma()
+        espera("Listo: GPT, FAT32")
+        assertEquals(1, FakeUsbManager.asked.size)
+        FileBlockDevice(RandomAccessFile(image, "r")).use { d ->
+            val t = PartitionTable.read(d)
+            assertEquals(TableKind.GPT, t.table)
+            val boot = ByteArray(512).also { d.read(t.parts.single().start, 1, it) }
+            assertEquals("el cluster escogido", 16, boot[13].toInt())
+        }
         toca("Cerrar")
-        existe("Tamaño de cluster", false)
+        existe("Lo que tiene ahora", false)
         existe("Formatear…")
+    }
+
+    /** El permiso quedó dado pero el aviso de Android nunca llegó: antes se quedaba esperando para siempre. */
+    @Test
+    fun sigueAunqueNoLlegueElAviso() {
+        FakeUsbManager.answers = false
+        abreVentana()
+        espera("Lo que tiene ahora")
+    }
+
+    @Test
+    fun siAndroidDiceQueNoSePideAlConectar() {
+        FakeUsbManager.grants = false
+        abreVentana()
+        espera("Android dijo que no sin preguntarte")
+        assertEquals(0, opened)
+        toca("Pedirlo al conectar")
+        espera("Vuelve a conectarla")
+        val app = RuntimeEnvironment.getApplication()
+        val puerta = android.content.ComponentName(app, UsbAttachActivity::class.java)
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, app.packageManager.getComponentEnabledSetting(puerta))
+        // La persona la conecta y acepta: Android da el permiso
+        val usb = app.getSystemService(Context.USB_SERVICE) as UsbManager
+        Shadow.extract<ShadowUsbManager>(usb).addOrUpdateUsbDevice(usb.deviceList.values.single(), true)
+        espera("Lo que tiene ahora")
+        assertEquals(android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, app.packageManager.getComponentEnabledSetting(puerta))
+        assertEquals("no se vuelve a preguntar", 1, FakeUsbManager.asked.size)
     }
 
     /** Si Android se niega de una vez, la app avisa en vez de cerrarse. */
@@ -142,7 +198,6 @@ class UsbFormatScreenTest {
     fun siAndroidSeNiegaAvisa() {
         FakeUsbManager.failure = SecurityException("no")
         abreVentana()
-        confirma()
-        existe("Sin el permiso del USB no se puede formatear.")
+        espera("Android dijo que no sin preguntarte")
     }
 }

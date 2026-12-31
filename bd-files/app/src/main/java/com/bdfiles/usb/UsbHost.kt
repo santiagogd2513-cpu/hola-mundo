@@ -2,14 +2,16 @@ package com.bdfiles.usb
 
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 import android.os.Build
 
-/** Descubrir memorias USB y pedir el permiso de acceso (solo al formatear). */
+/** Descubrir memorias USB y pedir el permiso de acceso. */
 object UsbHost {
     private const val ACTION = "com.bdfiles.USB_PERMISSION"
 
@@ -19,7 +21,32 @@ object UsbHost {
     }
 
     fun hasPermission(c: Context, d: UsbDevice): Boolean =
-        (c.getSystemService(Context.USB_SERVICE) as UsbManager).hasPermission(d)
+        runCatching { (c.getSystemService(Context.USB_SERVICE) as UsbManager).hasPermission(d) }.getOrDefault(false)
+
+    /** Abre la memoria como disco de sectores. Las pruebas ponen aquí un disco de mentira. */
+    internal var opener: (Context, UsbDevice) -> BlockDevice = { c, d ->
+        UsbMassStorage.open(c.getSystemService(Context.USB_SERVICE) as UsbManager, d, readyMs = 15_000)
+    }
+
+    /** Avisa cada vez que se conecta o se desconecta algo por USB. Devuelve cómo dejar de avisar. */
+    fun watch(c: Context, onChange: () -> Unit): () -> Unit {
+        val app = c.applicationContext
+        val r = object : BroadcastReceiver() { override fun onReceive(ctx: Context, intent: Intent) = onChange() }
+        val f = IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED).apply { addAction(UsbManager.ACTION_USB_DEVICE_DETACHED) }
+        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED) else app.registerReceiver(r, f)
+        return { runCatching { app.unregisterReceiver(r) } }
+    }
+
+    /** Prende o apaga que Android pregunte, al conectar una memoria, si la abre con BD Files (UsbAttachActivity). */
+    fun askOnConnect(c: Context, on: Boolean) {
+        runCatching {
+            c.packageManager.setComponentEnabledSetting(
+                ComponentName(c, UsbAttachActivity::class.java),
+                if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT,
+                PackageManager.DONT_KILL_APP,
+            )
+        }
+    }
 
     /** Pide el permiso del sistema («¿Permitir que BD Files acceda a este USB?»). */
     fun requestPermission(c: Context, d: UsbDevice, onResult: (Boolean) -> Unit) {
@@ -28,7 +55,7 @@ object UsbHost {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
                 runCatching { c.applicationContext.unregisterReceiver(this) }
-                onResult(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false))
+                onResult(intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) || hasPermission(c, d))
             }
         }
         val filter = IntentFilter(ACTION)
@@ -72,7 +99,7 @@ object UsbHost {
         if (prod != null) out += "Nombre del producto" to prod
         if (serial != null) out += "Número de serie" to serial
         if (!perm && man == null && prod == null && serial == null) {
-            out += "Nombre y número de serie" to "Solo se ven si le das permiso (se pide al formatear)"
+            out += "Nombre y número de serie" to "Solo se ven si le das permiso (se pide al tocar «Formatear…»)"
         }
         if (Build.VERSION.SDK_INT >= 23) out += "Versión USB" to (d.version ?: "—")
         out += "Conexión" to d.deviceName
