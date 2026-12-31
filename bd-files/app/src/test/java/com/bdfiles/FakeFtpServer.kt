@@ -32,9 +32,12 @@ class FakeFtpServer(
     private val noRest: Boolean = false,
     /** Simula un servidor que no sabe cambiar nombres. */
     private val noRename: Boolean = false,
-    /** Simula un servidor que solo da los archivos por su nombre, entrando antes a la carpeta. */
+    /** Simula el FTP de Freestyle: solo acepta archivos por su nombre, entrando antes a la carpeta, en todas las órdenes. */
     private val namesOnly: Boolean = false,
 ) {
+    /** Con [namesOnly]: a la subida le dice que sí, y la rechaza cuando ya recibió todo. */
+    @Volatile var lateRefusal = false
+
     /** Los archivos (por nombre) que el servidor se niega a dar de cualquier forma. */
     val refused: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
@@ -137,6 +140,10 @@ class FakeFtpServer(
                 commandLog.add(line)
                 val cmd = line.substringBefore(' ').uppercase(Locale.US)
                 val arg = line.substringAfter(' ', "").trim()
+                if (namesOnly && '/' in arg && cmd in setOf("STOR", "SIZE", "MKD", "DELE", "RMD", "RNFR", "RNTO")) {
+                    if (cmd == "STOR" && lateRefusal) { reply("150 Recibiendo archivo"); withData { it.getInputStream().readBytes() } }
+                    rest = 0; reply("550 Invalid argument"); continue
+                }
                 when (cmd) {
                     "USER" -> {
                         lastUser = arg

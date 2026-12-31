@@ -459,7 +459,7 @@ class FtpClient(
         if (reply.code !in 100..299) {
             runCatching { socket.close() }
             runCatching { server?.close() }
-            throw Refused(reply.text)
+            throw Refused(reply.text, reply.code)
         }
         // En modo activo, el servidor se conecta a nosotros después de la orden.
         if (server != null) {
@@ -473,6 +473,9 @@ class FtpClient(
         return socket to null
     }
 
+    /** La transferencia empezó, pero al final el servidor dijo que no. */
+    private class BadEnd(reply: String, val code: Int) : UserError("La transferencia no terminó bien:\n$reply")
+
     private fun finishTransfer() {
         val r = try {
             readReply()
@@ -480,7 +483,7 @@ class FtpClient(
             dropControl()
             throw e
         }
-        if (r.code !in 200..299) throw UserError("La transferencia no terminó bien:\n${r.text}")
+        if (r.code !in 200..299) throw BadEnd(r.text, r.code)
     }
 
     // ------------------------------------------------------------ operaciones
@@ -530,9 +533,7 @@ class FtpClient(
 
     fun size(path: String): Long {
         connect()
-        val r = runCatching { command("SIZE ${normalize(path)}") }.getOrNull() ?: return -1
-        if (r.code != 213) return -1
-        return r.text.drop(3).trim().toLongOrNull() ?: -1
+        return sizeOf(path) ?: -1
     }
 
     fun exists(path: String): Boolean {
@@ -545,38 +546,58 @@ class FtpClient(
     }
 
     /** El servidor contestó que no a una transferencia, pero la conexión sigue bien. */
-    private class Refused(val reply: String) : UserError("El servidor rechazó la orden:\n$reply")
-
-    /** true si este servidor solo suelta los archivos entrando antes a su carpeta. */
-    private var byName = false
+    private class Refused(val reply: String, val code: Int = 0) : UserError("El servidor rechazó la orden:\n$reply")
 
     /**
-     * Pide un archivo para leerlo. Lo normal es dar la ruta entera; hay servidores de consola que así lo rechazan y
-     * solo lo sueltan entrando a la carpeta y pidiéndolo por el nombre. Se recuerda la forma que sirvió.
+     * Cómo quiere cada orden los archivos: true = entrando antes a la carpeta y por su nombre (así es el FTP de
+     * Freestyle); false = con la ruta entera. Se aprende de lo que va funcionando.
      */
-    private fun openFile(path: String, offset: Long = 0): Pair<Socket, ServerSocket?> {
+    private val byName = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    private fun startsByName(verb: String): Boolean = byName[verb] ?: byName.containsValue(true)
+
+    /** Entra a la carpeta de [full] y devuelve el nombre suelto. */
+    private fun enterFolderOf(full: String): String {
+        val r = command("CWD ${full.substringBeforeLast('/').ifEmpty { "/" }}")
+        if (r.code !in 200..299) throw Refused(r.text, r.code)
+        return full.substringAfterLast('/')
+    }
+
+    /**
+     * Hace [action] con la ruta entera y, si el servidor la rechaza, por su nombre (o al revés, si ya se sabe que
+     * esa es la que sirve). Un rechazo no cambia nada en el servidor: por eso se puede pedir otra vez.
+     */
+    private fun <T> eitherWay(verb: String, path: String, action: (String) -> T): T {
         val full = normalize(path)
-        fun whole() = openData("RETR $full", offset)
-        fun named(): Pair<Socket, ServerSocket?> {
-            val r = command("CWD ${full.substringBeforeLast('/').ifEmpty { "/" }}")
-            if (r.code !in 200..299) throw Refused(r.text)
-            return openData("RETR ${full.substringAfterLast('/')}", offset)
+        val nameFirst = startsByName(verb)
+        fun go(named: Boolean): T = action(if (named) enterFolderOf(full) else full).also {
+            if (named && byName[verb] != true) note("✓ $verb: este servidor lo quiere por su nombre")
+            byName[verb] = named
         }
-        val first = byName
         val no = try {
-            return if (first) named() else whole()
+            return go(nameFirst)
         } catch (e: Refused) {
             e
         }
+        // Sin espacio, sin permiso para entrar o servicio cerrado: de la otra forma daría lo mismo.
+        if (no.code in NOT_ABOUT_PATH) throw no
         try {
-            val opened = if (first) whole() else named()
-            byName = !first
-            note("✓ Este archivo solo lo dio ${if (byName) "por su nombre" else "con la ruta entera"}")
-            return opened
+            return go(!nameFirst)
         } catch (e: Refused) {
-            val (a, b) = if (first) e.reply to no.reply else no.reply to e.reply
-            throw UserError("El servidor no quiso dar el archivo.\nCon la ruta entera: $a\nPor su nombre: $b")
+            val (whole, named) = if (nameFirst) e.reply to no.reply else no.reply to e.reply
+            throw Refused(if (whole == named) whole else "Con la ruta entera: $whole\nPor su nombre: $named", no.code)
         }
+    }
+
+    /** Una orden sobre [path] que tiene que salir bien. */
+    private fun change(verb: String, path: String, okCodes: IntRange = 200..299): Reply = eitherWay(verb, path) { target ->
+        command("$verb $target").also { if (it.code !in okCodes) throw Refused(it.text, it.code) }
+    }
+
+    private fun openFile(path: String, offset: Long = 0): Pair<Socket, ServerSocket?> = try {
+        eitherWay("RETR", path) { openData("RETR $it", offset) }
+    } catch (e: Refused) {
+        throw UserError("El servidor no quiso dar el archivo.\n${e.reply}")
     }
 
     /** Descarga un archivo. [onProgress] recibe los bytes que lleva. */
@@ -615,7 +636,7 @@ class FtpClient(
             checkSize(path, size)
             return
         }
-        val (socket, server) = openData("STOR ${normalize(path)}", offset)
+        val (socket, server) = eitherWay("STOR", path) { openData("STOR $it", offset) }
         var total = offset
         try {
             // Búfer de envío pequeño: así el avance que se ve es lo que de verdad va saliendo hacia el aparato,
@@ -650,6 +671,10 @@ class FtpClient(
         try {
             runCatching { ctl?.soTimeout = maxOf(timeoutMs, 300_000) }
             finishTransfer()
+        } catch (e: BadEnd) {
+            // Dijo que sí y al final que no: puede ser por la ruta. Lo enviado ya se gastó, pero la próxima va al revés.
+            if (e.code in 550..553 && e.code !in NOT_ABOUT_PATH) byName["STOR"] = byName["STOR"] != true
+            throw e
         } finally {
             runCatching { ctl?.soTimeout = oldTimeout }
         }
@@ -943,7 +968,7 @@ class FtpClient(
 
     /** Tamaño de un archivo según el servidor (orden SIZE), o null si no la entiende. */
     fun sizeOf(path: String): Long? = runCatching {
-        val r = command("SIZE ${normalize(path)}")
+        val r = if (byName["SIZE"] == false) command("SIZE ${normalize(path)}") else change("SIZE", path, 213..213)
         if (r.code == 213) r.text.trim().substringAfter(' ').trim().toLongOrNull() else null
     }.getOrNull()
 
@@ -988,30 +1013,52 @@ class FtpClient(
 
     fun mkdir(path: String) {
         connect()
-        val r = command("MKD ${normalize(path)}")
-        if (r.code !in 200..299 && !r.text.contains("exists", true)) {
-            throw UserError("No se pudo crear la carpeta:\n${r.text}")
+        try {
+            eitherWay("MKD", path) { target ->
+                val r = command("MKD $target")
+                if (r.code !in 200..299 && !r.text.contains("exists", true)) throw Refused(r.text, r.code)
+            }
+        } catch (e: Refused) {
+            throw UserError("No se pudo crear la carpeta:\n${e.reply}")
         }
     }
 
     fun deleteFile(path: String) {
         connect()
-        val r = command("DELE ${normalize(path)}")
-        if (r.code !in 200..299) throw UserError("No se pudo borrar el archivo:\n${r.text}")
+        try {
+            change("DELE", path)
+        } catch (e: Refused) {
+            throw UserError("No se pudo borrar el archivo:\n${e.reply}")
+        }
     }
 
     fun deleteDir(path: String) {
         connect()
-        val r = command("RMD ${normalize(path)}")
-        if (r.code !in 200..299) throw UserError("No se pudo borrar la carpeta:\n${r.text}")
+        try {
+            change("RMD", path)
+        } catch (e: Refused) {
+            throw UserError("No se pudo borrar la carpeta:\n${e.reply}")
+        }
     }
 
     fun rename(from: String, to: String) {
         connect()
-        val r1 = command("RNFR ${normalize(from)}")
-        if (r1.code !in 300..399) throw UserError("No se pudo renombrar:\n${r1.text}")
-        val r2 = command("RNTO ${normalize(to)}")
-        if (r2.code !in 200..299) throw UserError("No se pudo renombrar:\n${r2.text}")
+        val a = normalize(from)
+        val b = normalize(to)
+        val sameFolder = a.substringBeforeLast('/') == b.substringBeforeLast('/')
+        try {
+            eitherWay("RNFR", a) { target ->
+                // Por el nombre solo se sabe cambiar dentro de la misma carpeta: a otra, quien llama copia y borra.
+                val named = !target.startsWith("/")
+                if (named && !sameFolder) throw Refused("este servidor no mueve entre carpetas")
+                val r1 = command("RNFR $target")
+                if (r1.code !in 300..399) throw Refused(r1.text, r1.code)
+                val r2 = command("RNTO ${if (named) b.substringAfterLast('/') else b}")
+                if (r2.code !in 200..299) throw Refused(r2.text, r2.code)
+            }
+        } catch (e: Refused) {
+            throw UserError("No se pudo renombrar:\n${e.reply}")
+        }
     }
 
     // ------------------------------------------------------------ utilidades
@@ -1025,6 +1072,9 @@ class FtpClient(
 
     companion object {
         private const val BUFFER = 64 * 1024
+
+        /** Rechazos que no tienen que ver con cómo se escribió la ruta: servicio cerrado, sin sesión, sin espacio. */
+        private val NOT_ABOUT_PATH = setOf(421, 425, 426, 452, 530, 552)
 
         /** Al cortar algo a la mitad, cuánto se espera a que el aparato conteste; si no, se abre otra conexión. */
         private const val CUT_WAIT = 5_000
