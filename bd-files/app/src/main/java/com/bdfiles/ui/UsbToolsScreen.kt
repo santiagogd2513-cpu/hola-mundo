@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -346,9 +347,11 @@ private fun FormatDialog(scope: CoroutineScope, device: UsbDevice, volumeSize: L
                     else -> {
                         Text("Se borra TODO lo que hay en la memoria. No se puede deshacer.", color = BD.Danger, fontWeight = FontWeight.SemiBold)
                         Text("Sistema de archivos", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected = fs == FsKind.FAT32, onClick = { fs = FsKind.FAT32 }); Text("FAT32 (consolas)")
-                            RadioButton(selected = fs == FsKind.FAT16, onClick = { fs = FsKind.FAT16 }); Text("FAT16")
+                        // Uno debajo del otro: con la letra grande no caben al lado.
+                        for ((kind, name) in listOf(FsKind.FAT32 to "FAT32 (consolas)", FsKind.FAT16 to "FAT16")) {
+                            Row(Modifier.fillMaxWidth().clickable { fs = kind }, verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = fs == kind, onClick = { fs = kind }); Text(name)
+                            }
                         }
                         Text("exFAT, NTFS y ext4: próximamente.", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
                         Text("Tabla de particiones: MBR (GPT: próximamente).", style = MaterialTheme.typography.bodySmall, color = BD.TextLow)
@@ -357,7 +360,8 @@ private fun FormatDialog(scope: CoroutineScope, device: UsbDevice, volumeSize: L
                             label = { Text("Nombre (hasta 11 letras, sin tildes)") },
                         )
                         Text("Tamaño de cluster", style = MaterialTheme.typography.bodySmall, color = BD.Cyan)
-                        Row(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // De lado: dos listas hacia abajo, una dentro de otra, cierran la app.
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             clusters.forEach { c ->
                                 TextButton(onClick = { cluster = c }) {
                                     Text(if (c == 0) "Auto" else "${c / 1024} KB", color = if (cluster == c) BD.Pink else BD.TextLow, fontWeight = if (cluster == c) FontWeight.Bold else FontWeight.Normal)

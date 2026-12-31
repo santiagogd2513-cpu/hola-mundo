@@ -36,7 +36,11 @@ object UsbHost {
         else c.applicationContext.registerReceiver(receiver, filter)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         val pi = PendingIntent.getBroadcast(c, 0, Intent(ACTION).setPackage(c.packageName), flags)
-        m.requestPermission(d, pi)
+        // Si Android se niega de una vez, es un «no», no una app cerrada.
+        try { m.requestPermission(d, pi) } catch (_: RuntimeException) {
+            runCatching { c.applicationContext.unregisterReceiver(receiver) }
+            onResult(false)
+        }
     }
 
     /** Fabricantes habituales por su identificador USB. */

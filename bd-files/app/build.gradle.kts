@@ -111,9 +111,15 @@ dependencies {
         // Solo sirve para dibujar de verdad en las pruebas, y pesa mucho.
         exclude(group = "org.robolectric", module = "nativeruntime-dist-compat")
     }
+    // Tocar los botones de las pantallas en las pruebas
+    testImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    testImplementation("androidx.compose.ui:ui-test-junit4")
 }
 
 tasks.withType<Test>().configureEach {
+    // Cada grupo de pruebas en su propio programa: si no, las ventanas de una le quedan a la siguiente
+    setForkEvery(1)
+    maxParallelForks = 2
     testLogging {
         events("passed", "failed", "skipped")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
