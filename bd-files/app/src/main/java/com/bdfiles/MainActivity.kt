@@ -289,6 +289,7 @@ private fun AppRoot(vm: AppViewModel) {
             vm.bigFileMenu != null -> vm.bigFileMenu = null
             vm.archiveToBrowse != null -> vm.closeArchive()
             vm.itemMenu != null -> vm.itemMenu = null
+            vm.screen == Screen.COVERS -> if (vm.coverEditor != null) vm.coverEditor = null else vm.screen = Screen.BROWSER
             vm.screen == Screen.BROWSER -> vm.goUp()
             vm.screen != Screen.HOME -> vm.screen = Screen.HOME
             vm.folderPick != null -> vm.cancelFolderPick()
@@ -319,6 +320,7 @@ private fun AppRoot(vm: AppViewModel) {
                         Screen.APP_PERMISSIONS -> AppPermissionsScreen(vm) { vm.screen = Screen.HOME }
                         Screen.FOLDER_ACCESS -> FolderAccessScreen(vm) { vm.screen = Screen.HOME }
                         Screen.USB_TOOLS -> com.bdfiles.ui.UsbToolsScreen(vm) { vm.screen = Screen.HOME }
+                        Screen.COVERS -> com.bdfiles.ui.CoversScreen(vm) { vm.screen = Screen.BROWSER }
                     }
                 }
             }

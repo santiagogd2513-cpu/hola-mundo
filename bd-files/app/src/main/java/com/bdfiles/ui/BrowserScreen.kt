@@ -310,6 +310,14 @@ private fun NormalBar(vm: AppViewModel, quickMenuOpen: Boolean, onQuickMenu: (Bo
 @Composable
 private fun QuickSettingsMenu(vm: AppViewModel, expanded: Boolean, onDismiss: () -> Unit) {
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (vm.folderPick == null && vm.activeTab?.sourceId?.startsWith("ftp:") == true) {
+            DropdownMenuItem(
+                text = { Text("Carátulas de Freestyle", color = BD.Cyan) },
+                leadingIcon = { Text("🖼️", fontSize = 20.sp) },
+                onClick = { onDismiss(); vm.openCovers() },
+            )
+            HorizontalDivider()
+        }
         Text(
             "AJUSTES RÁPIDOS",
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp),

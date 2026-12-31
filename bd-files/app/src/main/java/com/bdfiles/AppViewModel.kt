@@ -14,6 +14,12 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bdfiles.covers.CoverSlot
+import com.bdfiles.covers.FreestyleGame
+import com.bdfiles.covers.FreestyleLibrary
+import com.bdfiles.covers.Fsda
+import com.bdfiles.covers.Picture
+import com.bdfiles.covers.PictureFile
 import com.bdfiles.core.AndroidDataSafSource
 import com.bdfiles.core.Archives
 import com.bdfiles.core.CancelledException
@@ -97,7 +103,7 @@ class BgTask(val id: Int, val title: String) {
 }
 
 /** Pantallas aparte del explorador. */
-enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS, USB_TOOLS }
+enum class Screen { HOME, BROWSER, SHORTCUTS, CLOUD, SETTINGS, APP_PERMISSIONS, FOLDER_ACCESS, USB_TOOLS, COVERS }
 
 class ConfirmRequest(
     val title: String,
@@ -2014,6 +2020,131 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             },
         )
+    }
+
+    // ---------------------------------------------------------- carátulas de Freestyle
+
+    /** Los juegos de un Freestyle, para cambiarles las imágenes. */
+    class CoverLibrary(val sourceId: String, val root: String, val games: List<FreestyleGame>)
+
+    /** El juego abierto: lo que tiene hoy en la consola ([original], null si nada) y lo que se va escogiendo. */
+    class CoverEditor(val game: FreestyleGame, val original: ByteArray?, val current: Map<CoverSlot, Picture>, val copies: List<File>) {
+        var chosen by mutableStateOf(emptyMap<CoverSlot, Picture>())
+        /** true mientras se leen las imágenes escogidas. */
+        var reading by mutableStateOf(false)
+        /** Lo escogido más lo que se saca de ahí. */
+        val ready by androidx.compose.runtime.derivedStateOf { CoverSlot.complete(chosen) }
+    }
+
+    var coverLibrary by mutableStateOf<CoverLibrary?>(null)
+    var coverEditor by mutableStateOf<CoverEditor?>(null)
+
+    /** Donde se arma la copia antes de guardarla: en la misma memoria, para no copiarla dos veces. */
+    private val coverWork get() = File(internalRoot, "BD Files/Temporal")
+
+    private fun freestyle(root: String, t: TaskScope, sourceId: String) = FreestyleLibrary(source(sourceId), root) { t.cancelRequested }
+
+    /** «Carátulas de Freestyle»: busca Freestyle en la consola de esta pestaña y lee la lista de juegos. */
+    fun openCovers() {
+        val tab = activeTab ?: return
+        val id = tab.sourceId
+        val here = tab.path
+        coverLibrary = null
+        coverEditor = null
+        runTask("Leer los juegos de Freestyle", lockOn = listOf(id)) {
+            setProgress(OpProgress("Buscando Freestyle en la consola", indeterminate = true))
+            val root = FreestyleLibrary.findRoot(source(id), here, prefs.freestyleRoot(id)) { if (cancelRequested) throw CancelledException() }
+                ?: throw UserError(FreestyleLibrary.NOT_FOUND)
+            setProgress(OpProgress("Leyendo la lista de juegos", root, indeterminate = true))
+            val games = freestyle(root, this, id).games(ctx.cacheDir)
+            prefs.saveFreestyleRoot(id, root)
+            withContext(Dispatchers.Main + NonCancellable) {
+                coverLibrary = CoverLibrary(id, root, games)
+                screen = Screen.COVERS
+            }
+        }
+    }
+
+    fun openCover(game: FreestyleGame) {
+        val lib = coverLibrary ?: return
+        runTask("Traer la carátula de “${game.name}”", lockOn = listOf(lib.sourceId)) {
+            setProgress(OpProgress("Trayendo sus imágenes", game.name, indeterminate = true))
+            val data = freestyle(lib.root, this, lib.sourceId).load(game) { setProgress(OpProgress("Trayendo sus imágenes", game.name, doneBytes = it, indeterminate = true)) }
+            val e = coverEditorOf(game, data)
+            withContext(Dispatchers.Main + NonCancellable) { coverEditor = e }
+        }
+    }
+
+    private fun coverEditorOf(game: FreestyleGame, data: ByteArray?): CoverEditor {
+        val byType = data?.let { Fsda.pictures(it, CoverSlot.entries.map { s -> s.type }) }.orEmpty()
+        val now = CoverSlot.entries.mapNotNull { s -> byType[s.type]?.let { s to it } }.toMap()
+        return CoverEditor(game, data, now, FreestyleLibrary.copies(game, coverWork))
+    }
+
+    /** Las imágenes del celular: con [slot], para ese sitio; si no, cada una se acomoda sola. */
+    fun addCoverPictures(uris: List<Uri>, slot: CoverSlot?) {
+        val e = coverEditor ?: return
+        if (uris.isEmpty()) return
+        e.reading = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val got = LinkedHashMap<CoverSlot, Picture>()
+            val bad = ArrayList<String>()
+            for (u in uris.take(20)) {
+                try {
+                    val p = PictureFile.read(ctx, u)
+                    got[slot ?: CoverSlot.guess(p.name, p.picture.width, p.picture.height)] = p.picture
+                } catch (x: Exception) {
+                    bad += x.message ?: x.javaClass.simpleName
+                } catch (x: OutOfMemoryError) {
+                    bad += "es demasiado grande"
+                }
+            }
+            withContext(Dispatchers.Main) {
+                e.reading = false
+                e.chosen = e.chosen + got
+                if (bad.isNotEmpty()) message = (if (bad.size == 1) "Una imagen no se pudo abrir: " else "${bad.size} imágenes no se pudieron abrir: ") + bad.distinct().joinToString("; ")
+            }
+        }
+    }
+
+    fun saveCover() {
+        val e = coverEditor ?: return
+        if (e.chosen.isEmpty()) return
+        val pictures = e.ready.entries.associate { (s, p) -> s.type to p }
+        writeCover(e, "Guardar la carátula de “${e.game.name}”") { Fsda.put(e.original, pictures) }
+    }
+
+    fun askRestoreCover(copy: File) {
+        val e = coverEditor ?: return
+        val n = com.bdfiles.core.Backups.versionOf(copy)
+        confirm = ConfirmRequest(
+            title = "¿Devolver esta copia?",
+            text = "«${e.game.name}» vuelve a tener las imágenes de la copia $n${if (n == 0) ", la original" else ""}. Las que tiene ahora también se guardan.",
+            confirmLabel = "Devolver",
+            onConfirm = { writeCover(e, "Devolver la carátula de “${e.game.name}”") { copy.readBytes().also { Fsda.pictures(it, emptyList()) } } },
+        )
+    }
+
+    private fun writeCover(e: CoverEditor, title: String, make: () -> ByteArray) {
+        val lib = coverLibrary ?: return
+        runTask(title, lockOn = listOf(lib.sourceId)) {
+            setProgress(OpProgress("Armando el archivo de Freestyle", e.game.name, indeterminate = true))
+            val data = make()
+            val library = freestyle(lib.root, this, lib.sourceId)
+            val copy = library.save(e.game, e.original, data, coverWork) { what, done ->
+                setProgress(OpProgress(what, e.game.name, doneBytes = done, totalBytes = data.size.toLong(), fraction = (done.toFloat() / data.size).coerceIn(0f, 1f)))
+            }
+            val next = coverEditorOf(e.game, data)
+            withContext(Dispatchers.Main + NonCancellable) {
+                if (coverEditor === e) coverEditor = next
+                result = OpResult(
+                    "Carátula guardada",
+                    "«${e.game.name}» ya tiene sus imágenes en la consola, y comprobé que llegaron enteras.\n\n" +
+                        "Para verlas, sal de Freestyle y vuelve a entrar." +
+                        (copy?.let { "\n\nLas de antes quedaron ${com.bdfiles.core.Backups.describe(it)}." } ?: ""),
+                )
+            }
+        }
     }
 
     fun browseStfs(item: FileItem) {

@@ -37,6 +37,10 @@ class Prefs(context: Context) {
         get() = sp.getString("xboxProfile", null)
         set(v) = sp.edit().putString("xboxProfile", v).apply()
 
+    /** La carpeta de Freestyle que se encontró en cada consola, para no volver a buscarla. */
+    fun freestyleRoot(sourceId: String): String? = sp.getString("freestyle:$sourceId", null)
+    fun saveFreestyleRoot(sourceId: String, root: String) = sp.edit().putString("freestyle:$sourceId", root).apply()
+
     var maxTabs: Int
         get() = sp.getInt("maxTabs", MAX_TABS_LIMIT).coerceIn(2, MAX_TABS_LIMIT)
         set(v) = sp.edit().putInt("maxTabs", v.coerceIn(2, MAX_TABS_LIMIT)).apply()
