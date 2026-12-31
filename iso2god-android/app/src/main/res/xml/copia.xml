@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La clave del FTP no sale del celular: fuera de las copias de seguridad de Android. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="consola.xml" />
+</full-backup-content>

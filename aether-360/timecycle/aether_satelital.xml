@@ -1,0 +1,17 @@
+  <!-- Aether 360 V2.3: mapa satelital sin niebla. Pegar dentro de data/timecycle/timecycle_mods_1.xml
+       (common.rpf), justo antes de </timecycle_modifier_data>. Solo se usa mientras el mapa satelital está
+       abierto; el resto del juego conserva tu niebla. -->
+  <modifier name="aether_satelital" numMods="12" userFlags="0">
+    <fog_start>10000.000 10000.000</fog_start>
+    <fog_density>0.000 0.000</fog_density>
+    <fog_alpha>0.000 0.000</fog_alpha>
+    <fog_col_a>0.000 0.000</fog_col_a>
+    <fog_near_col_a>0.000 0.000</fog_near_col_a>
+    <fog_east_col_a>0.000 0.000</fog_east_col_a>
+    <fog_falloff>0.000 0.000</fog_falloff>
+    <fog_base_height>0.000 0.000</fog_base_height>
+    <fog_haze_start>10000.000 10000.000</fog_haze_start>
+    <fog_haze_density>0.000 0.000</fog_haze_density>
+    <fog_haze_alpha>0.000 0.000</fog_haze_alpha>
+    <fog_horizon_tint_scale>0.000 0.000</fog_horizon_tint_scale>
+  </modifier>
