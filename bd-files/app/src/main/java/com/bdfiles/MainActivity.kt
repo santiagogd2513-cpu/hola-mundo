@@ -587,7 +587,7 @@ private fun AppRoot(vm: AppViewModel) {
     vm.foregroundTask?.let { task ->
         androidx.compose.runtime.key(task.id) {
             val progress by task.progress.collectAsStateWithLifecycle()
-            progress?.let { p -> ProgressOverlay(p, onBackground = { vm.sendToBackground() }) { vm.cancelTask(task) } }
+            progress?.let { p -> ProgressOverlay(p, cancelling = task.cancelled, onBackground = { vm.sendToBackground() }) { vm.cancelTask(task) } }
         }
     }
 

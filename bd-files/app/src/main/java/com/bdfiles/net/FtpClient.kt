@@ -118,6 +118,28 @@ class FtpClient(
 
     val logText: String get() = log.joinToString("\n")
 
+    /** Las conexiones abiertas, para poder soltarlas de golpe si se cancela y el aparato no contesta. */
+    private val live = java.util.Collections.synchronizedSet(HashSet<Socket>())
+
+    private fun Socket.tracked(): Socket = also { s ->
+        synchronized(live) { live.removeAll { it.isClosed }; live.add(s) }
+    }
+
+    /** Cierra sin despedirse: lo que haya en camino se tira en vez de esperar a que el aparato lo reciba. */
+    private fun slam(s: Socket) {
+        runCatching { s.setSoLinger(true, 0) }
+        runCatching { s.close() }
+    }
+
+    /**
+     * Suelta todo ahora mismo, desde otro hilo: lo que estuviera esperando al aparato falla al instante. La próxima orden
+     * abre una conexión nueva.
+     */
+    fun breakNow() {
+        note("✗ Cancelado: se cortan las conexiones")
+        synchronized(live) { live.toList() }.forEach { slam(it) }
+    }
+
     private fun note(line: String) {
         if (logLines.size > 400) logLines.removeAt(0)
         logLines.add(line)
@@ -137,7 +159,7 @@ class FtpClient(
         logLines.clear()
         note("→ Conectando a $host:$port (espera máxima ${timeoutMs / 1000} s)")
 
-        val s = Socket()
+        val s = Socket().tracked()
         try {
             s.connect(InetSocketAddress(host, port), timeoutMs)
         } catch (e: Exception) {
@@ -208,7 +230,7 @@ class FtpClient(
     /** Vuelve a abrir la conexión de control. Devuelve null si no se pudo. */
     private fun reopenControl(): Socket? = runCatching {
         runCatching { control?.close() }
-        val s = Socket()
+        val s = Socket().tracked()
         s.connect(InetSocketAddress(host, port), timeoutMs)
         s.soTimeout = timeoutMs
         control = s
@@ -379,7 +401,7 @@ class FtpClient(
         // Algunos equipos dan una IP interna que no vale: se usa la que ya tenemos.
         val dataHost = control?.inetAddress?.hostAddress ?: host
         return runCatching {
-            val sock = Socket()
+            val sock = Socket().tracked()
             sock.connect(InetSocketAddress(dataHost, dataPort), timeoutMs)
             sock.soTimeout = timeoutMs
             note("✓ Datos por $mode en $dataHost:$dataPort")
@@ -445,7 +467,7 @@ class FtpClient(
                 runCatching { server.close() }
                 throw UserError("El servidor no llegó a conectarse (modo activo): ${it.message}")
             }
-            accepted.soTimeout = timeoutMs
+            accepted.tracked().soTimeout = timeoutMs
             return accepted to server
         }
         return socket to null
@@ -614,7 +636,8 @@ class FtpClient(
             runCatching { socket.shutdownOutput() }
         } catch (e: Throwable) {
             // Cancelada o cortada: se oye la respuesta que quedó pendiente, o la orden siguiente la tomaría por suya.
-            runCatching { socket.close() }
+            // Sin esperar a que la consola reciba lo que iba en camino: eso podía tardar dos minutos.
+            slam(socket)
             reasonOfCut(emptyList())
             throw e
         } finally {
@@ -666,9 +689,9 @@ class FtpClient(
      * Hay que esperar su respuesta: mientras no la da, todavía tiene el archivo abierto y no lo dejaría borrar.
      */
     private fun reasonOfCut(sockets: List<Socket>): String {
-        sockets.forEach { s -> runCatching { s.setSoLinger(true, 0) }; runCatching { s.close() } }
+        sockets.forEach { slam(it) }
         return try {
-            control?.soTimeout = 10_000
+            control?.soTimeout = CUT_WAIT
             readReply().text.also { control?.soTimeout = timeoutMs }
         } catch (_: Exception) {
             dropControl()
@@ -695,7 +718,7 @@ class FtpClient(
             val opened = first != null && runCatching {
                 sockets.add(first)
                 while (sockets.size < count) {
-                    val s = Socket()
+                    val s = Socket().tracked()
                     sockets.add(s)
                     s.connect(first.remoteSocketAddress, timeoutMs)
                 }
@@ -787,6 +810,11 @@ class FtpClient(
                 out.write(buf, 0, n)
                 onBytes(out.size().toLong())
             }
+        } catch (e: Throwable) {
+            // Si no se oye su respuesta, la orden siguiente la tomaría por suya.
+            slam(socket)
+            reasonOfCut(emptyList())
+            throw e
         } finally {
             runCatching { socket.close() }
             runCatching { server?.close() }
@@ -818,7 +846,8 @@ class FtpClient(
             runCatching { socket.shutdownOutput() }
         } catch (e: Throwable) {
             // Cancelada o cortada: se oye la respuesta que quedó pendiente, o la orden siguiente la tomaría por suya.
-            runCatching { socket.close() }
+            // Sin esperar a que la consola reciba lo que iba en camino: eso podía tardar dos minutos.
+            slam(socket)
             reasonOfCut(emptyList())
             throw e
         } finally {
@@ -949,9 +978,10 @@ class FtpClient(
             override fun close() {
                 if (closed) return
                 closed = true
-                runCatching { socket.close() }
+                if (!answered) slam(socket) else runCatching { socket.close() }
                 runCatching { server?.close() }
-                if (!answered) { answered = true; runCatching { finishTransfer() } }
+                // Se dejó a la mitad (se canceló, o solo se quería ver el principio).
+                if (!answered) { answered = true; reasonOfCut(emptyList()) }
             }
         }
     }
@@ -995,6 +1025,9 @@ class FtpClient(
 
     companion object {
         private const val BUFFER = 64 * 1024
+
+        /** Al cortar algo a la mitad, cuánto se espera a que el aparato conteste; si no, se abre otra conexión. */
+        private const val CUT_WAIT = 5_000
 
         /** Conexiones de datos por archivo con FTP 360 V2.3, lo que va seguido por cada una y su búfer de envío. */
         private const val LANES = 4

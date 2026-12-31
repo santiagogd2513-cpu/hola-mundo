@@ -5,7 +5,6 @@ import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import org.apache.commons.compress.archivers.zip.ZipFile
 
 /**
  * El interior de un comprimido (zip, rar, 7z, tar…) o de un paquete de Xbox 360 visto como
@@ -132,37 +131,22 @@ class ArchiveSource(
                     throw e
                 }
             }
-            format == ArchiveFormat.ZIP -> {
-                val zip = ZipFile.builder().setFile(archiveFile).get()
-                val e = zip.getEntry(entryPath)
-                if (e == null) {
-                    zip.close()
-                    throw UserError("“${nameOf(p)}” no está dentro del comprimido")
-                }
-                object : FilterInputStream(zip.getInputStream(e)) {
-                    override fun close() {
-                        runCatching { super.close() }
-                        runCatching { zip.close() }
-                    }
-                }
-            }
-            else -> {
-                // 7z, RAR y TAR no dejan abrir un archivo suelto con facilidad: se saca a un temporal.
-                val tmp = File.createTempFile("arc", ".tmp")
-                try {
-                    Archives.extractSingle(archiveFile, entryPath, tmp)
-                } catch (e: Exception) {
-                    tmp.delete()
-                    throw e
-                }
-                object : FilterInputStream(tmp.inputStream().buffered()) {
-                    override fun close() {
-                        runCatching { super.close() }
-                        tmp.delete()
-                    }
-                }
-            }
+            else -> Archives.openEntry(archiveFile, entryPath)
+        }.let { Tracked(it) }
+    }
+
+    /** Lo que se está leyendo de aquí, para poder soltarlo si se cancela. */
+    private val reading = java.util.Collections.synchronizedSet(HashSet<Tracked>())
+
+    private inner class Tracked(input: InputStream) : FilterInputStream(input) {
+        init { reading.add(this) }
+        override fun close() {
+            if (reading.remove(this)) super.close()
         }
+    }
+
+    override fun breakNow() {
+        synchronized(reading) { reading.toList() }.forEach { runCatching { it.close() } }
     }
 
     // ------------------------------------------------------------ escribir
@@ -192,6 +176,8 @@ class ArchiveSource(
     ) {
         if (!canWrite) readOnly()
         val p = normal(path)
+        undo = null
+        if (!isPackage) return appendToZip(p, input, size, onProgress, checkCancelled)
         val dir = File.createTempFile("arcw", "").let { f -> f.delete(); f.mkdirs(); f }
         val tmp = File(dir, nameOf(p))
         try {
@@ -208,10 +194,7 @@ class ArchiveSource(
                 }
             }
             if (size > 0 && total != size) {
-                throw UserError(
-                    "“${nameOf(p)}” pesa ${formatSize(size)} y se leyeron ${formatSize(total)}: se cortó, o todavía se estaba " +
-                        "descargando o extrayendo. No se metió nada y “$title” sigue como estaba.",
-                )
+                throw UserError(cutShort(p, size, total))
             }
             if (tmp.length() != total) throw UserError("No hubo espacio para copiar “${nameOf(p)}”. “$title” sigue como estaba.")
             commit(p, tmp, { onStep?.invoke(it) }) { runCatching { checkCancelled() }.isFailure }
@@ -219,6 +202,51 @@ class ArchiveSource(
             tmp.delete()
             dir.delete()
         }
+    }
+
+    /** Cómo deshacer lo último que se metió en el ZIP, mientras no se haga otra cosa. */
+    @Volatile private var undo: Pair<String, ZipUndo>? = null
+
+    /** En un ZIP el archivo se escribe directamente dentro, al final. Sin copia aparte y sin volver a escribir lo demás. */
+    private fun appendToZip(p: String, input: InputStream, size: Long, onProgress: (Long) -> Unit, checkCancelled: () -> Unit) {
+        lastWarnings = emptyList()
+        val name = clean(p)
+        val back = try {
+            ZipAppender(archiveFile).use { zip ->
+                zip.begin(name, System.currentTimeMillis(), size)
+                val buf = ByteArray(256 * 1024)
+                var total = 0L
+                while (true) {
+                    checkCancelled()
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    zip.write(buf, 0, n)
+                    total += n
+                    onProgress(total)
+                }
+                if (size > 0 && total != size) throw UserError(cutShort(p, size, total))
+                zip.end()
+                checkCancelled()
+                zip.commit { it.name == name }
+            }
+        } finally { invalidate() }
+        undo = p to back
+    }
+
+    private fun cutShort(p: String, size: Long, total: Long) =
+        "“${nameOf(p)}” pesa ${formatSize(size)} y se leyeron ${formatSize(total)}: se cortó, o todavía se estaba " +
+            "descargando o extrayendo. No se metió nada y “$title” sigue como estaba."
+
+    /** Lo que no llegó a entrar no está; lo que entró y no sirvió se deshace, y vuelve lo que hubiera antes. */
+    override fun discard(path: String) {
+        val (p, back) = undo ?: return
+        undo = null
+        if (p != normal(path)) return
+        try { back.undo() } finally { invalidate() }
+    }
+
+    override fun settle(path: String) {
+        java.io.RandomAccessFile(archiveFile, "rw").use { it.fd.sync() }
     }
 
     /** Guarda en un temporal con el nombre del archivo y, al cerrar, lo mete en el comprimido (si se escribió todo). */
@@ -261,6 +289,7 @@ class ArchiveSource(
             }
             lastWarnings = StfsOps.replace(archiveFile, entryPath, tmp, report, isCancelled, backupOnce = true).errors
         } else {
+            undo = null
             val inside = entryPath.substringBeforeLast('/', "")
             Archives.addToZip(archiveFile, listOf(tmp), inside, report, isCancelled)
         }
@@ -288,24 +317,33 @@ class ArchiveSource(
         throw UserError("No se pueden crear archivos vacíos dentro de un comprimido. Copia el archivo y pégalo aquí.")
     }
 
-    override fun delete(path: String) {
+    override fun delete(path: String) { deleteAll(listOf(path), {}, { false }) }
+
+    override fun deleteAll(paths: List<String>, report: (OpProgress) -> Unit, isCancelled: () -> Boolean): Boolean {
         if (!canWrite) readOnly()
-        val entryPath = clean(normal(path))
-        if (entryPath.isEmpty()) throw UserError("No se puede borrar el comprimido desde dentro")
-        if (isPackage) {
-            StfsOps.delete(archiveFile, entryPath)
-        } else {
-            Archives.removeFromZip(archiveFile, setOf(entryPath), {}, { false })
-        }
-        invalidate()
+        undo = null
+        val entries = paths.map { clean(normal(it)) }
+        if (entries.any { it.isEmpty() }) throw UserError("No se puede borrar el comprimido desde dentro")
+        try {
+            if (isPackage) entries.forEach { StfsOps.delete(archiveFile, it, report, isCancelled) }
+            else Archives.removeFromZip(archiveFile, entries.toSet(), report, isCancelled)
+        } finally { invalidate() }
+        return true
     }
 
     override fun rename(path: String, newName: String) {
         if (!canWrite) readOnly()
+        rename(path, newName, {}, { false })
+    }
+
+    fun rename(path: String, newName: String, report: (OpProgress) -> Unit, isCancelled: () -> Boolean) {
+        if (!canWrite) readOnly()
+        undo = null
         val entryPath = clean(normal(path))
-        if (isPackage) StfsOps.rename(archiveFile, entryPath, newName)
-        else Archives.renameInZip(archiveFile, entryPath, newName)
-        invalidate()
+        try {
+            if (isPackage) StfsOps.rename(archiveFile, entryPath, newName, report, isCancelled)
+            else Archives.renameInZip(archiveFile, entryPath, newName, report, isCancelled)
+        } finally { invalidate() }
     }
 
     override fun freeSpace(): Long = archiveFile.usableSpace

@@ -61,6 +61,14 @@ object TaskHub {
         val app = context.applicationContext
         ctx = app
         prefs = Prefs(app)
+        com.bdfiles.core.ZipNotes.dir = File(app.filesDir, "zips")
+        com.bdfiles.core.Leftovers.dir = File(app.filesDir, "restos")
+        val now = System.currentTimeMillis()
+        // Un ZIP que se quedó a medio cambiar se arregla, y lo que se escribió aparte y nadie borró se quita.
+        scope.launch(Dispatchers.IO) {
+            runCatching { com.bdfiles.core.ZipNotes.heal() }
+            runCatching { com.bdfiles.core.Leftovers.clean(app.cacheDir, now) }
+        }
         // Lo que haya anotado y no sea de ahora se quedó a medias la vez pasada.
         journalDir(app).listFiles().orEmpty().sortedByDescending { it.name }.forEach { f ->
             val j = CopyJournal.open(f)
@@ -110,9 +118,19 @@ object TaskHub {
     }
 
     fun cancel(t: BgTask) {
+        if (t.cancelled) return
         t.cancelled = true
         // Si todavía está en la fila, se quita de una vez.
         if (t.state == TaskState.QUEUED) t.job?.cancel()
+        // Lo normal es que pare solo enseguida. Si está esperando a una consola que no contesta, se le corta la conexión;
+        // y otra vez más tarde, por si se quedó pegado borrando el pedazo que ya había pasado.
+        scope.launch(Dispatchers.IO) {
+            for (wait in longArrayOf(1_500, 15_000, 30_000)) {
+                delay(wait)
+                if (!t.active) return@launch
+                lockOwners.filterValues { it === t }.keys.forEach { sources[it]?.let { s -> runCatching { s.breakNow() } } }
+            }
+        }
     }
 
     fun taskEnded(t: BgTask) {

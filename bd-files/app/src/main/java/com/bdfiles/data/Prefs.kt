@@ -283,6 +283,11 @@ class Prefs(context: Context) {
         grantedVolumes = grantedVolumes - key
     }
 
+    /** Ya se buscaron las copias a medias que dejaban las versiones viejas. */
+    var leftoversSearched: Boolean
+        get() = sp.getBoolean("leftoversSearched", false)
+        set(v) = sp.edit().putBoolean("leftoversSearched", v).apply()
+
     // ---------------------------------------------------------- pestañas abiertas
 
     /** Rutas de las pestañas abiertas, para recuperarlas al volver a entrar. */

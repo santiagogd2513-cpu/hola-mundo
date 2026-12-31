@@ -42,6 +42,16 @@ class FakeFtpServer(
     @Volatile var dieAfter = -1L
     /** Igual, pero el servidor alcanza a avisar con un 426. */
     @Volatile var politeCut = false
+    /** Tras estos bytes se queda callado con todo abierto, como una consola colgada (-1 = nunca). */
+    @Volatile var stallAfter = -1L
+    /** Recibe todo, pero no contesta que terminó. */
+    @Volatile var muteEnd = false
+    /** Milisegundos que tarda en cada pedazo de 16 KB. */
+    @Volatile var slowness = 0L
+    /** Se cuenta en cuanto se queda callado. */
+    val stalled = java.util.concurrent.CountDownLatch(1)
+    private val forever = java.util.concurrent.CountDownLatch(1)
+
     /** Tamaños de mentira en los listados (las capturas de FTP 360 no se conocen hasta tomarlas). */
     val announced = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
@@ -61,6 +71,7 @@ class FakeFtpServer(
 
     fun stop() {
         running = false
+        forever.countDown()
         runCatching { server.close() }
     }
 
@@ -73,9 +84,14 @@ class FakeFtpServer(
         /** Pasa los datos; false si tocó cortar. */
         private fun pump(from: java.io.InputStream, to: java.io.OutputStream): Boolean {
             val buf = ByteArray(16 * 1024)
+            var total = 0L
             while (true) {
+                if (stallAfter in 0..total) { stalled.countDown(); forever.await() }
                 val n = from.read(buf)
                 if (n < 0) return true
+                total += n
+                moved = total
+                if (slowness > 0) Thread.sleep(slowness)
                 val left = dieAfter
                 if (left in 0..n.toLong()) {
                     to.write(buf, 0, left.toInt()); to.flush()
@@ -87,7 +103,11 @@ class FakeFtpServer(
             }
         }
 
+        /** Lo que pasó en la última transferencia. */
+        private var moved = 0L
+
         private fun finish(ok: Boolean, text: String) {
+            if (muteEnd && moved > 1000) { stalled.countDown(); forever.await() }
             when {
                 ok -> reply(text)
                 politeCut -> reply("426 Se cortó la transferencia")
@@ -185,6 +205,7 @@ class FakeFtpServer(
                         reply("150 Recibiendo archivo")
                         val at = rest
                         rest = 0
+                        moved = 0
                         var ok = true
                         withData { s ->
                             java.io.RandomAccessFile(f, "rw").use { o ->

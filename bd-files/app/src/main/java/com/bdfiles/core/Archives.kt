@@ -82,11 +82,19 @@ object Archives {
 
     fun isArchive(name: String): Boolean = formatOf(name) != null
 
+    /** Si no abre porque un cambio se quedó a medias (se apagó el celular), se arregla y se abre. */
+    private fun openZip(file: File): ZipFile = try {
+        ZipFile.builder().setFile(file).get()
+    } catch (e: java.io.IOException) {
+        if (file.name !in ZipNotes.heal()) throw e
+        ZipFile.builder().setFile(file).get()
+    }
+
     /** Lista todo lo que hay dentro del comprimido. */
     fun listEntries(file: File): List<ArchiveEntry> {
         val format = formatOf(file.name) ?: throw UserError("No se reconoce el tipo de comprimido")
         return when (format) {
-            ArchiveFormat.ZIP -> ZipFile.builder().setFile(file).get().use { zip ->
+            ArchiveFormat.ZIP -> openZip(file).use { zip ->
                 zip.entries.asSequence().map {
                     ArchiveEntry(it.name.trimEnd('/'), it.isDirectory, it.size, it.time)
                 }.toList()
@@ -173,6 +181,16 @@ object Archives {
             return if (target.canonicalPath.startsWith(canonicalDest)) target else null
         }
 
+        /** Escribe [target], y si no llega entero (se canceló, falló) no deja el pedazo ocupando sitio. */
+        fun whole(target: File, write: (java.io.OutputStream) -> Unit) {
+            try {
+                BufferedOutputStream(target.outputStream(), 128 * 1024).use(write)
+            } catch (e: Throwable) {
+                target.delete()
+                throw e
+            }
+        }
+
         fun writeEntry(entryPath: String, input: InputStream, size: Long) {
             val target = safeTarget(entryPath)
             if (target == null) {
@@ -180,7 +198,7 @@ object Archives {
                 return
             }
             target.parentFile?.mkdirs()
-            BufferedOutputStream(target.outputStream(), 128 * 1024).use { out ->
+            whole(target) { out ->
                 val buf = ByteArray(128 * 1024)
                 var written = 0L
                 while (true) {
@@ -238,10 +256,12 @@ object Archives {
                         continue
                     }
                     target.parentFile?.mkdirs()
-                    BufferedOutputStream(target.outputStream(), 128 * 1024).use { out ->
+                    var got = 0L
+                    whole(target) { out ->
                         try {
-                            rar.extractFile(h, out)
+                            rar.extractFile(h, Watched(out, isCancelled) { n -> got += n; progress(name.substringAfterLast('/'), got) })
                         } catch (e: Exception) {
+                            if (isCancelled()) throw CancelledException()
                             throw rarProblem(e)
                         }
                     }
@@ -309,14 +329,11 @@ object Archives {
         val errors = ArrayList<String>()
 
         target.parentFile?.mkdirs()
-        ZipOutputStream(BufferedOutputStream(target.outputStream(), 256 * 1024)).use { zip ->
+        val note = Leftovers.begin(target)
+        try { ZipOutputStream(BufferedOutputStream(target.outputStream(), 256 * 1024)).use { zip ->
             zip.setLevel(level)
             for ((file, entryName) in files) {
-                if (isCancelled()) {
-                    runCatching { zip.close() }
-                    target.delete()
-                    throw CancelledException()
-                }
+                if (isCancelled()) throw CancelledException()
                 try {
                     if (file.isDirectory) {
                         zip.putNextEntry(ZipEntry(entryName))
@@ -363,11 +380,20 @@ object Archives {
                     errors.add("${file.name}: ${e.message}")
                 }
             }
+        } } catch (e: Throwable) {
+            target.delete()
+            throw e
+        } finally {
+            Leftovers.end(note)
         }
         return OpResult("Comprimido", "$count archivos en “${target.name}” (${formatSize(target.length())}).", errors)
     }
 
-    /** Añade archivos a un ZIP que ya existe (se reescribe entero, que es como funciona el formato). */
+    private fun onlyZip(zipFile: File, what: String) {
+        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) throw UserError(what)
+    }
+
+    /** Añade archivos a un ZIP que ya existe, al final y sin volver a escribir lo que ya tenía. Los repetidos se reemplazan. */
     fun addToZip(
         zipFile: File,
         newFiles: List<File>,
@@ -375,41 +401,33 @@ object Archives {
         report: (OpProgress) -> Unit,
         isCancelled: () -> Boolean,
     ): OpResult {
-        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
-            throw UserError("Solo se puede añadir a comprimidos ZIP. Los 7z y RAR solo se pueden leer.")
-        }
-        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
+        onlyZip(zipFile, "Solo se puede añadir a comprimidos ZIP. Los 7z y RAR solo se pueden leer.")
         val prefix = insideDir.trim('/').let { if (it.isEmpty()) "" else "$it/" }
-        val addedNames = newFiles.map { prefix + it.name }.toSet()
-        var count = 0
-        try {
-            ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
-                ZipFile.builder().setFile(zipFile).get().use { zip ->
-                    for (e in zip.entries) {
-                        if (isCancelled()) throw CancelledException()
-                        if (e.name in addedNames) continue // se reemplaza
-                        report(OpProgress("Actualizando comprimido", e.name, indeterminate = true))
-                        out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
-                        if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                        out.closeEntry()
+        val added = HashSet<String>()
+        ZipAppender(zipFile).use { zip ->
+            val meter = ZipEdit.Meter("Añadiendo al comprimido", newFiles.sumOf { it.length() }, report, isCancelled)
+            meter.totalFiles = newFiles.size
+            val buf = ByteArray(256 * 1024)
+            for (f in newFiles) {
+                meter.name = f.name
+                meter.add(0)
+                zip.begin(prefix + f.name, f.lastModified(), f.length())
+                f.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        zip.write(buf, 0, n)
+                        meter.add(n.toLong())
                     }
                 }
-                for (f in newFiles) {
-                    if (isCancelled()) throw CancelledException()
-                    report(OpProgress("Añadiendo al comprimido", f.name, indeterminate = true))
-                    out.putNextEntry(ZipEntry(prefix + f.name).also { it.time = f.lastModified() })
-                    f.inputStream().use { it.copyTo(out) }
-                    out.closeEntry()
-                    count++
-                }
+                zip.end()
+                added.add(prefix + f.name)
+                meter.files++
             }
-            if (!zipFile.delete() || !temp.renameTo(zipFile)) {
-                throw UserError("No se pudo sustituir el comprimido original")
-            }
-        } catch (e: Exception) {
-            temp.delete()
-            throw e
+            if (isCancelled()) throw CancelledException()
+            zip.commit { it.name in added }
         }
+        val count = newFiles.size
         return OpResult("Añadido", "$count archivo${if (count == 1) "" else "s"} en “${zipFile.name}”.")
     }
 
@@ -420,38 +438,16 @@ object Archives {
         report: (OpProgress) -> Unit,
         isCancelled: () -> Boolean,
     ): OpResult {
-        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
-            throw UserError("Solo se puede borrar dentro de comprimidos ZIP.")
-        }
-        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
-        var removed = 0
-        try {
-            ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
-                ZipFile.builder().setFile(zipFile).get().use { zip ->
-                    for (e in zip.entries) {
-                        if (isCancelled()) throw CancelledException()
-                        val name = e.name.trimEnd('/')
-                        if (name in paths || paths.any { name.startsWith("$it/") }) {
-                            removed++
-                            continue
-                        }
-                        report(OpProgress("Actualizando comprimido", e.name, indeterminate = true))
-                        out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
-                        if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                        out.closeEntry()
-                    }
-                }
-            }
-            if (!zipFile.delete() || !temp.renameTo(zipFile)) {
-                throw UserError("No se pudo sustituir el comprimido original")
-            }
-        } catch (e: Exception) {
-            temp.delete()
-            throw e
-        }
-        return OpResult("Borrado del comprimido", "$removed elemento${if (removed == 1) "" else "s"} quitados.")
+        onlyZip(zipFile, "Solo se puede borrar dentro de comprimidos ZIP.")
+        val clean = paths.map { it.trim('/') }
+        fun goes(name: String) = clean.any { name == it || name.startsWith("$it/") }
+        val removed = listEntries(zipFile).count { goes(it.path) }
+        val left = ZipEdit.change(zipFile, "Quitando del comprimido", { if (goes(it.path)) null else it.name }, report, isCancelled)
+        return OpResult("Borrado del comprimido", "$removed elemento${if (removed == 1) "" else "s"} quitados." + deadNote(left))
     }
 
+    private fun deadNote(bytes: Long): String = if (bytes < 1L shl 20) "" else
+        "\n\nPara no volver a escribir el comprimido entero, ${formatSize(bytes)} de lo de antes siguen ocupando sitio por dentro."
 
     /**
      * Copia o mueve cosas de un ZIP a otra carpeta del mismo ZIP.
@@ -465,9 +461,7 @@ object Archives {
         report: (OpProgress) -> Unit,
         isCancelled: () -> Boolean,
     ): OpResult {
-        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
-            throw UserError("Solo se puede copiar o mover dentro de comprimidos ZIP.")
-        }
+        onlyZip(zipFile, "Solo se puede copiar o mover dentro de comprimidos ZIP.")
         val dest = destDir.trim('/').let { if (it.isEmpty()) "" else "$it/" }
         val roots = paths.map { it.trim('/') }
         for (r in roots) {
@@ -475,60 +469,49 @@ object Archives {
                 throw UserError("No se puede meter “${r.substringAfterLast('/')}” dentro de sí misma.")
             }
         }
-        fun rootOf(name: String): String? =
-            roots.filter { name == it || name.startsWith("$it/") }.maxByOrNull { it.length }
-        fun newName(name: String, root: String): String =
-            dest + root.substringAfterLast('/') + name.removePrefix(root)
+        /** Cómo se llamaría en la carpeta nueva, o null si no es de lo elegido. */
+        fun target(name: String): String? {
+            val clean = name.trimEnd('/')
+            val root = roots.filter { clean == it || clean.startsWith("$it/") }.maxByOrNull { it.length } ?: return null
+            return dest + root.substringAfterLast('/') + name.removePrefix(root)
+        }
 
-        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
         var done = 0
+        var left = 0L
         val errors = ArrayList<String>()
-        try {
-            ZipFile.builder().setFile(zipFile).get().use { zip ->
-                val existing = zip.entries.asSequence().map { it.name }.toHashSet()
-                ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
-                    for (e in zip.entries) {
-                        if (isCancelled()) throw CancelledException()
-                        val root = rootOf(e.name.trimEnd('/'))
-                        report(OpProgress(if (move) "Moviendo dentro del comprimido" else "Copiando dentro del comprimido", e.name, indeterminate = true))
-                        val target = root?.let { newName(e.name, it) }
-                        val sameSpot = target == e.name
-                        val keepOriginal = root == null || !move || sameSpot
-                        if (keepOriginal) {
-                            out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
-                            if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                            out.closeEntry()
-                        }
-                        if (root != null && !sameSpot && target != null) {
-                            if (target in existing) {
-                                errors.add("${target.trimEnd('/')}: ya existe en esa carpeta, se omitió")
-                                if (move) {
-                                    // No se pierde el original si no se pudo mover.
-                                    out.putNextEntry(ZipEntry(e.name).also { it.time = e.time })
-                                    if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                                    out.closeEntry()
-                                }
-                            } else {
-                                out.putNextEntry(ZipEntry(target).also { it.time = e.time })
-                                if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                                out.closeEntry()
-                                if (!e.isDirectory) done++
-                            }
-                        }
-                    }
+        fun taken(t: String) = errors.add("${t.trimEnd('/')}: ya existe en esa carpeta, se omitió")
+        if (move) {
+            val list = java.io.RandomAccessFile(zipFile, "r").use { ZipList.read(it) } ?: throw cannotChange(zipFile)
+            val existing = list.items.mapTo(HashSet()) { it.name }
+            val names = HashMap<String, String>()
+            for (i in list.items) {
+                val t = target(i.name) ?: continue
+                if (t == i.name) continue
+                if (t in existing) { taken(t); continue }
+                names[i.name] = t
+                if (!i.isDir) done++
+            }
+            left = ZipEdit.change(zipFile, "Moviendo dentro del comprimido", { names[it.name] ?: it.name }, report, isCancelled)
+        } else {
+            ZipAppender(zipFile).use { zip ->
+                val existing = zip.items.mapTo(HashSet()) { it.name }
+                val wanted = zip.items.mapNotNull { i -> target(i.name)?.takeIf { it != i.name }?.let { i to it } }
+                val meter = ZipEdit.Meter("Copiando dentro del comprimido", wanted.sumOf { it.first.packed }, report, isCancelled)
+                for ((i, t) in wanted) {
+                    if (t in existing) { taken(t); continue }
+                    meter.name = i.name
+                    meter.add(0)
+                    zip.again(i, t, meter::add)
+                    if (!i.isDir) done++
                 }
+                if (isCancelled()) throw CancelledException()
+                zip.commit { false }
             }
-            if (!zipFile.delete() || !temp.renameTo(zipFile)) {
-                throw UserError("No se pudo sustituir el comprimido original")
-            }
-        } catch (e: Exception) {
-            temp.delete()
-            throw e
         }
         val verb = if (move) "movidos" else "copiados"
         return OpResult(
             if (move) "Movido" else "Copiado",
-            "$done archivo${if (done == 1) "" else "s"} $verb dentro de “${zipFile.name}”.",
+            "$done archivo${if (done == 1) "" else "s"} $verb dentro de “${zipFile.name}”." + deadNote(left),
             errors,
         )
     }
@@ -581,6 +564,7 @@ object Archives {
                     try {
                         zip.getInputStream(e).use { input ->
                             while (true) {
+                                if (isCancelled()) throw CancelledException()
                                 val n = input.read(buf)
                                 if (n < 0) break
                                 crc.update(buf, 0, n)
@@ -592,6 +576,8 @@ object Archives {
                             e.size >= 0 && read != e.size -> errors.add("${e.name}: tamaño incorrecto")
                             e.crc != -1L && crc.value != e.crc -> errors.add("${e.name}: la suma de control no coincide")
                         }
+                    } catch (ex: CancelledException) {
+                        throw ex
                     } catch (ex: Exception) {
                         errors.add("${e.name}: ${ex.message ?: "no se pudo leer"}")
                     }
@@ -607,11 +593,14 @@ object Archives {
                     var read = 0L
                     try {
                         while (true) {
+                            if (isCancelled()) throw CancelledException()
                             val n = sz.read(buf)
                             if (n < 0) break
                             read += n
                             progress(e.name.substringAfterLast('/'), read)
                         }
+                    } catch (ex: CancelledException) {
+                        throw ex
                     } catch (ex: Exception) {
                         errors.add("${e.name}: ${ex.message ?: "no se pudo leer"}")
                     }
@@ -620,18 +609,16 @@ object Archives {
                 }
             }
             ArchiveFormat.RAR -> openRar(file).use { rar ->
-                val sink = object : java.io.OutputStream() {
-                    override fun write(b: Int) {}
-                    override fun write(b: ByteArray, off: Int, len: Int) {}
-                }
                 for (h in rar.fileHeaders) {
                     if (isCancelled()) throw CancelledException()
                     if (h.isDirectory) continue
                     val name = h.fileName.replace('\\', '/')
                     progress(name.substringAfterLast('/'), 0)
+                    var got = 0L
                     try {
-                        rar.extractFile(h, sink)
+                        rar.extractFile(h, Watched(nowhere, isCancelled) { n -> got += n; progress(name.substringAfterLast('/'), got) })
                     } catch (ex: Exception) {
+                        if (isCancelled()) throw CancelledException()
                         errors.add("$name: ${rarProblem(ex).message?.lineSequence()?.firstOrNull() ?: "dañado"}")
                     }
                     done += h.fullUnpackSize
@@ -646,6 +633,7 @@ object Archives {
                         if (e.isDirectory) continue
                         var read = 0L
                         while (true) {
+                            if (isCancelled()) throw CancelledException()
                             val n = tar.read(buf)
                             if (n < 0) break
                             read += n
@@ -669,10 +657,14 @@ object Archives {
     }
 
     /** Cambia el nombre de un archivo o carpeta dentro de un ZIP (rutas con "/", sin barra inicial). */
-    fun renameInZip(zipFile: File, entryPath: String, newName: String) {
-        if (formatOf(zipFile.name) != ArchiveFormat.ZIP) {
-            throw UserError("Solo se puede renombrar dentro de comprimidos ZIP.")
-        }
+    fun renameInZip(
+        zipFile: File,
+        entryPath: String,
+        newName: String,
+        report: (OpProgress) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ) {
+        onlyZip(zipFile, "Solo se puede renombrar dentro de comprimidos ZIP.")
         val clean = entryPath.trim('/')
         if (newName.isBlank() || newName.contains('/') || newName.contains('\\')) {
             throw UserError("El nombre no es válido")
@@ -680,77 +672,97 @@ object Archives {
         val parent = clean.substringBeforeLast('/', "")
         val prefix = if (parent.isEmpty()) "" else "$parent/"
         val newBase = prefix + newName
-        val temp = File(zipFile.parentFile, zipFile.name + ".tmp")
-        try {
-            ZipOutputStream(BufferedOutputStream(temp.outputStream(), 256 * 1024)).use { out ->
-                ZipFile.builder().setFile(zipFile).get().use { zip ->
-                    val all = zip.entries.asSequence().map { it.name.trimEnd('/') }.toHashSet()
-                    if (newBase in all && newBase != clean) throw UserError("Ya existe “$newName” en esa carpeta")
-                    for (e in zip.entries) {
-                        val name = e.name.trimEnd('/')
-                        val renamed = when {
-                            name == clean -> newBase
-                            name.startsWith("$clean/") -> newBase + name.removePrefix(clean)
-                            else -> name
-                        }
-                        val outName = if (e.isDirectory) "$renamed/" else renamed
-                        out.putNextEntry(ZipEntry(outName).also { it.time = e.time })
-                        if (!e.isDirectory) zip.getInputStream(e).use { it.copyTo(out) }
-                        out.closeEntry()
-                    }
-                }
+        val all = listEntries(zipFile).mapTo(HashSet()) { it.path }
+        if (newBase in all && newBase != clean) throw UserError("Ya existe “$newName” en esa carpeta")
+        ZipEdit.change(zipFile, "Renombrando dentro del comprimido", { i ->
+            if (i.path == clean || i.path.startsWith("$clean/")) newBase + i.name.removePrefix(clean) else i.name
+        }, report, isCancelled)
+    }
+
+    /**
+     * Abre un archivo de dentro del comprimido para leerlo según se necesite, sin sacarlo antes a una copia aparte.
+     * Cerrar lo que devuelve cierra también el comprimido.
+     */
+    fun openEntry(archive: File, entryPath: String): InputStream {
+        fun missing(): Nothing = throw UserError("No está “$entryPath” dentro")
+        when (val format = formatOf(archive.name) ?: throw UserError("Comprimido no reconocido")) {
+            ArchiveFormat.ZIP -> {
+                val zip = ZipFile.builder().setFile(archive).get()
+                try {
+                    return closing(zip.getInputStream(zip.getEntry(entryPath) ?: missing()), zip)
+                } catch (e: Throwable) { runCatching { zip.close() }; throw e }
             }
-            if (!zipFile.delete() || !temp.renameTo(zipFile)) throw UserError("No se pudo sustituir el comprimido original")
-        } catch (e: Exception) {
-            temp.delete()
-            throw e
+            ArchiveFormat.SEVEN_Z -> {
+                val sz = SevenZFile.builder().setFile(archive).get()
+                try {
+                    while (true) {
+                        val e = sz.nextEntry ?: missing()
+                        if (e.name.trimEnd('/') == entryPath && !e.isDirectory) return closing(sevenZStream(sz), sz)
+                    }
+                } catch (e: Throwable) { runCatching { sz.close() }; throw e }
+            }
+            ArchiveFormat.RAR -> {
+                val rar = openRar(archive)
+                try {
+                    val h = rar.fileHeaders.firstOrNull { it.fileName.replace('\\', '/').trimEnd('/') == entryPath } ?: missing()
+                    return PushedStream({ out -> try { rar.extractFile(h, out) } catch (e: Exception) { throw rarProblem(e) } }, rar)
+                } catch (e: Throwable) { runCatching { rar.close() }; throw e }
+            }
+            else -> {
+                val tar = tarStream(archive, format)
+                try {
+                    while (true) {
+                        val e = tar.nextEntry ?: missing()
+                        if (e.name.trimEnd('/') == entryPath && !e.isDirectory) return tar
+                    }
+                } catch (e: Throwable) { runCatching { tar.close() }; throw e }
+            }
         }
     }
 
-    /** Saca un archivo concreto del comprimido a un destino (para abrirlo o verlo). */
-    fun extractSingle(archive: File, entryPath: String, target: File) {
-        val format = formatOf(archive.name) ?: throw UserError("Comprimido no reconocido")
-        target.parentFile?.mkdirs()
-        when (format) {
-            ArchiveFormat.ZIP -> ZipFile.builder().setFile(archive).get().use { zip ->
-                val e = zip.getEntry(entryPath) ?: throw UserError("No está “$entryPath” dentro")
-                zip.getInputStream(e).use { input -> target.outputStream().use { input.copyTo(it) } }
-            }
-            ArchiveFormat.RAR -> openRar(archive).use { rar ->
-                val h = rar.fileHeaders.firstOrNull {
-                    it.fileName.replace('\\', '/').trimEnd('/') == entryPath
-                } ?: throw UserError("No está “$entryPath” dentro")
-                target.outputStream().use { out ->
-                    try {
-                        rar.extractFile(h, out)
-                    } catch (e: Exception) {
-                        throw rarProblem(e)
-                    }
-                }
-            }
-            ArchiveFormat.SEVEN_Z -> SevenZFile.builder().setFile(archive).get().use { sz ->
-                while (true) {
-                    val e = sz.nextEntry ?: throw UserError("No está “$entryPath” dentro")
-                    if (e.name.trimEnd('/') != entryPath) continue
-                    target.outputStream().use { out ->
-                        val buf = ByteArray(128 * 1024)
-                        while (true) {
-                            val n = sz.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                        }
-                    }
-                    return
-                }
-            }
-            else -> tarStream(archive, format).use { tar ->
-                while (true) {
-                    val e = tar.nextEntry ?: throw UserError("No está “$entryPath” dentro")
-                    if (e.name.trimEnd('/') != entryPath) continue
-                    target.outputStream().use { tar.copyTo(it) }
-                    return
-                }
-            }
+    private fun closing(input: InputStream, owner: java.io.Closeable): InputStream = object : java.io.FilterInputStream(input) {
+        override fun close() {
+            runCatching { super.close() }
+            owner.close()
         }
+    }
+
+    /** La librería de RAR solo sabe empujar los datos: se los empuja otro hilo y aquí se leen. */
+    private class PushedStream(push: (java.io.OutputStream) -> Unit, private val owner: java.io.Closeable) : InputStream() {
+        private val pipe = java.io.PipedInputStream(1 shl 20)
+        @Volatile private var problem: Throwable? = null
+        private val out = java.io.PipedOutputStream(pipe)
+        private val thread = Thread({
+            try { push(out) } catch (e: Throwable) { problem = e } finally { runCatching { out.close() } }
+        }, "sacar-del-rar").apply { isDaemon = true; start() }
+
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 255 }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = pipe.read(b, off, len)
+            if (n < 0) { thread.join(); problem?.let { throw it as? java.io.IOException ?: java.io.IOException(it.message, it) } }
+            return n
+        }
+
+        override fun close() {
+            pipe.close() // el otro hilo falla al escribir, y termina
+            thread.join(2000)
+            runCatching { owner.close() }
+        }
+    }
+
+    /** Un destino que deja de aceptar datos en cuanto se cancela. */
+    private class Watched(private val out: java.io.OutputStream, private val isCancelled: () -> Boolean, private val onBytes: (Int) -> Unit) : java.io.OutputStream() {
+        override fun write(b: Int) = write(byteArrayOf(b.toByte()), 0, 1)
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            if (isCancelled()) throw java.io.IOException("cancelado")
+            out.write(b, off, len)
+            onBytes(len)
+        }
+    }
+
+    private val nowhere = object : java.io.OutputStream() {
+        override fun write(b: Int) {}
+        override fun write(b: ByteArray, off: Int, len: Int) {}
     }
 }

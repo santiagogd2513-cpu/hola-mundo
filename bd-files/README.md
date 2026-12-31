@@ -52,6 +52,8 @@ Tema oscuro con rosa, violeta, púrpura, morado claro y cian.
 - Al borrar: cancelar / papelera / borrar definitivamente.
 
 **Comprimidos**
+- Meter algo en un ZIP lo escribe al final, dentro del mismo ZIP: no hace falta sitio para otra copia. Si se cancela o se
+  apaga el celular, el ZIP vuelve a quedar como estaba (`core/ZipInPlace.kt`).
 - Crear ZIP, extraer todo o solo algunas cosas, añadir y quitar dentro de un ZIP.
 - Leer ZIP, JAR, APK, 7z, RAR, TAR, TAR.GZ, TAR.BZ2 y TAR.XZ.
 - **Extraer varios de una vez**: con varios comprimidos o paquetes de Xbox 360

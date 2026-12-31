@@ -802,8 +802,10 @@ object StfsOps {
                     }
                     count++
                 } catch (c: CancelledException) {
+                    target.delete()
                     throw c
                 } catch (ex: Exception) {
+                    target.delete()
                     errors.add("${e.path}: ${ex.message ?: "no se pudo extraer"}")
                 }
             }
@@ -859,6 +861,7 @@ object StfsOps {
                 totalBytes = total.toLong() * StfsPackage.BLOCK, fraction = (done.toFloat() / total.coerceAtLeast(1)).coerceIn(0f, 1f)))
         }
         val damaged: List<String>
+        val notes = listOf(newFile, File(file.parentFile, newFile.name + ".tmp")).map { Leftovers.begin(it) }
         val result = try {
             val r = StfsPackage.open(file).use { pkg ->
                 if (!pkg.canRewrite && !inPlace) throw UserError(
@@ -875,16 +878,19 @@ object StfsOps {
                 for ((path, content) in replaced) {
                     val e = pkg.entries.firstOrNull { it.path == path && !it.isDir }
                     val same = e != null && e.size == content.length() &&
-                        pkg.openRead(e).use { a -> content.inputStream().use { b -> sameStreams(a, b) } }
+                        pkg.openRead(e).use { a -> content.inputStream().use { b -> sameStreams(a, b) { if (isCancelled()) throw CancelledException() } } }
                     if (!same) throw UserError("“${path.substringAfterLast('/')}” no quedó igual dentro del paquete, así que se descartó. El paquete sigue como estaba.")
                 }
             }
             // Que quede en la memoria de verdad antes de quitar el de antes.
             java.io.RandomAccessFile(newFile, "rw").use { runCatching { it.fd.sync() } }
+            if (isCancelled()) throw CancelledException()
             r
         } catch (e: Throwable) {
             newFile.delete()
             throw e
+        } finally {
+            notes.forEach { Leftovers.end(it) }
         }
         val out = if (damaged.isEmpty()) result else OpResult(
             result.title, result.detail,

@@ -113,7 +113,7 @@ object Backups {
 }
 
 /** true si los dos flujos traen exactamente lo mismo. */
-internal fun sameStreams(a: java.io.InputStream, b: java.io.InputStream): Boolean {
+internal fun sameStreams(a: java.io.InputStream, b: java.io.InputStream, check: () -> Unit = {}): Boolean {
     val p = ByteArray(256 * 1024)
     val q = ByteArray(256 * 1024)
     fun fill(s: java.io.InputStream, buf: ByteArray): Int {
@@ -126,6 +126,7 @@ internal fun sameStreams(a: java.io.InputStream, b: java.io.InputStream): Boolea
         return got
     }
     while (true) {
+        check()
         val n = fill(a, p)
         if (n != fill(b, q)) return false
         if (n == 0) return true

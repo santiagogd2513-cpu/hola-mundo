@@ -142,6 +142,15 @@ interface FileSource : Closeable {
     /** Borra; si es carpeta, con todo lo que tenga dentro. */
     fun delete(path: String)
 
+    /** Borra varias cosas de una sola vez, si aquí sale más barato que una por una. false = no sabe. */
+    fun deleteAll(paths: List<String>, report: (OpProgress) -> Unit, isCancelled: () -> Boolean): Boolean = false
+
+    /** Tira lo que se acababa de escribir en [path] y no sirvió (se canceló o no pasó la comprobación). */
+    fun discard(path: String) = delete(path)
+
+    /** Se canceló y sigue esperando: soltar ya mismo lo que tenga abierto, desde otro hilo. */
+    fun breakNow() {}
+
     fun rename(path: String, newName: String)
 
     /** Mover dentro del mismo origen. Devuelve false si hay que copiar y borrar. */

@@ -131,6 +131,7 @@ private fun RunningRow(t: BgTask, onClick: () -> Unit) {
             Spacer(Modifier.height(2.dp))
             val cur = p
             val detail = when {
+                t.cancelled -> "Cancelando…"
                 t.state == TaskState.QUEUED -> cur?.currentName?.ifEmpty { null } ?: "En fila"
                 cur == null -> "En marcha…"
                 else -> buildString {

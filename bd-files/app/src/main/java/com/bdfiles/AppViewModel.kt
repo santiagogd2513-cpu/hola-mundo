@@ -26,6 +26,7 @@ import com.bdfiles.core.ArchiveSource
 import com.bdfiles.core.FileSorting
 import com.bdfiles.core.FallbackSource
 import com.bdfiles.core.FileSource
+import com.bdfiles.core.copyWithProgress
 import com.bdfiles.core.LocalSource
 import com.bdfiles.core.OpProgress
 import com.bdfiles.core.OpResult
@@ -89,7 +90,8 @@ class BgTask(val id: Int, val title: String) {
     var failedParts by mutableStateOf(false)
     /** true desde que se mandó a segundo plano. */
     var background by mutableStateOf(false)
-    @Volatile var cancelled = false
+    /** Se le dio a cancelar: la ventana lo dice mientras termina de parar. */
+    var cancelled by mutableStateOf(false)
     var job: Job? = null
     val active: Boolean get() = state == TaskState.QUEUED || state == TaskState.RUNNING
 }
@@ -970,8 +972,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             setProgress(OpProgress("Copiando", name, indeterminate = true))
             val dir = File(ctx.cacheDir, "entrantes").apply { mkdirs() }
             val target = File(dir, name)
-            ctx.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use { input.copyTo(it) } }
-                ?: throw UserError("No se pudo leer el archivo que mandó la otra app")
+            try {
+                ctx.contentResolver.openInputStream(uri)?.use { input ->
+                    target.outputStream().use { out ->
+                        input.copyWithProgress(out, { setProgress(OpProgress("Copiando", name, doneBytes = it, indeterminate = true)) }) {
+                            if (cancelRequested) throw CancelledException()
+                        }
+                    }
+                } ?: throw UserError("No se pudo leer el archivo que mandó la otra app")
+            } catch (e: Exception) {
+                target.delete()
+                throw e
+            }
             withContext(Dispatchers.Main + NonCancellable) {
                 openArchiveFolder(FileItem(target.name, target.absolutePath, false, target.length(), target.lastModified(), sourceId = "local"))
             }
@@ -1276,10 +1288,45 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         if (greetedHere) return
         greetedHere = true
         tasks.firstOrNull { it.active }?.let { showTask(it); return }
-        val half = interrupted.firstOrNull() ?: return
+        val half = interrupted.firstOrNull() ?: return askLeftovers()
         if (TaskHub.greeted) return
         TaskHub.greeted = true
         askContinue(half)
+    }
+
+    /**
+     * Las versiones viejas, si Android las mataba cambiando un comprimido, dejaban botada una copia entera. Se buscan una
+     * sola vez y se pregunta antes de borrar nada.
+     */
+    private fun askLeftovers() {
+        if (prefs.leftoversSearched || !hasAllFilesAccess()) return
+        val before = System.currentTimeMillis()
+        val roots = (listOf(internalRoot) + volumes.mapNotNull { it.path }).distinct()
+        viewModelScope.launch {
+            val found = withContext(Dispatchers.IO) { roots.flatMap { com.bdfiles.core.Leftovers.find(File(it), before) } }
+            if (found.isEmpty()) { prefs.leftoversSearched = true; return@launch }
+            while (confirm != null || foregroundTask != null) kotlinx.coroutines.delay(1000)
+            prefs.leftoversSearched = true
+            val size = withContext(Dispatchers.IO) { found.sumOf { it.length() } }
+            confirm = ConfirmRequest(
+                title = "Hay ${com.bdfiles.core.formatSize(size)} botados",
+                text = "Son copias a medias que BD Files dejó al cambiar un comprimido y no terminar. El archivo bueno está al lado de " +
+                    "cada una y no se toca:\n\n" + found.take(8).joinToString("\n") { "• ${it.name} (${com.bdfiles.core.formatSize(it.length())})" } +
+                    (if (found.size > 8) "\n…y ${found.size - 8} más" else "") + "\n\n¿Las borro?",
+                confirmLabel = "Borrar",
+                danger = true,
+                cancelLabel = "Dejarlas",
+                onConfirm = {
+                    runTask("Borrar copias a medias", lockOn = emptyList()) {
+                        val left = found.filter { !it.delete() }
+                        withContext(Dispatchers.Main + NonCancellable) {
+                            message = if (left.isEmpty()) "Listo: quedaron ${com.bdfiles.core.formatSize(size)} libres."
+                            else "No se pudo borrar: ${left.joinToString { it.name }}"
+                        }
+                    }
+                },
+            )
+        }
     }
 
     // ---------------------------------------------------------- copias a medias
@@ -1450,7 +1497,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 scope.block()
             } catch (e: CancelledException) {
                 state = TaskState.CANCELLED; outcome = "Cancelada"
-                withContext(Dispatchers.Main + NonCancellable) { message = "Operación cancelada." }
+                withContext(Dispatchers.Main + NonCancellable) { message = listOf("Operación cancelada.", e.note).filter { it.isNotEmpty() }.joinToString("\n\n") }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Cancelada mientras esperaba en la fila.
                 state = TaskState.CANCELLED; outcome = "Cancelada"
@@ -1458,8 +1505,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 state = TaskState.FAILED; outcome = "No hay memoria suficiente"
                 withContext(Dispatchers.Main + NonCancellable) { message = "No hay memoria suficiente." }
             } catch (e: Exception) {
-                val text = e.message ?: e.javaClass.simpleName
-                state = TaskState.FAILED; outcome = text
+                // Si se canceló, falló porque se le cortó lo que estaba esperando.
+                val text = if (t.cancelled) "Operación cancelada." else e.message ?: e.javaClass.simpleName
+                state = if (t.cancelled) TaskState.CANCELLED else TaskState.FAILED
+                outcome = if (t.cancelled) "Cancelada" else text
                 withContext(Dispatchers.Main + NonCancellable) { message = text }
             } finally {
                 for (k in held) {
@@ -1758,9 +1807,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             nameRequest = null
             val clean = name.trim()
             if (clean.isEmpty() || clean == item.name) return@NameRequest
-            runCatching { source(item.sourceId).rename(item.path, clean) }
-                .onSuccess { selected.clear(); reload(); message = "Renombrado a “$clean”." }
-                .onFailure { message = it.message }
+            runTask("Renombrar “${item.name}”", lockOn = listOf(item.sourceId)) {
+                val src = source(item.sourceId)
+                if (src is ArchiveSource) src.rename(item.path, clean, { setProgress(it) }) { cancelRequested }
+                else src.rename(item.path, clean)
+                withContext(Dispatchers.Main + NonCancellable) { clearSelection(); message = "Renombrado a “$clean”." }
+            }
         }
     }
 
@@ -2092,6 +2144,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             var read = 0
             source(item.sourceId).openRead(item.path).use { input ->
                 while (read < want) {
+                    if (cancelRequested) throw CancelledException()
                     val n = input.read(buf, read, want - read)
                     if (n < 0) break
                     read += n
@@ -2107,6 +2160,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     looksText = com.bdfiles.ui.looksLikeText(bytes),
                 )
             }
+        }
+    }
+
+    /** Si [block] no termina (se canceló, falló), borra lo que alcanzó a crear en vez de dejarlo ocupando sitio. */
+    private inline fun orDelete(src: FileSource, created: () -> List<String>, block: () -> Unit) {
+        try { block() } catch (e: Exception) {
+            created().forEach { runCatching { src.delete(it) } }
+            throw e
         }
     }
 
@@ -2127,7 +2188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val outPath = joinPath(parent, outName)
             val want = minOf(limit, if (item.size > 0) item.size else limit)
             var copied = 0L
-            src.openRead(item.path).use { input ->
+            orDelete(src, { listOf(outPath) }) { src.openRead(item.path).use { input ->
                 src.openWrite(outPath, want).use { out ->
                     val buf = ByteArray(128 * 1024)
                     while (copied < want) {
@@ -2138,7 +2199,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         copied += n
                     }
                 }
-            }
+            } }
             withContext(Dispatchers.Main + NonCancellable) {
                 result = OpResult(
                     "Muestra creada",
@@ -2173,7 +2234,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val names = ArrayList<String>()
             var done = 0L
             val start = System.currentTimeMillis()
-            src.openRead(item.path).use { input ->
+            val made = ArrayList<String>()
+            orDelete(src, { made }) { src.openRead(item.path).use { input ->
                 val buf = ByteArray(128 * 1024)
                 var part = 1
                 var eof = false
@@ -2182,6 +2244,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     val path = joinPath(parent, name)
                     var inPart = 0L
                     var wroteAny = false
+                    made.add(path)
                     src.openWrite(path, minOf(partSize, (total - done).coerceAtLeast(0))).use { out ->
                         while (inPart < partSize) {
                             if (cancelRequested) throw CancelledException()
@@ -2215,7 +2278,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         part++
                     }
                 }
-            }
+            } }
             withContext(Dispatchers.Main + NonCancellable) {
                 result = OpResult(
                     "Archivo dividido",

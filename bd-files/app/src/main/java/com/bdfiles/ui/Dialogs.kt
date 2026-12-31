@@ -83,7 +83,7 @@ fun DialogActions(content: @Composable () -> Unit) {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun ProgressOverlay(p: OpProgress, onBackground: (() -> Unit)? = null, onCancel: () -> Unit) {
+fun ProgressOverlay(p: OpProgress, cancelling: Boolean = false, onBackground: (() -> Unit)? = null, onCancel: () -> Unit) {
     Dialog(
         onDismissRequest = {},
         properties = DialogProperties(
@@ -107,7 +107,7 @@ fun ProgressOverlay(p: OpProgress, onBackground: (() -> Unit)? = null, onCancel:
             ) {
                 Column(Modifier.padding(22.dp)) {
                     Text(
-                        p.action,
+                        if (cancelling) "Cancelando…" else p.action,
                         style = MaterialTheme.typography.titleLarge,
                         color = BD.LightPurple,
                     )
@@ -176,8 +176,8 @@ fun ProgressOverlay(p: OpProgress, onBackground: (() -> Unit)? = null, onCancel:
                                 Text("Segundo plano", color = BD.Cyan)
                             }
                         }
-                        TextButton(onClick = onCancel) {
-                            Text("Cancelar", color = BD.Danger)
+                        TextButton(onClick = onCancel, enabled = !cancelling) {
+                            Text("Cancelar", color = if (cancelling) BD.TextLow else BD.Danger)
                         }
                     }
                 }

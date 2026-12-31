@@ -38,7 +38,8 @@ class OpResult(
     val ok: Boolean get() = errors.isEmpty()
 }
 
-class CancelledException : Exception("Operación cancelada")
+/** La canceló la persona. [note]: algo que tenga que saber de cómo quedaron las cosas. */
+class CancelledException(val note: String = "") : Exception("Operación cancelada")
 
 /** Qué hacer cuando el archivo ya existe en el destino. */
 enum class Conflict { ASK, SKIP, OVERWRITE, KEEP_BOTH }
@@ -80,6 +81,17 @@ class FileOperations(
     private var unfinished = false
     private var journal: CopyJournal? = null
     private var settler: Settler? = null
+
+    /** Espera a que el disco guarde, sin dejar de mirar si se canceló: una USB lenta puede tardar minutos. */
+    private fun waitDisk(settle: () -> Unit) {
+        val job = java.util.concurrent.FutureTask { settle() }
+        Thread(job, "guardar-en-disco").apply { isDaemon = true }.start()
+        while (true) {
+            try { job.get(100, TimeUnit.MILLISECONDS); return }
+            catch (_: TimeoutException) { checkCancelled() }
+            catch (e: java.util.concurrent.ExecutionException) { throw e.cause ?: e }
+        }
+    }
 
     private fun checkCancelled() {
         if (isCancelled()) throw CancelledException()
@@ -282,6 +294,7 @@ class FileOperations(
     }
 
     private fun failed(text: String): Boolean {
+        checkCancelled() // no falló: se cortó porque se canceló
         errors.add(text)
         unfinished = true
         return false
@@ -370,7 +383,7 @@ class FileOperations(
             emit(action, item.name, force = true)
             if (move) {
                 if (there.size != item.size) return failed("${item.name}: el de allá no pesa lo mismo, el original sigue en su sitio")
-                runCatching { to.settle(targetPath); from.delete(item.path) }
+                runCatching { waitDisk { to.settle(targetPath) }; from.delete(item.path) }
                     .onFailure { return failed("${item.name}: copiado, pero no se pudo borrar el original") }
             }
             return true
@@ -387,12 +400,14 @@ class FileOperations(
 
         // Reemplazar un archivo que ya está en la consola (FTP 360 V2.0): solo los trozos que cambiaron.
         if (there != null && conflict == Conflict.OVERWRITE && !from.isRemote && to.isRemote) {
+            var touched = false
             val stats = try {
                 to.writeChanges(
                     path = targetPath,
                     size = item.size,
                     open = { from.openRead(item.path) },
                     report = { phase, done, total ->
+                        if (phase.startsWith("Enviando") && done > 0) touched = true
                         // Cada paso con sus propios números: «Enviando» muestra lo que cambió (no los 2 GB) y su
                         // velocidad se mide desde que empezó a enviar, no desde que la consola empezó a revisar.
                         val now = System.currentTimeMillis()
@@ -419,9 +434,10 @@ class FileOperations(
                     },
                     checkCancelled = { checkCancelled() },
                 )
-            } catch (e: CancelledException) {
-                throw e
             } catch (e: Exception) {
+                if (e is CancelledException || isCancelled()) throw CancelledException(
+                    if (touched) "“${item.name}” quedó a medio cambiar en “${to.title}”. Vuelve a mandarlo antes de usarlo: solo pasa lo que falte." else "",
+                )
                 // No se borra nada: lo que haya quedado a medias se arregla repitiendo, que solo manda lo que falte.
                 stopIfGone(from, to, item)
                 failed("${item.name}: ${e.message ?: e.javaClass.simpleName}")
@@ -563,10 +579,10 @@ class FileOperations(
             }
             checkWhole(from, item, to, written, length, move)
             if (verify && verifyCopy(to, written, length, item.name, crcSource) != crcSource) {
-                runCatching { to.delete(written) }
+                runCatching { to.discard(written) }
                 return failed("${item.name}: la copia no coincide con el original, se descartó")
             }
-            if (move) to.settle(written)
+            if (move) waitDisk { to.settle(written) }
             if (usePartial && !to.moveWithin(written, target)) {
                 try {
                     to.rename(written, targetName)
@@ -583,10 +599,11 @@ class FileOperations(
                     .onFailure { return failed("${item.name}: copiado, pero no se pudo borrar el original") }
             }
             return true
-        } catch (e: CancelledException) {
-            runCatching { to.delete(written) }
-            throw e
         } catch (e: Exception) {
+            if (e is CancelledException || isCancelled()) {
+                runCatching { to.discard(written) }
+                throw CancelledException()
+            }
             // Sin libreta nadie va a seguir este pedazo; con ella se deja, y si el destino sigue ahí, se retoma.
             if (usePartial && (journal == null || !to.canContinue(written))) runCatching { to.delete(written) }
             stopIfGone(from, to, item)
@@ -599,6 +616,7 @@ class FileOperations(
      * se para aquí, y luego se sigue.
      */
     private fun stopIfGone(from: FileSource, to: FileSource, item: FileItem) {
+        checkCancelled()
         val journal = journal ?: return
         // Por red, el primer intento puede tropezar con la conexión que se acaba de romper; el segundo abre otra.
         fun gone(s: FileSource, dir: String) =
@@ -671,7 +689,8 @@ class FileOperations(
     private fun sameFile(from: FileSource, item: FileItem, to: FileSource, path: String, action: String): Boolean {
         emit(action, "Mirando si “${item.name}” quedó bien…", force = true, indeterminate = true)
         checkCancelled()
-        return runCatching { from.openRead(item.path).use { a -> to.openRead(path).use { b -> sameStreams(a, b) } } }.getOrDefault(false)
+        return runCatching { from.openRead(item.path).use { a -> to.openRead(path).use { b -> sameStreams(a, b) { checkCancelled() } } } }
+            .onFailure { if (it is CancelledException) throw it }.getOrDefault(false)
     }
 
     /**
@@ -796,14 +815,16 @@ class FileOperations(
         totalFiles = count
         doneFiles = 0
         doneBytes = 0
+        if (source.deleteAll(items.map { it.path }, report, isCancelled)) {
+            return OpResult("Borrado", "${items.size} elemento${if (items.size == 1) "" else "s"} ($count archivos, ${formatSize(bytes)}).", errors.toList())
+        }
         for (item in items) {
             checkCancelled()
             emit("Borrando", item.name, force = true, indeterminate = true)
             try {
-                source.delete(item.path)
-                doneFiles++
-                doneBytes += item.size
+                deleteTree(source, item)
             } catch (e: Exception) {
+                if (e is CancelledException || isCancelled()) throw CancelledException()
                 errors.add("${item.name}: ${e.message}")
             }
         }
@@ -813,6 +834,20 @@ class FileOperations(
             "${items.size} elemento${if (items.size == 1) "" else "s"} ($count archivos, ${formatSize(bytes)}).",
             errors.toList(),
         )
+    }
+
+    /** Borra de a poco, para poder parar a mitad de una carpeta con miles de cosas. */
+    private fun deleteTree(source: FileSource, item: FileItem) {
+        checkCancelled()
+        if (item.isDir && !source.isRemote) {
+            runCatching { source.list(item.path) }.getOrDefault(emptyList()).forEach { deleteTree(source, it) }
+        }
+        source.delete(item.path)
+        if (!item.isDir) {
+            doneFiles++
+            doneBytes += item.size
+        }
+        emit("Borrando", item.name)
     }
 
     /** Mueve a la papelera en vez de borrar. */

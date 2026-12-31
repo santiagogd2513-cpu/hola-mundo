@@ -242,6 +242,8 @@ class FtpSource(
             oneAtATime {
                 client.uploadAt(path, CancellableStream(input, checkCancelled), 0, size, onProgress)
             }
+        } catch (e: com.bdfiles.core.CancelledException) {
+            throw e
         } catch (e: Exception) {
             throw ftpError(e)
         }
@@ -396,6 +398,7 @@ class FtpSource(
             deviceType = config.deviceType,
             passive = config.passive,
         )
+        inside = worker
         try {
             return worker.copyInside(from, to, move, verify, onProgress, checkCancelled)
         } catch (e: com.bdfiles.core.CancelledException) {
@@ -405,6 +408,7 @@ class FtpSource(
         } catch (e: Exception) {
             throw ftpError(e)
         } finally {
+            inside = null
             runCatching { worker.disconnect() }
             dirCache.clear()
         }
@@ -415,6 +419,14 @@ class FtpSource(
         if (gate.tryAcquire(config.effectiveConnections)) {
             try { client.keepAlive() } finally { gate.release(config.effectiveConnections) }
         }
+    }
+
+    /** La conexión aparte de una copia dentro de la consola, mientras dura. */
+    @Volatile private var inside: FtpClient? = null
+
+    override fun breakNow() {
+        client.breakNow()
+        inside?.breakNow()
     }
 
     override fun close() = client.disconnect()
